@@ -16,6 +16,20 @@ prioritized by the user later.
 - **Windows packaging.** The `.exe` is built on GitHub Actions; no local cross-compile from
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
+## Solver
+
+- **Fully revealed boards.** A board with zero hidden cells currently raises
+  `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed
+  through `Game` mine-count derivation; the UI should not call the solver on them. Consider a
+  no-op result for this case.
+- **Approximate fallback.** Monte Carlo uses seeded randomized DFS sampling, which is not a
+  uniform sample of all consistent assignments. It is always labelled `monte_carlo`; improve
+  with MCMC or a CP solver if fallback accuracy becomes important.
+- **Duplicated mine-count constant.** `8/9` is defined in both `domain.game` and `solver.types`;
+  consolidate into one domain constant.
+- **EV from float probabilities.** Expected rewards convert `P(safe)` from a float; integer-count
+  EV would be exact. Not material at current precision.
+
 ## Ideas (not scheduled)
 
 - Annotated ground-truth subset to measure OCR precision/recall per cell type.
