@@ -157,6 +157,12 @@ class Game(BaseModel):
         return self
 
     def _derive_mine_count_from_board(self) -> int | None:
+        # A final board is fully revealed by the bot. An incomplete board (manual entry or a
+        # failed read) cannot distinguish hidden safe cells from hidden mines, so it must not
+        # be used to infer the total.
+        if any(cell.state is CellState.HIDDEN for cell in self.board.cells):
+            return None
+
         if self.outcome is GameOutcome.LOSS:
             bomb_count = sum(cell.state is CellState.BOMB for cell in self.board.cells)
             return bomb_count if bomb_count > 0 else None

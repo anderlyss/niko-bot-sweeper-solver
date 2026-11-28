@@ -26,6 +26,9 @@ network calls to Discord. This is analysis and decision support only.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.
   A bomb loses the bet and accumulated rewards are not paid. A zero cell **flood-fills**
   connected zeroes and their numbered border, like classic minesweeper.
+- The bot shows the **whole final board** after every round end. Green = opened by the player,
+  gray = remaining safe cells auto-revealed by the bot, red = mines. `POST_LOSS` is the
+  historical enum name for gray cells.
 - Every non-mine cell carries a reward type: **money bag** or **diamond** (diamond pays more).
 - Money is `decimal.Decimal`, never `float`. Persist as text/numeric; never binary float.
 - **Do not decode or process `samples/*` video** until the user confirms a crop profile

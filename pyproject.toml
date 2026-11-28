@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
   "alembic>=1.14",
   "duckdb>=1.1",
+  "matplotlib>=3.9",
   "numpy>=2.1",
   "pandas>=2.2",
   "pydantic>=2.10",

@@ -58,7 +58,7 @@ def board_with_safe_cells(revealed: int, post_loss: int = 0) -> Board:
                 )
             )
         else:
-            cells.append(Cell(coord=coord, state=CellState.HIDDEN))
+            cells.append(Cell(coord=coord, state=CellState.BOMB))
     return Board(cells=cells)
 
 

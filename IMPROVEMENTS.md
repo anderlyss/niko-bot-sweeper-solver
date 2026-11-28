@@ -48,6 +48,24 @@ prioritized by the user later.
 - **Flood-fill reward assumption.** The simulator assumes flood-filled cells award their
   rewards and count as opened; Q15 must be validated from frames and payouts.
 
+## Analytics
+
+- **Real data still missing.** Payout and generator fits are validated on synthetic and fixture
+  data. Re-run the report on parsed games before treating any profitability figure as final.
+- **Generator fitting is limited by final boards.** Loss boards reveal mines, but the first click
+  is unknown, so H1/H2/H3 may be indistinguishable. The report says so explicitly; Q13 remains
+  open.
+- **OLS diagnostics can be unstable.** The interaction model is the primary reward-fit diagnostic,
+  but small samples trigger warnings. Do not read coefficients without the sample-size warning.
+- **Kelly sizing is not integrated.** `kelly_bet` exists as a helper, but the report uses a fixed
+  bet. Dynamic bankroll simulation would require re-running EV at each sizing decision.
+- **Charts are listed, not embedded.** The Markdown report references chart filenames; embed
+  relative image links for a more portable GitHub-style report.
+- **Payout text parser is conservative by design.** The OCR format is unknown; labeled values
+  are parsed, bare numbers are not guessed. Calibrate on real chat text in stage 5.
+- **No bankroll trajectory.** EV/hour uses a fixed bet and games/hour; no path-dependent
+  bankroll, ruin probability, or stop-loss analysis yet.
+
 ## Ideas (not scheduled)
 
 - Annotated ground-truth subset to measure OCR precision/recall per cell type.

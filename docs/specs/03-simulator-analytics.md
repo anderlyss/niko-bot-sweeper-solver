@@ -89,20 +89,33 @@ slightly rarer, and a diamond pays 16.7%–20% more than a bag.
 
 Candidate models, compared by fit and residual structure:
 
-1. **Multiplicative.** `payout = bet * (a + b * safe_opened + c * diamonds + d * bags +
-   e * perfect_clear)`.
-2. **Mine-adjusted.** Multiplicative with coefficients depending on `mine_count`.
-3. **Table/multiplier.** Discrete multiplier lookup by opened-cell buckets; detect plateaus.
-4. **Log-linear.** Fit `log(payout/bet)` on features when the relationship is not additive.
+1. **Interaction (primary diagnostic).** `payout ~ bet + bags + diamonds + perfect_clear +
+   bet:bags + bet:diamonds + bet:perfect_clear`. This maps directly to fixed-plus-bet-fraction
+   cell values and a fixed-plus-bet-fraction perfect-clear bonus.
+2. **Base.** `payout ~ bet + bags + diamonds + perfect_clear`; misspecified when rewards scale
+   with the bet, so it is a diagnostic only.
+3. **Mine-adjusted.** Base plus `C(mine_count)`.
+4. **Reduced.** `payout ~ bet + opened_safe + diamonds + perfect_clear`; bag baseline plus a
+   diamond premium.
+5. **Per-bet.** `payout/bet ~ bags + diamonds + perfect_clear`; reported as a diagnostic because
+   its response variable is not comparable by BIC with payout models.
+
+The **fitted reward config** from `fit_reward_config` is the model used for simulation: bag and
+diamond values as fixed + bet-fraction terms, a shared diamond multiplier in `[1.167, 1.20]`, a
+perfect-clear bonus, and an estimated diamond probability. OLS candidates are exploratory
+diagnostics. Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a
+cell-reward formula; they are counted in `excluded_bomb_rows`.
 
 Constraints and checks:
 
-- Diamond premium is an estimated coefficient in `[1.167, 1.20]` times the bag value; reject
-  fits outside that range or explain the discrepancy.
+- Diamond premium is estimated separately for the fixed and bet-scaled components; report both
+  and warn when they disagree. Reject values outside `[1.167, 1.20]` or explain the discrepancy.
 - If data spans game versions, add a version or time indicator so the "general gain increased"
   change is not smeared into the coefficients.
 - Bet is bounded to `[100, 30000]`; any policy (fixed or Kelly) is clipped to these bounds.
   All-in is impossible, which caps hourly variance and growth.
+- Warn when the sample is small relative to the number of estimated parameters; do not present
+  unstable coefficients as conclusions.
 
 Method: ordinary least squares for linear candidates; robust standard errors; check R², residual
 plots, and held-out error; prefer the simplest model that is not rejected. Report coefficients
@@ -115,30 +128,41 @@ size and fit statistics.
   game, bet sizes, payouts, opened cells, end-reason rates (bomb/cash-out/perfect clear), and
   cash-out timing.
 - Hypothesis tests for Q1, Q4, Q5, Q7, Q9, Q10 with stated null and alternative.
-- Profitability: `EV_game = E[payout] - bet` under the fitted payout model; `EV_hour = EV_game
-  * games_per_hour`. If payout semantics remain unknown, present both gross and net scenarios.
-- Sensitivity: results across bet policies (fixed vs fractional Kelly, clipped to
-  `[100, 30000]`), games/hour, mine priors, and the diamond premium within `[1.167, 1.20]`.
+- Profitability: `EV_game = E[payout] - bet` under the fitted reward config; `EV_hour = EV_game
+  * games_per_hour`. Observed profitability includes bomb rows; the fitted payout formula does
+  not. If payout semantics remain unknown, present both gross and net scenarios.
+- Fixed-bet simulation is the primary scenario. A continuous-Kelly helper exists, but dynamic
+  Kelly sizing is not yet integrated into the report (see `IMPROVEMENTS.md`).
+- Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
+  premium within `[1.167, 1.20]`.
 
 ## Reports
 
-`niko report` produces Markdown plus PNG/SVG charts under `data/reports/<run_id>/`:
+`niko report` loads a JSONL or SQLite dataset and writes a Markdown report, PNG charts, and a
+manifest under the requested output directory:
 
-- findings summary with assumptions and caveats;
-- mine/reward distributions;
-- payout fit (observed vs predicted, residuals);
-- win rate and EV by strategy;
-- profit per hour with CI and sensitivity table.
+- executive summary with dataset size, reward-config fit, observed net/hour, and best strategy;
+- dataset fingerprint, bet range, end-reason counts;
+- fitted reward config (primary) and OLS diagnostics (exploratory), with warnings;
+- generator hypothesis comparison (or an explicit "not enough data" note);
+- observed profitability with bootstrap CI, simulated strategies with CI and net/hour;
+- assumptions, caveats, and warnings.
 
-The desktop Analytics screen renders the same data interactively. A run manifest stores the
-input dataset hash, config, seed, and package version.
+Charts: observed net distribution, end-reason counts, observed-vs-predicted payout for the best
+OLS diagnostic, and net/hour by simulated strategy. The manifest stores the dataset fingerprint,
+config, seed, version, warnings, and files. Generator simulations use the best fitted hypothesis
+unless the user explicitly overrides it. The desktop Analytics screen will render the same data
+interactively.
 
 ## Testing
 
 - Unit tests for each payout parser and candidate model on synthetic data with known
-  coefficients.
+  coefficients; physically valid feature rows (`bags + diamonds == opened_safe`; perfect clear
+  only at a full clear).
 - Simulator determinism with fixed seed; statistical sanity (empirical frequencies converge to
   analytic probabilities on toy boards); flood fill opens exactly the connected zero region and
   its numbered border; cash-out, bomb, and perfect-clear end reasons all reachable and correctly
   accounted.
-- Report generation from a small committed fixture dataset; no video required.
+- Report generation from a small synthetic fixture dataset (including no-payout and small-sample
+  paths); no video required.
+- CLI tests for analyze/report/solve on temporary JSONL/board files.

@@ -13,7 +13,7 @@
 
 - `coord: CellCoord`
 - `state: CellState` — `hidden`, `revealed` (opened by the player, green), `post_loss`
-  (non-mine revealed after a loss, gray), `bomb`
+  (historical name; non-mine auto-revealed by the bot after any round end, gray), `bomb`
 - `adjacent_mines: int | None` — present only for revealed/post-loss non-bomb cells (0..4)
 - `reward: RewardType | None` — `money_bag` or `diamond`; required for revealed/post-loss
   non-bomb cells when known, `None` otherwise
@@ -26,7 +26,8 @@ Invariants:
 - A `hidden` cell has neither `adjacent_mines` nor `reward`; unknown values stay `None`.
 - Only `revealed` counts as "opened by the player"; `post_loss` never contributes to payout
   features such as opened-cell counts.
-- Validation rejects duplicate coordinates and anything outside the grid.
+- The bot shows the whole board after every round end, so a complete final board has no hidden
+  cells. Validation rejects duplicate coordinates and anything outside the grid.
 
 ## Game model
 
@@ -53,9 +54,12 @@ corrected by review.
 
 Derivations:
 
+- Derivation only applies to a **complete final board** (no `hidden` cells). An incomplete board
+  cannot distinguish hidden safe cells from hidden mines; explicit `mine_count` is allowed but
+  never inferred from partial data.
 - Loss with a full reveal: `mine_count = number of bomb cells`.
-- Win with full clear: `mine_count = 28 - (count of non-mine cells in revealed or post_loss
-  state)`; validate against 8/9 and mark `unknown` on contradiction.
+- Win with a complete final board: `mine_count = 28 - (count of non-mine cells in revealed or
+  post_loss state)`; validate against 8/9 and mark `unknown` on contradiction.
 - An explicit `mine_count` that contradicts a derivable value is rejected, not silently kept.
 - `net = payout - bet` when `payout_kind == gross`, otherwise `net = payout` for `net`; for
   `unknown`, store only raw values and exclude from profit aggregates until resolved.

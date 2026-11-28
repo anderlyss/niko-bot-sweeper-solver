@@ -1,0 +1,390 @@
+"""Simulation-based comparison of the H1/H2/H3 board-generation hypotheses.
+
+Observed final boards provide only the mine set and mine count. The comparison reduces each
+dataset to a small summary vector (mine-count prior, mine rate by cell degree, mine-degree
+histogram, and first-click neighbourhood rates when known) and asks whether each hypothesis
+predicts the observed vector. This is an approximate posterior-predictive check, not an exact
+likelihood.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Sequence
+from typing import Self
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from niko_sweeper.domain.board import (
+    BOARD_COLS,
+    BOARD_ROWS,
+    CELL_COUNT,
+    CellCoord,
+    all_coords,
+)
+from niko_sweeper.domain.enums import CellState, GameOutcome
+from niko_sweeper.domain.game import Game
+from niko_sweeper.simulator.generator import generate_round
+from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
+
+_MINE_COUNT_LOW = 8
+_MINE_COUNT_HIGH = 9
+_SEPARATION_ALPHA = 0.05
+_BOOTSTRAP_REPLICATES = 200
+_TIE_EPSILON = 1e-12
+_INSUFFICIENT_EVIDENCE = "insufficient evidence; final boards alone may not distinguish H1/H2/H3"
+
+
+def _degree(coord: CellCoord) -> int:
+    count = 0
+    for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        col = coord.col + dcol
+        row = coord.row + drow
+        if 0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS:
+            count += 1
+    return count
+
+
+def _degree_group(coord: CellCoord) -> int:
+    """Return 0 for corners, 1 for edges, and 2 for interior cells."""
+    return _degree(coord) - 2
+
+
+def _neighbors(coord: CellCoord) -> frozenset[CellCoord]:
+    result: set[CellCoord] = set()
+    for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        col = coord.col + dcol
+        row = coord.row + drow
+        if 0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS:
+            result.add(CellCoord(col=col, row=row))
+    return frozenset(result)
+
+
+class ObservedBoard(BaseModel):
+    """A loss board reduced to its mines and optional first click."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    mines: frozenset[CellCoord]
+    mine_count: int = Field(ge=_MINE_COUNT_LOW, le=_MINE_COUNT_HIGH)
+    first_click: CellCoord | None = None
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> Self:
+        if len(self.mines) != self.mine_count:
+            raise ValueError("mine set size does not match mine_count")
+        board_coords = frozenset(all_coords())
+        if not self.mines <= board_coords:
+            raise ValueError("mine set contains a coordinate outside the board")
+        if self.first_click is not None and self.first_click not in board_coords:
+            raise ValueError("first_click is outside the board")
+        if self.first_click is not None and self.first_click in self.mines:
+            raise ValueError("first_click must be safe and cannot be inside the mine set")
+        return self
+
+    @classmethod
+    def from_game(cls, game: Game, first_click: CellCoord | None = None) -> Self:
+        """Extract mines from a loss board; non-loss or mine-free boards are rejected."""
+        if game.outcome is not GameOutcome.LOSS:
+            raise ValueError("only loss boards can be converted to an ObservedBoard")
+        bombs = frozenset(cell.coord for cell in game.board.cells if cell.state is CellState.BOMB)
+        if not bombs:
+            raise ValueError("loss board contains no bomb cells")
+        return cls(mines=bombs, mine_count=len(bombs), first_click=first_click)
+
+
+class BoardSummary(BaseModel):
+    """Summary vector used to compare observed and simulated mine placements."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    n_boards: int = Field(ge=1)
+    mine_count_prior: tuple[float, float]
+    mine_rate_by_degree: tuple[float, float, float]
+    mine_degree_distribution: tuple[float, float, float]
+    first_click_neighbor_rate: float | None = None
+    first_click_rest_rate: float | None = None
+
+
+def laplace_mine_prior(boards: Sequence[ObservedBoard]) -> tuple[float, float]:
+    """Return the Laplace-smoothed ``(P(8), P(9))`` prior over observed boards."""
+    count_eight = sum(board.mine_count == _MINE_COUNT_LOW for board in boards)
+    count_nine = sum(board.mine_count == _MINE_COUNT_HIGH for board in boards)
+    total = count_eight + count_nine + 2
+    return ((count_eight + 1) / total, (count_nine + 1) / total)
+
+
+def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
+    """Reduce observed or simulated boards to the comparison summary vector.
+
+    Raises:
+        ValueError: If ``boards`` is empty.
+    """
+    if not boards:
+        raise ValueError("cannot summarize an empty board collection")
+
+    coords = all_coords()
+    cells_by_group = [0, 0, 0]
+    for coord in coords:
+        cells_by_group[_degree_group(coord)] += 1
+
+    mines_by_group = [0, 0, 0]
+    mines_by_degree = [0, 0, 0]
+    neighbor_mines = 0
+    neighbor_cells = 0
+    rest_mines = 0
+    rest_cells = 0
+    first_click_boards = 0
+
+    for board in boards:
+        for mine in board.mines:
+            group = _degree_group(mine)
+            mines_by_group[group] += 1
+            mines_by_degree[_degree(mine) - 2] += 1
+
+        if board.first_click is not None:
+            first_click_boards += 1
+            neighbors = _neighbors(board.first_click)
+            nearby = len(board.mines & neighbors)
+            neighbor_mines += nearby
+            neighbor_cells += len(neighbors)
+            rest_mines += len(board.mines) - nearby
+            rest_cells += CELL_COUNT - len(neighbors)
+
+    board_count = len(boards)
+    mine_rate_by_degree = (
+        mines_by_group[0] / (cells_by_group[0] * board_count),
+        mines_by_group[1] / (cells_by_group[1] * board_count),
+        mines_by_group[2] / (cells_by_group[2] * board_count),
+    )
+    total_mines = sum(mines_by_group)
+    mine_degree_distribution = (
+        mines_by_degree[0] / total_mines,
+        mines_by_degree[1] / total_mines,
+        mines_by_degree[2] / total_mines,
+    )
+    neighbor_rate = neighbor_mines / neighbor_cells if neighbor_cells else None
+    rest_rate = rest_mines / rest_cells if rest_cells else None
+
+    return BoardSummary(
+        n_boards=board_count,
+        mine_count_prior=laplace_mine_prior(boards),
+        mine_rate_by_degree=mine_rate_by_degree,
+        mine_degree_distribution=mine_degree_distribution,
+        first_click_neighbor_rate=neighbor_rate,
+        first_click_rest_rate=rest_rate,
+    )
+
+
+def summary_distance(left: BoardSummary, right: BoardSummary) -> float:
+    """Return the Euclidean distance between two summary vectors.
+
+    First-click components are included only when both summaries contain them.
+    """
+    components: list[tuple[float, float]] = [
+        *zip(left.mine_count_prior, right.mine_count_prior, strict=True),
+        *zip(left.mine_rate_by_degree, right.mine_rate_by_degree, strict=True),
+        *zip(left.mine_degree_distribution, right.mine_degree_distribution, strict=True),
+    ]
+    if left.first_click_neighbor_rate is not None and right.first_click_neighbor_rate is not None:
+        components.append((left.first_click_neighbor_rate, right.first_click_neighbor_rate))
+    if left.first_click_rest_rate is not None and right.first_click_rest_rate is not None:
+        components.append((left.first_click_rest_rate, right.first_click_rest_rate))
+
+    differences = np.asarray(
+        [left_value - right_value for left_value, right_value in components],
+        dtype=float,
+    )
+    return float(np.linalg.norm(differences))
+
+
+class HypothesisFit(BaseModel):
+    """One hypothesis compared against the observed summary."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    hypothesis: GeneratorHypothesis
+    distance: float
+    posterior_predictive_p: float = Field(ge=0.0, le=1.0)
+    summary: BoardSummary
+
+
+class GeneratorFitReport(BaseModel):
+    """Comparison of H1/H2/H3 against observed boards."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    observed_summary: BoardSummary
+    candidates: list[HypothesisFit]
+    best_hypothesis: GeneratorHypothesis | None = None
+    conclusion: str
+    first_click_known: bool
+    seed: int
+    simulations_per_hypothesis: int
+    warnings: list[str] = Field(default_factory=list)
+
+
+def _coerce_observed(
+    observed: ObservedBoard | Sequence[ObservedBoard],
+) -> list[ObservedBoard]:
+    if isinstance(observed, ObservedBoard):
+        return [observed]
+    boards = list(observed)
+    if not boards:
+        raise ValueError("at least one observed board is required")
+    return boards
+
+
+def _simulate_boards(
+    config: GeneratorConfig,
+    first_click_pool: Sequence[CellCoord],
+    count: int,
+    rng: random.Random,
+    include_first_click: bool,
+) -> list[ObservedBoard]:
+    boards: list[ObservedBoard] = []
+    for _ in range(count):
+        first_click = rng.choice(first_click_pool)
+        generated = generate_round(config, first_click, rng)
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click if include_first_click else None,
+            )
+        )
+    return boards
+
+
+def _posterior_predictive_p(
+    observed_summary: BoardSummary,
+    simulated_boards: Sequence[ObservedBoard],
+    simulated_summary: BoardSummary,
+    seed: int,
+) -> tuple[float, float]:
+    observed_distance = summary_distance(observed_summary, simulated_summary)
+    rng = np.random.default_rng(seed % (2**64))
+    sample_size = observed_summary.n_boards
+    at_least_as_extreme = 0
+    for _ in range(_BOOTSTRAP_REPLICATES):
+        indices = rng.integers(0, len(simulated_boards), size=sample_size)
+        replicate = [simulated_boards[int(index)] for index in indices]
+        replicate_distance = summary_distance(
+            summarize_boards(replicate),
+            simulated_summary,
+        )
+        if replicate_distance >= observed_distance:
+            at_least_as_extreme += 1
+    return observed_distance, at_least_as_extreme / _BOOTSTRAP_REPLICATES
+
+
+def compare_generator_hypotheses(
+    observed: ObservedBoard | Sequence[ObservedBoard],
+    simulations_per_hypothesis: int = 200,
+    seed: int = 0,
+) -> GeneratorFitReport:
+    """Compare observed loss boards against H1, H2, and H3 by summary distance.
+
+    The observed mine-count prior is Laplace-smoothed and used to simulate every hypothesis.
+    When observed first clicks are known, simulations draw from that first-click pool and the
+    first-click neighbourhood statistics participate in the distance; otherwise a uniform
+    first click is used and those statistics are omitted with a warning.
+
+    Raises:
+        ValueError: If no observed boards are provided or the simulation count is not positive.
+    """
+    if simulations_per_hypothesis < 1:
+        raise ValueError("simulations_per_hypothesis must be at least 1")
+    boards = _coerce_observed(observed)
+    observed_summary = summarize_boards(boards)
+    prior = laplace_mine_prior(boards)
+    known_clicks = [board.first_click for board in boards if board.first_click is not None]
+    first_click_known = bool(known_clicks)
+    first_click_pool = known_clicks if known_clicks else list(all_coords())
+
+    warnings: list[str] = []
+    if not first_click_known:
+        warnings.append(
+            "first click is unknown; first-click neighbourhood statistics were not compared"
+        )
+    elif len(known_clicks) != len(boards):
+        warnings.append(
+            f"only {len(known_clicks)} of {len(boards)} observed boards have a known first "
+            "click; first-click statistics use the known subset"
+        )
+
+    candidates: list[HypothesisFit] = []
+    for index, hypothesis in enumerate(GeneratorHypothesis):
+        simulation_rng = random.Random(seed + index)
+        config = GeneratorConfig(hypothesis=hypothesis, mine_prior=prior)
+        simulated = _simulate_boards(
+            config,
+            first_click_pool,
+            simulations_per_hypothesis,
+            simulation_rng,
+            include_first_click=first_click_known,
+        )
+        simulated_summary = summarize_boards(simulated)
+        distance, p_value = _posterior_predictive_p(
+            observed_summary,
+            simulated,
+            simulated_summary,
+            seed + index * 1_000_003,
+        )
+        candidates.append(
+            HypothesisFit(
+                hypothesis=hypothesis,
+                distance=distance,
+                posterior_predictive_p=p_value,
+                summary=simulated_summary,
+            )
+        )
+
+    best = min(candidates, key=lambda candidate: candidate.distance)
+    others = [candidate for candidate in candidates if candidate is not best]
+    best_is_consistent = best.posterior_predictive_p >= _SEPARATION_ALPHA
+    others_are_rejected = all(
+        candidate.posterior_predictive_p < _SEPARATION_ALPHA for candidate in others
+    )
+
+    if not best_is_consistent:
+        conclusion = "insufficient evidence; no hypothesis is consistent with the observed boards"
+    elif others_are_rejected:
+        rejected = ", ".join(
+            candidate.hypothesis.value
+            for candidate in others
+            if candidate.posterior_predictive_p < _SEPARATION_ALPHA
+        )
+        conclusion = (
+            f"supports {best.hypothesis.value}: observed boards are consistent with it "
+            f"while {rejected} are rejected"
+        )
+    else:
+        conclusion = _INSUFFICIENT_EVIDENCE
+
+    if any(abs(candidate.distance - best.distance) <= _TIE_EPSILON for candidate in others):
+        warnings.append("at least two hypotheses have the same summary distance")
+
+    return GeneratorFitReport(
+        observed_summary=observed_summary,
+        candidates=candidates,
+        best_hypothesis=best.hypothesis,
+        conclusion=conclusion,
+        first_click_known=first_click_known,
+        seed=seed,
+        simulations_per_hypothesis=simulations_per_hypothesis,
+        warnings=warnings,
+    )
+
+
+__all__ = [
+    "BoardSummary",
+    "GeneratorFitReport",
+    "HypothesisFit",
+    "ObservedBoard",
+    "compare_generator_hypotheses",
+    "laplace_mine_prior",
+    "summarize_boards",
+    "summary_distance",
+]

@@ -47,7 +47,7 @@ def win_board(visible_safe: int = 20) -> Board:
             reward=RewardType.DIAMOND,
         )
         if coord in visible
-        else Cell(coord=coord, state=CellState.HIDDEN)
+        else Cell(coord=coord, state=CellState.BOMB)
         for coord in coords
     ]
     return Board(cells=cells)

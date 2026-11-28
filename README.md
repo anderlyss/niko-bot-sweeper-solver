@@ -20,6 +20,8 @@ estimates whether the game is profitable — and at what rate.
 - A perfect clear — opening every safe cell — earns an extra bonus.
 - You may cash out after any safe click and keep the accumulated rewards. Hitting a bomb loses
   the bet and the accumulated rewards are not paid. Cash-out pays only the accumulated rewards.
+- After every round the bot shows the whole board: green cells were opened, gray cells are the
+  remaining safe cells, and red cells are mines.
 - Opening a zero cell floods connected zeroes and their border, like classic minesweeper.
 - Bets are limited to 100–30,000, so all-in is impossible even with a large balance.
 
@@ -35,10 +37,10 @@ games, then helps a human decide whether and how to play.
 
 ## Status
 
-Core engine implemented: domain and SQLite storage, exact probabilistic solver, and a seeded
-round simulator with flood fill, cash-out, and perfect-clear accounting. Next: generator/payout
-fitting, analytics, and the desktop UI. Video ingest is intentionally stopped until the crop
-profile is confirmed.
+Core engine and analytics implemented: domain and SQLite storage, exact probabilistic solver,
+seeded round simulator with flood fill/cash-out/perfect-clear, payout and generator fitting,
+profitability estimates, Markdown reports, and a CLI. Next: vision/ingest, the desktop UI, and
+packaging. Video ingest is intentionally stopped until the crop profile is confirmed.
 
 ## What it will do
 
@@ -61,6 +63,8 @@ GitHub Actions.
 ```bash
 uv sync --all-extras
 uv run niko --help
+uv run niko analyze --jsonl data/games.jsonl
+uv run niko report --jsonl data/games.jsonl --out data/reports/latest --simulations 500
 uv run pytest
 ```
 
@@ -79,7 +83,7 @@ src/niko_sweeper/
 - [x] 1. Domain and storage
 - [x] 2. Solver
 - [x] 3. Simulator
-- [ ] 4. Generator fitting, analytics, and reports
+- [x] 4. Generator fitting, analytics, and reports
 - [ ] 5. Vision and ingest
 - [ ] 6. Desktop application
 - [ ] 7. Packaging and release

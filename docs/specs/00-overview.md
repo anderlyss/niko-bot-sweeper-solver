@@ -35,6 +35,9 @@ is profitable under optimal play.
 - A perfect clear means every safe cell was opened; it earns the extra bonus.
 - Opening a cell whose number is 0 flood-fills orthogonally, like classic minesweeper: it opens
   connected zero cells and their numbered border. All auto-opened cells add their rewards.
+- The bot shows the whole final board after every round end (loss, cash-out, or perfect clear):
+  green cells were opened by the player, gray cells are the remaining safe cells, and red cells
+  are mines. This makes mine count and perfect clear derivable from a complete board.
 - The first click is always safe; whether it opens one cell or an area is unresolved (Q13).
 - Cell rewards depend partly on the bet; the exact fixed/scaled split is fitted (Q14).
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
@@ -51,7 +54,9 @@ is profitable under optimal play.
 
 - **Cell**: one of 28 positions, `(col, row)`, 0-based.
 - **Revealed**: opened by the player during the round.
-- **Post-loss reveal**: non-mine cells shown gray after a loss; not opened by the player.
+- **Post-loss reveal**: avoid this historical name when possible; gray cells are non-mine cells
+  revealed by the bot after any round end (loss or cash-out), not opened by the player. The
+  `POST_LOSS` enum value keeps its name for compatibility.
 - **Reward type**: `money_bag` or `diamond` on a non-mine cell.
 - **Diamond bonus**: diamonds pay 16.7%–20% more than bags; the exact value is fitted.
 - **Perfect clear**: a win where every non-mine cell was opened by the player; earns an extra
@@ -78,7 +83,7 @@ is profitable under optimal play.
 | Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
 | Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts |
 | Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Compare wins with and without full clear |
-| Q11 | On a cash-out, does the final board show unopened safe cells, and in which state? | Vision, end-reason detection | Calibrate on frames |
+| Q11 | ~~On a cash-out, does the final board show unopened safe cells?~~ Resolved: the bot shows the whole board after every round end. | Vision, end-reason detection | Confirmed |
 | Q12 | ~~Does cash-out pay accumulated only?~~ Resolved: yes, accumulated only. | Profitability | Confirmed |
 | Q13 | Does the first click open one cell or the 3-cell clear area? | Generator, EV | Fit on early boards |
 | Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
