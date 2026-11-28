@@ -30,6 +30,24 @@ prioritized by the user later.
 - **EV from float probabilities.** Expected rewards convert `P(safe)` from a float; integer-count
   EV would be exact. Not material at current precision.
 
+## Simulator
+
+- **Placeholder payout model.** Cell rewards and the perfect-clear bonus use configurable
+  fixed-plus-bet fractions; the real values must be fitted in stage 4. Do not present simulated
+  net as the final profitability answer.
+- **Monte Carlo throughput.** 500 games take a few seconds; 20,000 games take minutes because
+  the exact solver runs on every decision. Parallelize across processes or cache solver results
+  before large reports. `EVGreedyCashOut` also solves twice per move when paired with a solver
+  continuation policy.
+- **Belief prior is tied to the generator prior.** `simulate_round` aligns the player's prior
+  with the generator's prior; a separate belief prior would allow robustness analysis.
+- **H3 weights are a placeholder.** Corner/edge/interior weights are a hypothesis to fit, not an
+  observed rule.
+- **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
+  one-step heuristics; a dynamic program or MCTS could improve the strategy comparison.
+- **Flood-fill reward assumption.** The simulator assumes flood-filled cells award their
+  rewards and count as opened; Q15 must be validated from frames and payouts.
+
 ## Ideas (not scheduled)
 
 - Annotated ground-truth subset to measure OCR precision/recall per cell type.

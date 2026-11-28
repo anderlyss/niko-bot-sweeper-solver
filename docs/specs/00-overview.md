@@ -29,6 +29,14 @@ is profitable under optimal play.
   bankroll.
 - Developer notes: a perfect clear gives an extra bonus and general gain was slightly
   increased; diamonds are slightly rarer but pay 16.7%–20% more coins.
+- A player may cash out after any safe click and keep the accumulated cell rewards. Hitting a
+  bomb ends the round: the bet is lost and accumulated rewards are not paid. Cash-out pays only
+  the accumulated rewards, not the stake.
+- A perfect clear means every safe cell was opened; it earns the extra bonus.
+- Opening a cell whose number is 0 flood-fills orthogonally, like classic minesweeper: it opens
+  connected zero cells and their numbered border. All auto-opened cells add their rewards.
+- The first click is always safe; whether it opens one cell or an area is unresolved (Q13).
+- Cell rewards depend partly on the bet; the exact fixed/scaled split is fitted (Q14).
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
   early, some mid-round, some at the end.
 - Recordings include other players' rounds, not only the user's.
@@ -48,6 +56,10 @@ is profitable under optimal play.
 - **Diamond bonus**: diamonds pay 16.7%–20% more than bags; the exact value is fitted.
 - **Perfect clear**: a win where every non-mine cell was opened by the player; earns an extra
   bonus.
+- **Cash-out**: stopping voluntarily after a safe click and receiving the accumulated rewards.
+- **Accumulated rewards**: the cell rewards collected so far in the round; paid on cash-out or
+  perfect clear, not on a bomb.
+- **Flood fill**: a zero cell opens connected zero cells and their numbered border automatically.
 - **Mine count**: 8 or 9 for the round.
 - **Clear set**: the three cells guaranteed to be non-mines.
 - **Game record**: one round with board, bet, payout, outcome, and provenance.
@@ -56,8 +68,8 @@ is profitable under optimal play.
 
 | ID | Question | Impact | Resolution |
 |----|----------|--------|------------|
-| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit hypotheses in stage 3 |
-| Q2 | Is payout gross or net of the bet? Is there a cash-out? | Profitability | Parse chat text, confirm with user |
+| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit hypotheses in stage 4 |
+| Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
 | Q3 | Do gray post-loss cells show reward icons? | Vision and reward stats | Calibrate on frames |
 | Q4 | Is mine count independent of bet/size? | Generator, EV | Test on parsed games |
 | Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Regression with `mine_count` and `perfect_clear` features |
@@ -66,6 +78,11 @@ is profitable under optimal play.
 | Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
 | Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts |
 | Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Compare wins with and without full clear |
+| Q11 | On a cash-out, does the final board show unopened safe cells, and in which state? | Vision, end-reason detection | Calibrate on frames |
+| Q12 | ~~Does cash-out pay accumulated only?~~ Resolved: yes, accumulated only. | Profitability | Confirmed |
+| Q13 | Does the first click open one cell or the 3-cell clear area? | Generator, EV | Fit on early boards |
+| Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
+| Q15 | Are flood-filled cells colored/counted as player-opened, and do they award rewards? | Payout features, perfect clear, EV | Calibrate on frames and payouts |
 
 Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised
 to the user.

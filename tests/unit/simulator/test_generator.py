@@ -1,0 +1,104 @@
+import random
+
+import pytest
+from pydantic import ValidationError
+
+from niko_sweeper.domain.board import CellCoord, all_coords
+from niko_sweeper.domain.enums import RewardType
+from niko_sweeper.simulator import (
+    GeneratorConfig,
+    GeneratorHypothesis,
+    generate_round,
+)
+
+FIRST_CLICKS = (
+    CellCoord(col=0, row=0),
+    CellCoord(col=2, row=0),
+    CellCoord(col=1, row=3),
+)
+
+
+@pytest.mark.parametrize("hypothesis", list(GeneratorHypothesis))
+@pytest.mark.parametrize("first_click", FIRST_CLICKS)
+def test_generator_invariants(
+    hypothesis: GeneratorHypothesis,
+    first_click: CellCoord,
+) -> None:
+    config = GeneratorConfig(hypothesis=hypothesis)
+    for seed in range(25):
+        generated = generate_round(
+            config,
+            first_click,
+            random.Random(seed),
+            diamond_probability=0.2,
+        )
+
+        assert generated.mine_count in (8, 9)
+        assert len(generated.mines) == generated.mine_count
+        assert len(generated.clear_cells) == 3
+        assert generated.first_click == first_click
+        assert first_click in generated.clear_cells
+        assert generated.clear_cells.isdisjoint(generated.mines)
+
+        safe = set(all_coords()) - generated.mines
+        assert set(generated.rewards) == safe
+        assert generated.clear_cells <= set(generated.rewards)
+        assert all(isinstance(reward, RewardType) for reward in generated.rewards.values())
+        assert set(generated.rewards.values()) <= {
+            RewardType.MONEY_BAG,
+            RewardType.DIAMOND,
+        }
+
+
+def test_h2_clear_cells_are_orthogonal_neighbours() -> None:
+    first_click = CellCoord(col=1, row=3)
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H2)
+    for seed in range(30):
+        generated = generate_round(config, first_click, random.Random(seed))
+        for coord in generated.clear_cells - {first_click}:
+            assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
+
+
+def test_mine_count_follows_prior() -> None:
+    first_click = CellCoord(col=0, row=0)
+    eight = GeneratorConfig(mine_prior=(1.0, 0.0))
+    nine = GeneratorConfig(mine_prior=(0.0, 1.0))
+    for seed in range(20):
+        assert generate_round(eight, first_click, random.Random(seed)).mine_count == 8
+        assert generate_round(nine, first_click, random.Random(seed)).mine_count == 9
+
+
+def test_reward_probability_endpoints() -> None:
+    first_click = CellCoord(col=0, row=0)
+    config = GeneratorConfig()
+    bags = generate_round(config, first_click, random.Random(1), diamond_probability=0.0)
+    diamonds = generate_round(config, first_click, random.Random(1), diamond_probability=1.0)
+
+    assert set(bags.rewards.values()) == {RewardType.MONEY_BAG}
+    assert set(diamonds.rewards.values()) == {RewardType.DIAMOND}
+
+
+def test_invalid_prior_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        GeneratorConfig(mine_prior=(0.0, 0.0))
+    with pytest.raises(ValidationError):
+        GeneratorConfig(mine_prior=(1.2, -0.2))
+
+
+def test_first_click_outside_board_is_rejected() -> None:
+    with pytest.raises(ValueError, match="outside the board"):
+        generate_round(
+            GeneratorConfig(),
+            CellCoord(col=4, row=0),
+            random.Random(0),
+        )
+
+
+def test_invalid_diamond_probability_is_rejected() -> None:
+    with pytest.raises(ValueError, match="diamond_probability"):
+        generate_round(
+            GeneratorConfig(),
+            CellCoord(col=0, row=0),
+            random.Random(0),
+            diamond_probability=1.5,
+        )

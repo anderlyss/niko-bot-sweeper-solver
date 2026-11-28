@@ -18,6 +18,9 @@ estimates whether the game is profitable — and at what rate.
 - Every safe cell carries a money bag or a diamond. Diamonds are slightly rarer and pay
   16.7%–20% more.
 - A perfect clear — opening every safe cell — earns an extra bonus.
+- You may cash out after any safe click and keep the accumulated rewards. Hitting a bomb loses
+  the bet and the accumulated rewards are not paid. Cash-out pays only the accumulated rewards.
+- Opening a zero cell floods connected zeroes and their border, like classic minesweeper.
 - Bets are limited to 100–30,000, so all-in is impossible even with a large balance.
 
 The project starts from about 100 recorded rounds. It is not a bot: it reconstructs and analyzes
@@ -32,8 +35,10 @@ games, then helps a human decide whether and how to play.
 
 ## Status
 
-Scaffold: planning, specs, and tooling. The video pipeline is intentionally stopped until the
-crop profile is confirmed.
+Core engine implemented: domain and SQLite storage, exact probabilistic solver, and a seeded
+round simulator with flood fill, cash-out, and perfect-clear accounting. Next: generator/payout
+fitting, analytics, and the desktop UI. Video ingest is intentionally stopped until the crop
+profile is confirmed.
 
 ## What it will do
 
@@ -70,14 +75,14 @@ src/niko_sweeper/
 
 ## Roadmap
 
-0. Bootstrap (docs, tooling, CI)
-1. Domain and storage
-2. Solver
-3. Simulator and generator fitting
-4. Analytics and reports
-5. Vision and ingest
-6. Desktop application
-7. Packaging and release
+- [x] 0. Bootstrap (docs, tooling, CI)
+- [x] 1. Domain and storage
+- [x] 2. Solver
+- [x] 3. Simulator
+- [ ] 4. Generator fitting, analytics, and reports
+- [ ] 5. Vision and ingest
+- [ ] 6. Desktop application
+- [ ] 7. Packaging and release
 
 ## Limitations
 

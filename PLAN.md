@@ -37,23 +37,28 @@ bounded Monte Carlo fallback.
 **Acceptance:** matches brute force on small boards (property tests); golden boards; typical
 solve under 200 ms; deterministic output.
 
-## Stage 3 — Simulator and generator fitting
+## Stage 3 — Simulator
 
-Generator hypotheses (clear-cell placement, mine prior, bet dependence), likelihood/ABC fitting
-against observed boards, strategy policies (corner-first baseline, optimal Bayesian, EV-greedy),
-seeded Monte Carlo with win rate and confidence intervals.
+Generator sampling hypotheses (clear-cell placement, mine prior, first-click reveal mode), round
+simulator with flood fill, safe clicks, cash-out at any time, bomb loss, and perfect-clear bonus.
+Strategy policies (corner-first baseline, optimal Bayesian, EV-greedy) composed with cash-out
+rules (never, after `n` safe cells, EV-based). Seeded Monte Carlo with end-reason rates, opened
+cells, net, and confidence intervals.
 
-**Acceptance:** reproducibility test with fixed seed; fitted vs observed distributions reported;
-corner-first baseline reproduced.
+**Acceptance:** reproducibility test with fixed seed; exact flood-fill behavior on toy boards;
+corner-first baseline reproduced; cash-out, bomb, and perfect-clear paths all reachable and
+accounted correctly.
 
-## Stage 4 — Analytics and CLI reports
+## Stage 4 — Generator fitting, analytics, and CLI reports
 
-Payout model candidates and regression, bootstrap CIs, mine-count/reward distributions,
-profitability (EV/game, EV/hour at a configurable games-per-hour, default 20), Markdown + chart
-report, CLI commands (`niko analyze`, `niko report`, `niko solve`).
+Fit generator hypotheses against observed boards (likelihood/ABC or summary statistics), payout
+model candidates and regression, bootstrap CIs, mine-count/reward distributions, profitability
+(EV/game, EV/hour at a configurable games-per-hour, default 20), Markdown + chart report, CLI
+commands (`niko analyze`, `niko report`, `niko solve`). Fitting consumes parsed/observed boards;
+until stage 5 it is validated on synthetic and fixture data.
 
-**Acceptance:** end-to-end report from fixture/parsed data; every number traceable to a config
-and seed; CI runs fast fixtures.
+**Acceptance:** synthetic recovery of the correct hypothesis; end-to-end report from
+fixture/parsed data; every number traceable to a config and seed; CI runs fast fixtures.
 
 ## Stage 5 — Vision and ingest (BLOCKED on crop profile)
 
