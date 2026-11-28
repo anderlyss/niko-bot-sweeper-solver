@@ -7,6 +7,29 @@ estimates whether the game is profitable — and at what rate.
 > Analysis and decision support only. This project does not automate Discord, does not use
 > tokens or self-bots, and is not affiliated with the bot or Discord.
 
+## The game
+
+- The board is 4 columns × 7 rows. Numbers count only orthogonal neighbours, so a cell shows
+  0–4.
+- A round has 8 or 9 mines. Three cells are guaranteed clear, and the board is generated on the
+  first click.
+- Green cells were opened by the player, gray cells are safe cells revealed after a loss, and
+  red cells are mines.
+- Every safe cell carries a money bag or a diamond. Diamonds are slightly rarer and pay
+  16.7%–20% more.
+- A perfect clear — opening every safe cell — earns an extra bonus.
+- Bets are limited to 100–30,000, so all-in is impossible even with a large balance.
+
+The project starts from about 100 recorded rounds. It is not a bot: it reconstructs and analyzes
+games, then helps a human decide whether and how to play.
+
+## Questions it answers
+
+1. Is the game profitable in the long run, and at what currency per hour?
+2. How are mines, clear cells, and rewards generated?
+3. How is the payout computed from the bet, opened cells, mine count, and reward types?
+4. How much better is optimal play than the "start from a corner" meta?
+
 ## Status
 
 Scaffold: planning, specs, and tooling. The video pipeline is intentionally stopped until the
