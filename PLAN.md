@@ -25,8 +25,8 @@ lint/type/test config, pre-commit, CI (lint + types + tests). Git initialized lo
 Pydantic domain models (board, cell, game, payout observation), invariants, SQLAlchemy models,
 Alembic initial migration, repository, decimal money serialization, provenance fields.
 
-**Acceptance:** schema round-trips games without loss; unit tests cover validation, mine-count
-derivation, win/loss encoding, and decimal serialization.
+**Acceptance:** schema round-trips games without loss; unit tests cover validation, bet limits,
+mine-count derivation, win/loss encoding, and decimal serialization.
 
 ## Stage 2 — Solver
 
@@ -70,8 +70,8 @@ small annotated subset; ambiguous cells flagged, not guessed.
 ## Stage 6 — Desktop application
 
 PySide6 app: Import, Review, Games, Solver (screenshot paste + editor), Analytics, Settings.
-Design system from `Design (2).md`. Background workers with progress and cancel; SQLite
-persistence; no UI freezes.
+Design system from `docs/specs/05-desktop-ui.md`. Background workers with progress and cancel;
+SQLite persistence; no UI freezes.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

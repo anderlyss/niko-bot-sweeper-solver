@@ -12,17 +12,20 @@
 `Cell` fields:
 
 - `coord: CellCoord`
-- `state: CellState` — `hidden`, `revealed`, `bomb`
-- `adjacent_mines: int | None` — present only for revealed non-bomb cells (0..4)
-- `reward: RewardType | None` — `money_bag` or `diamond`; required for non-bomb cells when
-  known (revealed green or gray post-loss), `None` otherwise
+- `state: CellState` — `hidden`, `revealed` (opened by the player, green), `post_loss`
+  (non-mine revealed after a loss, gray), `bomb`
+- `adjacent_mines: int | None` — present only for revealed/post-loss non-bomb cells (0..4)
+- `reward: RewardType | None` — `money_bag` or `diamond`; required for revealed/post-loss
+  non-bomb cells when known, `None` otherwise
 - `confidence: float` — 0..1 from OCR/vision; 1.0 for manual entry
 
 Invariants:
 
 - A `bomb` cell has no number and no reward.
-- A revealed non-bomb cell has `adjacent_mines` and `reward`.
-- A hidden cell may have unknown number/reward; it must not be treated as known.
+- A `revealed` or `post_loss` non-bomb cell has `adjacent_mines` and `reward`.
+- A `hidden` cell has neither `adjacent_mines` nor `reward`; unknown values stay `None`.
+- Only `revealed` counts as "opened by the player"; `post_loss` never contributes to payout
+  features such as opened-cell counts.
 - Validation rejects duplicate coordinates and anything outside the grid.
 
 ## Game model
@@ -31,22 +34,29 @@ Invariants:
 
 - `id: UUID`
 - `player: str | None`
-- `bet: Decimal` — amount wagered, decimal string in storage
-- `payout: Decimal | None` — amount paid by the bot, as observed; semantics per Q2
+- `bet: Decimal` — amount wagered; `100 <= bet <= 30000`, decimal string in storage
+- `payout: Decimal | None` — amount paid by the bot, as observed; `>= 0`; semantics per Q2
 - `payout_kind: str` — `gross` | `net` | `unknown`
 - `outcome: GameOutcome` — `win` | `loss` | `unknown`
 - `mine_count: int | None` — 8 or 9 when known; derived when possible
 - `board: Board`
 - `provenance: Provenance`
+- `payout_raw: str | None` — raw chat text associated with the payout, kept for parsing
 - `confidence: float`
 - `notes: str | None`
 - `created_at: datetime` — UTC, ISO-8601 in storage
 
+Bet limits are game rules, not preferences: `MIN_BET = Decimal("100")`,
+`MAX_BET = Decimal("30000")`. Money must be finite (no NaN/Infinity) and non-negative where
+applicable. An out-of-range bet is a validation error, not a clamped value; OCR mistakes must be
+corrected by review.
+
 Derivations:
 
 - Loss with a full reveal: `mine_count = number of bomb cells`.
-- Win with full clear: `mine_count = 28 - number of revealed non-mine cells`; validate against
-  8/9 and mark `unknown` on contradiction.
+- Win with full clear: `mine_count = 28 - (count of non-mine cells in revealed or post_loss
+  state)`; validate against 8/9 and mark `unknown` on contradiction.
+- An explicit `mine_count` that contradicts a derivable value is rejected, not silently kept.
 - `net = payout - bet` when `payout_kind == gross`, otherwise `net = payout` for `net`; for
   `unknown`, store only raw values and exclude from profit aggregates until resolved.
 

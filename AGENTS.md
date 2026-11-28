@@ -21,6 +21,8 @@ network calls to Discord. This is analysis and decision support only.
 - Adjacency is **orthogonal only** (up/down/left/right). A number is therefore `0..4`.
 - A round has exactly **8 or 9 mines**. **3 cells are guaranteed clear**; the board is
   generated on the first click.
+- Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
+  an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.
 - Every non-mine cell carries a reward type: **money bag** or **diamond** (diamond pays more).
 - Money is `decimal.Decimal`, never `float`. Persist as text/numeric; never binary float.
 - **Do not decode or process `samples/*` video** until the user confirms a crop profile

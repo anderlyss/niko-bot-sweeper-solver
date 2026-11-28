@@ -25,6 +25,10 @@ is profitable under optimal play.
 - Every non-mine cell shows a money bag or a diamond; diamond pays more.
 - Green = opened by the player, gray = non-mine cells revealed after a loss, red = mines.
 - Payout depends on the bet amount; linearity to be verified.
+- Bets are bounded: minimum 100, maximum 30,000. All-in is impossible even with a large
+  bankroll.
+- Developer notes: a perfect clear gives an extra bonus and general gain was slightly
+  increased; diamonds are slightly rarer but pay 16.7%–20% more coins.
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
   early, some mid-round, some at the end.
 - Recordings include other players' rounds, not only the user's.
@@ -41,6 +45,9 @@ is profitable under optimal play.
 - **Revealed**: opened by the player during the round.
 - **Post-loss reveal**: non-mine cells shown gray after a loss; not opened by the player.
 - **Reward type**: `money_bag` or `diamond` on a non-mine cell.
+- **Diamond bonus**: diamonds pay 16.7%–20% more than bags; the exact value is fitted.
+- **Perfect clear**: a win where every non-mine cell was opened by the player; earns an extra
+  bonus.
 - **Mine count**: 8 or 9 for the round.
 - **Clear set**: the three cells guaranteed to be non-mines.
 - **Game record**: one round with board, bet, payout, outcome, and provenance.
@@ -53,10 +60,12 @@ is profitable under optimal play.
 | Q2 | Is payout gross or net of the bet? Is there a cash-out? | Profitability | Parse chat text, confirm with user |
 | Q3 | Do gray post-loss cells show reward icons? | Vision and reward stats | Calibrate on frames |
 | Q4 | Is mine count independent of bet/size? | Generator, EV | Test on parsed games |
-| Q5 | Does the payout depend on the number of mines? | Payout model | Regression |
+| Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Regression with `mine_count` and `perfect_clear` features |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
 | Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | Fit hypotheses |
 | Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
+| Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts |
+| Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Compare wins with and without full clear |
 
 Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised
 to the user.

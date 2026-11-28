@@ -37,7 +37,7 @@ and read analytics without touching a terminal. English UI. No network.
 
 ## Design system
 
-Apply `Design (2).md` proportionally:
+Apply these design principles proportionally (the original prompt notes are local-only):
 
 - Human, outcome-oriented labels; errors inline and immediate; no jargon in the UI.
 - 60-30-10 palette; no pure black/white; dark mode reduces contrast and saturates accents.
