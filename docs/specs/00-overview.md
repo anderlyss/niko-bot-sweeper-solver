@@ -1,0 +1,75 @@
+# 00 — Overview, goals, and open questions
+
+## Purpose
+
+Build a local, reproducible analytics application for the Discord bot "sweeper" mini-game. The
+app reconstructs recorded rounds, models the game, solves boards, and answers whether the game
+is profitable under optimal play.
+
+## Questions the project must answer
+
+1. **Profitability.** Is expected value positive? If yes, at what currency per hour under a
+   stated bet policy and games-per-hour assumption (default 20/hour)?
+2. **Generator.** How are mines placed? Confirm 8 vs 9 mines, the 3 guaranteed-clear cells, and
+   first-click generation. Fit a generator hypothesis to observed boards.
+3. **Payout.** Recover the payout function from bet, opened cells, mine count, and reward types.
+   Determine whether wages are linear in bet and whether the number of mines changes value.
+4. **Strategy.** Compare first-click policies (corner meta vs optimal) and continuation
+   policies. Quantify the win-rate and EV difference.
+
+## Facts supplied by the user
+
+- Board 4×7, numbers count orthogonal neighbors only (0..4).
+- 8 or 9 mines per round.
+- 3 cells are 100% clear; the board is generated on the first click.
+- Every non-mine cell shows a money bag or a diamond; diamond pays more.
+- Green = opened by the player, gray = non-mine cells revealed after a loss, red = mines.
+- Payout depends on the bet amount; linearity to be verified.
+- Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
+  early, some mid-round, some at the end.
+- Recordings include other players' rounds, not only the user's.
+
+## Non-goals
+
+- Discord automation, self-bots, automatic clicking, token use, or network calls to Discord.
+- Predicting future boards beyond the modeled generator; the game is random.
+- Real-money gambling advice; all values are the bot's in-game currency.
+
+## Glossary
+
+- **Cell**: one of 28 positions, `(col, row)`, 0-based.
+- **Revealed**: opened by the player during the round.
+- **Post-loss reveal**: non-mine cells shown gray after a loss; not opened by the player.
+- **Reward type**: `money_bag` or `diamond` on a non-mine cell.
+- **Mine count**: 8 or 9 for the round.
+- **Clear set**: the three cells guaranteed to be non-mines.
+- **Game record**: one round with board, bet, payout, outcome, and provenance.
+
+## Open questions (resolve from data, do not guess silently)
+
+| ID | Question | Impact | Resolution |
+|----|----------|--------|------------|
+| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit hypotheses in stage 3 |
+| Q2 | Is payout gross or net of the bet? Is there a cash-out? | Profitability | Parse chat text, confirm with user |
+| Q3 | Do gray post-loss cells show reward icons? | Vision and reward stats | Calibrate on frames |
+| Q4 | Is mine count independent of bet/size? | Generator, EV | Test on parsed games |
+| Q5 | Does the payout depend on the number of mines? | Payout model | Regression |
+| Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
+| Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | Fit hypotheses |
+| Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
+
+Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised
+to the user.
+
+## Constraints
+
+- Offline. No Discord API. Videos and databases stay local and are git-ignored.
+- Money as `Decimal`, persisted as text/numeric; never binary float.
+- Reproducibility: deterministic seeds, saved config snapshots, provenance per game.
+- Heavy vision/UI dependencies are optional extras so core tests stay fast.
+
+## Definition of success
+
+A user can open `NikoSweeper.exe`, import a recording (with a confirmed crop profile), review and
+correct parsed rounds, open the solver on a screenshot or manual board, and read a report that
+answers the four questions with confidence intervals and stated assumptions.

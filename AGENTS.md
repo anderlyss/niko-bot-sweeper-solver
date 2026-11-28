@@ -1,0 +1,139 @@
+# AGENTS.md — Niko Sweeper Solver
+
+Project-specific rules for every agent (main or subagent). The global
+`~/.config/opencode/AGENTS.md` still applies; this file adds project context and wins on
+project-specific details.
+
+Read this file, `PLAN.md`, and the relevant spec in `docs/specs/` before starting any task.
+
+## 1. What this project is
+
+A **local desktop analytics application** for the "sweeper" mini-game offered by a Discord bot.
+It ingests recorded gameplay videos, reconstructs boards, models the generator and payout
+rules, solves boards, and estimates whether the game is profitable and at what rate.
+
+**Non-goals (hard):** no Discord automation, no self-bot, no clicking, no Discord tokens, no
+network calls to Discord. This is analysis and decision support only.
+
+## 2. Hard invariants
+
+- Board is **4 columns × 7 rows = 28 cells**. Coordinates are `(col, row)`, both 0-based.
+- Adjacency is **orthogonal only** (up/down/left/right). A number is therefore `0..4`.
+- A round has exactly **8 or 9 mines**. **3 cells are guaranteed clear**; the board is
+  generated on the first click.
+- Every non-mine cell carries a reward type: **money bag** or **diamond** (diamond pays more).
+- Money is `decimal.Decimal`, never `float`. Persist as text/numeric; never binary float.
+- **Do not decode or process `samples/*` video** until the user confirms a crop profile
+  (`left_px`, `right_px`, `start_sec`, `end_sec`). This is an explicit user instruction.
+- Do not silently change game semantics. Unknowns are listed in `docs/specs/00-overview.md`;
+  add findings there and to `IMPROVEMENTS.md`, then ask.
+- Analysis-only. Refuse requests that require automating the Discord client.
+
+## 3. Stack (fixed unless approved)
+
+- Python 3.12, `uv` for env/deps, `hatchling` build backend.
+- Pydantic v2 + pydantic-settings, SQLAlchemy 2.0 + Alembic, SQLite.
+- NumPy, pandas, SciPy, statsmodels, DuckDB for analytics.
+- Solver: custom exact constraint counting (no heavy CP solver unless justified).
+- Vision: PyAV, OpenCV, RapidOCR (ONNX), Pillow, imagehash.
+- Desktop: PySide6 (Qt) + pyqtgraph.
+- CLI: Typer + Rich. Logging: structlog. Tests: pytest, pytest-qt, Hypothesis.
+- Quality: ruff, mypy (strict on `src`), pre-commit, GitHub Actions. **No Docker.**
+
+Heavy optional dependencies live in extras (`ui`, `vision`) so core tests stay fast.
+
+## 4. Repository layout
+
+```
+src/niko_sweeper/
+  domain/      board, cells, game records, enums
+  solver/      constraints, exact probabilities, EV
+  simulator/   generator hypotheses, strategies, Monte Carlo
+  analytics/   payout fitting, statistics, reports
+  ingest/      video frames, board detection, OCR, pipeline
+  storage/     SQLAlchemy models, repository, migrations
+  ui/          PySide6 application, screens, widgets, theme
+  cli.py       Typer entry point
+tests/
+  unit/ integration/ fixtures/
+docs/specs/    authoritative specs
+data/          local runtime output (ignored)
+samples/       local input videos (ignored)
+```
+
+## 5. Commands
+
+```bash
+uv sync --all-extras                 # install everything
+uv run ruff check .                  # lint
+uv run ruff format --check .         # format check
+uv run mypy                          # type check
+uv run pytest                        # full suite
+uv run pytest -m "not slow and not vision and not ui"   # fast suite
+uv run niko --help                   # CLI
+QT_QPA_PLATFORM=offscreen uv run pytest -m ui           # headless UI tests
+```
+
+Run lint, format check, mypy, and the relevant tests before reporting a stage done.
+
+## 6. Code rules
+
+- Type hints on every public function and method. Docstrings on public APIs: purpose, params,
+  return, raised exceptions.
+- Comments explain **why**, never **what**. Do not add comments that restate the code.
+- No `print`; use structlog. No silent exception swallowing; raise or log with context.
+- Validate at boundaries (ingest/user input/OCR output) with Pydantic. Fail fast and loud.
+- Keep functions small and local; pass dependencies explicitly; no global mutable state.
+- Prefer plain data structures and the simplest design that satisfies today's need. No
+  speculative abstractions.
+- Follow existing conventions; do not reformat unrelated code. Remove dead code only as part
+  of the change already being made, and mention it.
+- English for code, identifiers, docstrings, docs, and UI copy. Chat with the user in Russian.
+
+## 7. Testing
+
+- Every non-trivial algorithm gets unit tests. The solver needs property tests against a brute
+  force reference on small boards and golden fixtures for known boards.
+- Bug fixes in non-trivial code get a regression test that fails before and passes after.
+- Do not test trivial renames/constants. Say so in the report when tests are intentionally
+  skipped.
+- UI tests run with `QT_QPA_PLATFORM=offscreen`; mark them `ui`.
+- Vision tests use small committed fixtures in `tests/fixtures/`; never the full source video.
+  Mark slow/vision tests with `slow`/`vision`.
+- Seeds are fixed for reproducible simulations; record seed and parameters in outputs.
+
+## 8. Data and artifacts
+
+- `samples/` and `data/` are git-ignored. Never commit videos, databases, exports, or logs.
+- `tests/fixtures/` may contain small images/JSON that are required for tests.
+- Currency values serialize as decimal strings. Timestamps are UTC ISO-8601.
+- Every ingested game stores provenance: video hash, frame timestamp, crop profile, and OCR
+  confidence, so any record can be traced back and re-checked.
+
+## 9. Workflow and commits
+
+- Work in small stages from `PLAN.md`. One stage = one reviewable change = one commit.
+- Do not commit or push on your own initiative. The main agent commits after the user approves
+  a stage. The user pushes to GitHub manually.
+- Commit identity: `anderlyss <336608376+anderlyss@users.noreply.github.com>`.
+- Commit message format: `type: brief description` (`feat|fix|refactor|chore|docs|style|perf|test|ci|build|a11y`).
+- Never commit secrets, tokens, or the user's video files.
+- Non-critical shortcomings found during work go to `IMPROVEMENTS.md`; do not hide them.
+
+## 10. Subagent protocol
+
+- Read this file and the assigned spec first. Touch only files in your assigned scope.
+- No new dependencies without main-agent approval. No commits, no pushes, no config changes.
+- Remove any temporary instrumentation before reporting.
+- Report back: files changed, commands run and their results, test results, blockers, and any
+  new unknowns or improvements. Keep it short and factual.
+- If a spec is ambiguous in a way that changes behavior or costs real work, stop and report the
+  ambiguity instead of guessing.
+
+## 11. Definition of done
+
+- Behavior matches the relevant spec and `PLAN.md` acceptance criteria.
+- `ruff`, `mypy`, and relevant tests pass.
+- Docs/specs updated when behavior or assumptions change.
+- `IMPROVEMENTS.md` updated with deferred items.
+- No debug output, dead code, or unrelated diffs.

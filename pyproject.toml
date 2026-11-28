@@ -1,0 +1,105 @@
+[project]
+name = "niko-sweeper-solver"
+version = "0.1.0"
+description = "Local analytics and solver for the Niko bot sweeper mini-game"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "anderlyss", email = "336608376+anderlyss@users.noreply.github.com" }]
+keywords = ["minesweeper", "probability", "analytics", "desktop"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: X11 Applications :: Qt",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Games/Entertainment :: Puzzle Games",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+dependencies = [
+  "alembic>=1.14",
+  "duckdb>=1.1",
+  "numpy>=2.1",
+  "pandas>=2.2",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.6",
+  "rich>=13.9",
+  "scipy>=1.14",
+  "sqlalchemy>=2.0.36",
+  "statsmodels>=0.14.4",
+  "structlog>=24.4",
+  "typer>=0.15",
+]
+
+[project.optional-dependencies]
+ui = [
+  "PySide6>=6.8",
+  "pyqtgraph>=0.13.7",
+]
+vision = [
+  "av>=13.1",
+  "imagehash>=4.3.1",
+  "opencv-python-headless>=4.10",
+  "pillow>=11.0",
+  "rapidocr-onnxruntime>=1.4.4",
+]
+dev = [
+  "hypothesis>=6.115",
+  "mypy>=1.13",
+  "pre-commit>=4.0",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "pytest-qt>=4.4",
+  "ruff>=0.8",
+]
+build = [
+  "pyinstaller>=6.11",
+]
+
+[project.scripts]
+niko = "niko_sweeper.cli:app"
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/niko_sweeper"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PTH", "C4", "PERF", "PL", "ARG"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ARG", "PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["niko_sweeper"]
+warn_unused_ignores = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["av.*", "imagehash.*", "pyqtgraph.*", "rapidocr_onnxruntime.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --strict-config"
+markers = [
+  "slow: tests that take noticeably longer",
+  "vision: tests that exercise the vision/OCR stack",
+  "ui: Qt tests that require an offscreen platform",
+  "integration: tests that span multiple layers",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["niko_sweeper"]

@@ -1,0 +1,76 @@
+# 05 — Desktop application (PySide6)
+
+## Goals
+
+A local Windows `.exe` where the user can import recordings, review parsed rounds, solve boards,
+and read analytics without touching a terminal. English UI. No network.
+
+## Screens
+
+1. **Import**
+   - Pick a video, choose/create a crop profile, preview the crop and time range.
+   - Start ingest in a background worker with progress, cancel, and per-stage counters.
+   - Show job history and errors.
+2. **Review**
+   - Cropped frame preview with the detected 4×7 overlay.
+   - Editable board grid and text fields (player, bet, payout, outcome).
+   - Keyboard-driven: arrow keys move, number keys set values, `Enter` confirms, `Esc` reverts.
+   - Confidence indicators; only low-confidence items are queued by default, with an option to
+     review all.
+   - Saves corrections to the audit log.
+3. **Games**
+   - Sortable/filterable table: player, bet, payout, outcome, mines, confidence, date.
+   - Row opens a detail panel with board and provenance.
+   - Export to JSONL/Parquet.
+4. **Solver**
+   - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
+     back to a manual editor.
+   - Show safe cells, mine probabilities, best click, and expected reward.
+   - Adjust mine count (8/9/auto) and see recomputed probabilities.
+   - Clearly label `exact` vs `monte_carlo`.
+5. **Analytics**
+   - Mine/reward distributions, payout fit, win rate and EV by strategy, profit/hour with CI.
+   - Charts via pyqtgraph; numeric summaries with plain language.
+   - Assumption panel: games/hour, bet policy, mine prior, dataset hash, seed.
+6. **Settings**
+   - Data directory, crop profiles, OCR thresholds, theme, games/hour, simulation size.
+
+## Design system
+
+Apply `Design (2).md` proportionally:
+
+- Human, outcome-oriented labels; errors inline and immediate; no jargon in the UI.
+- 60-30-10 palette; no pure black/white; dark mode reduces contrast and saturates accents.
+- Status colors: green success, red error, amber warning; disabled elements grayed.
+- One readable font; spacing rhythm with intentional grouping; avoid uniform spacing.
+- Skeleton/progress indicators for long work; no blocking modals.
+- One primary button per action; icons with familiar meanings.
+- Implemented with Qt Style Sheets (QSS), theme tokens in one module; light and dark.
+
+## Architecture
+
+- `ui/app.py` — application bootstrap and dependency wiring.
+- `ui/main_window.py` — navigation shell.
+- `ui/screens/*` — one module per screen.
+- `ui/widgets/board_view.py` — custom painted 4×7 board; handles mouse and keyboard.
+- `ui/theme/` — tokens, QSS, icon assets.
+- Services (ingest, solver, analytics) are plain Python and testable without Qt; the UI calls
+  them through a thin adapter. No business logic in widgets.
+- Long work runs in `QThreadPool`; results return via signals; cancellation is cooperative.
+- Persistence through the repository; no direct SQL in the UI.
+
+## Packaging
+
+- Entry point `niko_sweeper.ui.app:main`.
+- PyInstaller spec under `packaging/`; hidden imports for PySide6 plugins, OpenCV, ONNX runtime,
+  and OCR models. Include only needed Qt modules to control size.
+- GitHub Actions `windows-latest` builds `NikoSweeper.exe` and uploads an artifact; tag builds
+  can attach it to a release.
+- The app is offline; no auto-update.
+
+## Testing
+
+- Headless smoke tests with `QT_QPA_PLATFORM=offscreen`: window constructs, navigation switches,
+  board widget renders, solver screen updates from a fixture request.
+- Service-level tests cover behavior; do not test Qt internals.
+- Manual E2E checklist in stage 6: import → review → games → solver → analytics → export.
