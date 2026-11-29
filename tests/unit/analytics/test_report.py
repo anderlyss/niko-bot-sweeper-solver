@@ -14,9 +14,11 @@ from niko_sweeper.analytics.dataset import (
     load_games_from_jsonl,
 )
 from niko_sweeper.analytics.features import FeatureDataset, GameEndReason
+from niko_sweeper.analytics.generator_fitting import ObservedBoard
 from niko_sweeper.analytics.payout import fit_payout_models
 from niko_sweeper.analytics.report import (
     ReportConfig,
+    _generator_section,
     _payout_chart_pairs,
     build_report,
 )
@@ -138,6 +140,17 @@ def make_loss_game(index: int, *, with_payout: bool = True) -> Game:
     )
 
 
+def make_win_game_with_bombs(index: int) -> Game:
+    return Game(
+        bet=Decimal("100"),
+        payout=Decimal("0"),
+        payout_kind=PayoutKind.GROSS,
+        outcome=GameOutcome.WIN,
+        board=build_board(bombs=8, revealed_bags=20),
+        created_at=START + timedelta(minutes=index),
+    )
+
+
 def synthetic_games(*, with_payout: bool = True) -> list[Game]:
     games = [make_win_game(index, with_payout=with_payout) for index in range(8)]
     games += [
@@ -178,6 +191,7 @@ def test_build_report_writes_markdown_charts_and_manifest(tmp_path: Path) -> Non
     assert "### Reward config (used for simulation)" in markdown
     assert "### OLS diagnostics (exploratory)" in markdown
     assert "Best payout model" not in markdown
+    assert "| H4 |" in markdown
     for parameter in (
         "base_bet_fraction",
         "bag_bet_fraction",
@@ -283,6 +297,50 @@ def test_payout_chart_pairs_exclude_bomb_rows() -> None:
 
     assert bombs_with_payout == 2
     assert len(pairs) == eligible == 8
+
+
+def test_generator_section_uses_bomb_boards_from_wins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, list[ObservedBoard]] = {}
+
+    def fake(boards: list[ObservedBoard], **_kwargs: object) -> SimpleNamespace:
+        captured["boards"] = list(boards)
+        return SimpleNamespace(
+            warnings=[],
+            candidates=[],
+            conclusion="synthetic",
+            best_hypothesis=None,
+        )
+
+    monkeypatch.setattr("niko_sweeper.analytics.report.compare_generator_hypotheses", fake)
+    games = [make_win_game_with_bombs(0), make_loss_game(1), make_win_game(2)]
+    warnings: list[str] = []
+
+    report, _ = _generator_section(
+        games,
+        ReportConfig(out_dir=Path("/tmp/unused-generator-section")),
+        warnings,
+    )
+
+    assert report is not None
+    assert len(captured["boards"]) == 2
+    assert any("skipped a board during generator fitting" in warning for warning in warnings)
+
+
+def test_report_without_bomb_boards_skips_generator_fitting(tmp_path: Path) -> None:
+    games = [make_win_game(index) for index in range(4)]
+    config = ReportConfig(
+        out_dir=tmp_path / "no-bombs",
+        simulations=5,
+        generator_simulations=5,
+    )
+
+    result = build_report(games, config)
+    markdown = result.markdown_path.read_text(encoding="utf-8")
+
+    assert any("no boards with bomb cells" in warning for warning in result.warnings)
+    assert "Not enough boards with bomb cells" in markdown
 
 
 def make_h2_loss_game(index: int) -> Game:

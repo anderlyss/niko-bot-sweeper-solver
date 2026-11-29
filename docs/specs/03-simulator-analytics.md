@@ -18,13 +18,25 @@ models, fit against observed final boards:
   rest.
 - **H3 — mixed / weighted.** Clear cells and mines follow a non-uniform distribution (e.g.,
   corners favored); estimated from data.
+- **H4 — no four-in-a-row.** H1 clear set, but uniform mine placement is rejection-sampled until
+  no orthogonal run of four or more mines exists. This was added after the sample showed zero
+  4+ runs in 131 final boards; 3-runs and 3-of-4 2x2 blocks are also less frequent than uniform.
 
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
-with Laplace smoothing and stored with the fitted model.
+with Laplace smoothing and stored with the fitted model. The sample has 81 nine-mine and 50
+eight-mine boards; the newest time bucket is all nine-mine, so the prior is era-confounded.
 
 Fitting method: exact likelihood where feasible, otherwise approximate Bayesian computation
-(ABC) or simulation-based comparison of summary statistics (mine-count distribution, degree
-distribution, adjacency counts, corner frequencies). Report which hypotheses are rejected.
+(ABC) or simulation-based comparison of summary statistics. The summary includes mine-count
+prior, mine rate by cell degree, mine degree distribution, three-run rate, 3-of-4 2x2 block rate,
+four-run rate, adjacency edges, and first-click statistics when known. Generator fitting uses
+**all final boards with bomb cells**, wins and losses, because the bot shows the whole board.
+Report which hypotheses are rejected.
+
+On the 131 final boards H4 had the lowest distance (0.334 vs 0.56 for H1, 0.64 for H2, 0.57 for
+H3), and `four_run_rate=0`. Its posterior-predictive p was ~0.03, so the report calls the evidence
+inconclusive: no-4-run explains the strongest pattern, but some 3-run/2x2 suppression remains
+unexplained. That residual suggests a soft anti-cluster rule (H5 candidate).
 
 ## Round flow
 

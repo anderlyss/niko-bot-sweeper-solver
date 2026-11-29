@@ -39,7 +39,6 @@ from niko_sweeper.analytics.profitability import (
     fit_reward_config,
     simulate_profitability,
 )
-from niko_sweeper.domain.enums import GameOutcome
 from niko_sweeper.domain.game import MAX_BET, MIN_BET, Game
 from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
@@ -158,14 +157,12 @@ def _generator_section(
 ) -> tuple[GeneratorFitReport | None, tuple[float, float]]:
     boards: list[ObservedBoard] = []
     for game in games:
-        if game.outcome is not GameOutcome.LOSS:
-            continue
         try:
             boards.append(ObservedBoard.from_game(game))
         except ValueError as exc:
-            warnings.append(f"skipped a loss board during generator fitting: {exc}")
+            warnings.append(f"skipped a board during generator fitting: {exc}")
     if not boards:
-        warnings.append("no loss boards with bomb cells; generator fitting was skipped")
+        warnings.append("no boards with bomb cells; generator fitting was skipped")
         return None, _DEFAULT_MINE_PRIOR
     try:
         report = compare_generator_hypotheses(
@@ -470,7 +467,7 @@ def _section_payout(ctx: _ReportContext) -> str:
 def _section_generator(ctx: _ReportContext) -> str:
     lines = ["## Generator hypotheses", ""]
     if ctx.generator is None:
-        lines.append("Not enough loss boards were available for generator fitting.")
+        lines.append("Not enough boards with bomb cells were available for generator fitting.")
         return "\n".join(lines)
     lines.extend(
         [

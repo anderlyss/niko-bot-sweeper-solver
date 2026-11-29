@@ -41,11 +41,16 @@ class FirstClickMode(StrEnum):
 
 
 class GeneratorHypothesis(StrEnum):
-    """Candidate rule for where the three guaranteed-clear cells are placed."""
+    """Candidate rule for where the three guaranteed-clear cells are placed.
+
+    H4 reuses the H1 clear set but additionally rejects mine placements that create any
+    orthogonal run of four or more mines, matching the observed final boards.
+    """
 
     H1 = "H1"
     H2 = "H2"
     H3 = "H3"
+    H4 = "H4"
 
 
 def _reject_float_money(value: object) -> object:

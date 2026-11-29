@@ -3,7 +3,7 @@ import random
 import pytest
 from pydantic import ValidationError
 
-from niko_sweeper.domain.board import CellCoord, all_coords
+from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, CellCoord, all_coords
 from niko_sweeper.domain.enums import RewardType
 from niko_sweeper.simulator import (
     GeneratorConfig,
@@ -16,6 +16,18 @@ FIRST_CLICKS = (
     CellCoord(col=2, row=0),
     CellCoord(col=1, row=3),
 )
+
+
+def has_four_run(mines: frozenset[CellCoord]) -> bool:
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS - 3):
+            if all(CellCoord(col=col + step, row=row) in mines for step in range(4)):
+                return True
+    for col in range(BOARD_COLS):
+        for row in range(BOARD_ROWS - 3):
+            if all(CellCoord(col=col, row=row + step) in mines for step in range(4)):
+                return True
+    return False
 
 
 @pytest.mark.parametrize("hypothesis", list(GeneratorHypothesis))
@@ -48,6 +60,47 @@ def test_generator_invariants(
             RewardType.MONEY_BAG,
             RewardType.DIAMOND,
         }
+        if hypothesis is GeneratorHypothesis.H4:
+            assert not has_four_run(generated.mines)
+
+
+@pytest.mark.parametrize("first_click", list(all_coords()))
+def test_h4_never_has_a_four_run_from_any_first_click(first_click: CellCoord) -> None:
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H4)
+    for seed in range(10):
+        generated = generate_round(config, first_click, random.Random(seed))
+
+        assert generated.mine_count in (8, 9)
+        assert len(generated.clear_cells) == 3
+        assert first_click in generated.clear_cells
+        assert generated.clear_cells.isdisjoint(generated.mines)
+        assert not has_four_run(generated.mines)
+
+
+def test_h4_reuses_the_h1_clear_set() -> None:
+    first_click = CellCoord(col=2, row=0)
+    for seed in range(20):
+        h1 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H1),
+            first_click,
+            random.Random(seed),
+        )
+        h4 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H4),
+            first_click,
+            random.Random(seed),
+        )
+        assert h1.clear_cells == h4.clear_cells
+
+
+def test_h1_can_still_produce_a_four_run() -> None:
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H1, mine_prior=(0.0, 1.0))
+    first_click = CellCoord(col=0, row=0)
+    for seed in range(2000):
+        generated = generate_round(config, first_click, random.Random(seed))
+        if has_four_run(generated.mines):
+            return
+    pytest.fail("H1 did not produce a four-in-a-row mine run in 2000 seeded boards")
 
 
 def test_h2_clear_cells_are_orthogonal_neighbours() -> None:

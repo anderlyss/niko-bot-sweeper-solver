@@ -42,6 +42,10 @@ is profitable under optimal play.
   are mines. This makes mine count and perfect clear derivable from a complete board.
 - The first click is always safe; whether it opens one cell or an area is unresolved (Q13).
 - Cell rewards depend partly on the bet; the exact fixed/scaled split is fitted (Q14).
+- Across 131 reconstructed final boards there is **no orthogonal run of 4+ mines**, and
+  3-runs/3-of-4 2x2 blocks are less frequent than a uniform placement; plain adjacency is normal.
+  H4 (no four-in-a-row) is the best-fitting generator, with residual anti-cluster (Q16).
+- The sample has 81 nine-mine and 50 eight-mine boards; the newest time bucket is all nine-mine.
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
   early, some mid-round, some at the end.
 - Recordings include other players' rounds, not only the user's.
@@ -75,10 +79,10 @@ is profitable under optimal play.
 
 | ID | Question | Impact | Resolution |
 |----|----------|--------|------------|
-| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit hypotheses in stage 4 |
+| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit H1-H4; H4 best but clear-set placement remains unidentifiable from final boards |
 | Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
-| Q3 | Do gray post-loss cells show reward icons? | Vision and reward stats | Calibrate on frames |
-| Q4 | Is mine count independent of bet/size? | Generator, EV | Test on parsed games |
+| Q3 | ~~Do gray post-loss cells show reward icons?~~ Resolved from the sample fixtures: yes. | Vision and reward stats | Confirmed |
+| Q4 | Is mine count independent of bet/size/era? | Generator, EV | Sample 81 nine / 50 eight; newest bucket all nine; era-confounded |
 | Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Observed: 9-mine wins pay about +0.34 bet more; perfect-clear coefficient is positive but not significant after reward counts; small sample |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
 | Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | Fit hypotheses |
@@ -90,6 +94,7 @@ is profitable under optimal play.
 | Q13 | Does the first click open one cell or the 3-cell clear area? | Generator, EV | Fit on early boards |
 | Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
 | Q15 | Are flood-filled cells colored/counted as player-opened, and do they award rewards? | Payout features, perfect clear, EV | Calibrate on frames and payouts |
+| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four-in-a-row is best; residual 3-run/2x2 suppression suggests a soft H5 |
 
 Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised
 to the user.

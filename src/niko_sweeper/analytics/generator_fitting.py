@@ -1,10 +1,10 @@
-"""Simulation-based comparison of the H1/H2/H3 board-generation hypotheses.
+"""Simulation-based comparison of the H1/H2/H3/H4 board-generation hypotheses.
 
 Observed final boards provide only the mine set and mine count. The comparison reduces each
 dataset to a small summary vector (mine-count prior, mine rate by cell degree, mine-degree
-histogram, and first-click neighbourhood rates when known) and asks whether each hypothesis
-predicts the observed vector. This is an approximate posterior-predictive check, not an exact
-likelihood.
+histogram, orthogonal mine-pattern rates, and first-click neighbourhood rates when known) and
+asks whether each hypothesis predicts the observed vector. This is an approximate
+posterior-predictive check, not an exact likelihood.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from niko_sweeper.domain.board import (
     CellCoord,
     all_coords,
 )
-from niko_sweeper.domain.enums import CellState, GameOutcome
+from niko_sweeper.domain.enums import CellState
 from niko_sweeper.domain.game import Game
 from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
@@ -33,7 +33,11 @@ _MINE_COUNT_HIGH = 9
 _SEPARATION_ALPHA = 0.05
 _BOOTSTRAP_REPLICATES = 200
 _TIE_EPSILON = 1e-12
-_INSUFFICIENT_EVIDENCE = "insufficient evidence; final boards alone may not distinguish H1/H2/H3"
+_INSUFFICIENT_EVIDENCE = "insufficient evidence; final boards alone may not distinguish H1/H2/H3/H4"
+_THREE_RUN_LENGTH = 3
+_FOUR_RUN_LENGTH = 4
+_BLOCK_SIZE = 2
+_BLOCK_THREE_MINES = 3
 
 
 def _degree(coord: CellCoord) -> int:
@@ -61,8 +65,71 @@ def _neighbors(coord: CellCoord) -> frozenset[CellCoord]:
     return frozenset(result)
 
 
+def _mine_grid(mines: frozenset[CellCoord]) -> list[list[bool]]:
+    grid = [[False] * BOARD_COLS for _ in range(BOARD_ROWS)]
+    for mine in mines:
+        grid[mine.row][mine.col] = True
+    return grid
+
+
+def _straight_window_count(grid: list[list[bool]], run_length: int) -> int:
+    """Count straight orthogonal mine windows of ``run_length`` cells."""
+    count = 0
+    for row in range(BOARD_ROWS):
+        for start_col in range(BOARD_COLS - run_length + 1):
+            count += all(grid[row][start_col + offset] for offset in range(run_length))
+    for col in range(BOARD_COLS):
+        for start_row in range(BOARD_ROWS - run_length + 1):
+            count += all(grid[start_row + offset][col] for offset in range(run_length))
+    return count
+
+
+def _three_block_count(grid: list[list[bool]]) -> int:
+    """Count 2x2 blocks that contain at least three mines."""
+    count = 0
+    for row in range(BOARD_ROWS - _BLOCK_SIZE + 1):
+        for col in range(BOARD_COLS - _BLOCK_SIZE + 1):
+            block_total = sum(
+                grid[row + drow][col + dcol]
+                for drow in range(_BLOCK_SIZE)
+                for dcol in range(_BLOCK_SIZE)
+            )
+            count += block_total >= _BLOCK_THREE_MINES
+    return count
+
+
+def _adjacency_edge_count(grid: list[list[bool]]) -> int:
+    """Count unordered orthogonal mine-mine edges."""
+    count = 0
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS):
+            if not grid[row][col]:
+                continue
+            if col + 1 < BOARD_COLS and grid[row][col + 1]:
+                count += 1
+            if row + 1 < BOARD_ROWS and grid[row + 1][col]:
+                count += 1
+    return count
+
+
+def _pattern_counts(mines: frozenset[CellCoord]) -> tuple[int, int, bool, int]:
+    """Return ``(three_runs, three_blocks, has_four_run, adjacency_edges)`` for one board.
+
+    A three-run is a straight orthogonal window of three cells that are all mines; a four-run
+    is the same for four cells. Three-blocks count 2x2 blocks with at least three mines.
+    Adjacency counts unordered orthogonal mine-mine edges.
+    """
+    grid = _mine_grid(mines)
+    return (
+        _straight_window_count(grid, _THREE_RUN_LENGTH),
+        _three_block_count(grid),
+        _straight_window_count(grid, _FOUR_RUN_LENGTH) > 0,
+        _adjacency_edge_count(grid),
+    )
+
+
 class ObservedBoard(BaseModel):
-    """A loss board reduced to its mines and optional first click."""
+    """A final board reduced to its mines and optional first click."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -85,17 +152,26 @@ class ObservedBoard(BaseModel):
 
     @classmethod
     def from_game(cls, game: Game, first_click: CellCoord | None = None) -> Self:
-        """Extract mines from a loss board; non-loss or mine-free boards are rejected."""
-        if game.outcome is not GameOutcome.LOSS:
-            raise ValueError("only loss boards can be converted to an ObservedBoard")
+        """Extract mines from a final board with bomb cells.
+
+        The bot reveals the whole board after wins and losses alike, so both outcomes are
+        accepted as long as at least one bomb cell is present.
+
+        Raises:
+            ValueError: If the board contains no bomb cells.
+        """
         bombs = frozenset(cell.coord for cell in game.board.cells if cell.state is CellState.BOMB)
         if not bombs:
-            raise ValueError("loss board contains no bomb cells")
+            raise ValueError("board contains no bomb cells")
         return cls(mines=bombs, mine_count=len(bombs), first_click=first_click)
 
 
 class BoardSummary(BaseModel):
-    """Summary vector used to compare observed and simulated mine placements."""
+    """Summary vector used to compare observed and simulated mine placements.
+
+    The pattern fields are means per board, except ``four_run_rate`` which is the fraction of
+    boards with any orthogonal four-in-a-row mine run.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -103,6 +179,10 @@ class BoardSummary(BaseModel):
     mine_count_prior: tuple[float, float]
     mine_rate_by_degree: tuple[float, float, float]
     mine_degree_distribution: tuple[float, float, float]
+    three_run_rate: float = Field(ge=0.0)
+    three_block_rate: float = Field(ge=0.0)
+    four_run_rate: float = Field(ge=0.0, le=1.0)
+    adjacency_rate: float = Field(ge=0.0)
     first_click_neighbor_rate: float | None = None
     first_click_rest_rate: float | None = None
 
@@ -136,12 +216,24 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
     rest_mines = 0
     rest_cells = 0
     first_click_boards = 0
+    three_runs = 0
+    three_blocks = 0
+    four_run_boards = 0
+    adjacency_edges = 0
 
     for board in boards:
         for mine in board.mines:
             group = _degree_group(mine)
             mines_by_group[group] += 1
             mines_by_degree[_degree(mine) - 2] += 1
+
+        board_three_runs, board_three_blocks, board_four_run, board_adjacency = _pattern_counts(
+            board.mines
+        )
+        three_runs += board_three_runs
+        three_blocks += board_three_blocks
+        four_run_boards += board_four_run
+        adjacency_edges += board_adjacency
 
         if board.first_click is not None:
             first_click_boards += 1
@@ -172,6 +264,10 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
         mine_count_prior=laplace_mine_prior(boards),
         mine_rate_by_degree=mine_rate_by_degree,
         mine_degree_distribution=mine_degree_distribution,
+        three_run_rate=three_runs / board_count,
+        three_block_rate=three_blocks / board_count,
+        four_run_rate=four_run_boards / board_count,
+        adjacency_rate=adjacency_edges / board_count,
         first_click_neighbor_rate=neighbor_rate,
         first_click_rest_rate=rest_rate,
     )
@@ -180,12 +276,17 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
 def summary_distance(left: BoardSummary, right: BoardSummary) -> float:
     """Return the Euclidean distance between two summary vectors.
 
-    First-click components are included only when both summaries contain them.
+    Pattern rates are always compared; first-click components are included only when both
+    summaries contain them.
     """
     components: list[tuple[float, float]] = [
         *zip(left.mine_count_prior, right.mine_count_prior, strict=True),
         *zip(left.mine_rate_by_degree, right.mine_rate_by_degree, strict=True),
         *zip(left.mine_degree_distribution, right.mine_degree_distribution, strict=True),
+        (left.three_run_rate, right.three_run_rate),
+        (left.three_block_rate, right.three_block_rate),
+        (left.four_run_rate, right.four_run_rate),
+        (left.adjacency_rate, right.adjacency_rate),
     ]
     if left.first_click_neighbor_rate is not None and right.first_click_neighbor_rate is not None:
         components.append((left.first_click_neighbor_rate, right.first_click_neighbor_rate))
@@ -211,7 +312,7 @@ class HypothesisFit(BaseModel):
 
 
 class GeneratorFitReport(BaseModel):
-    """Comparison of H1/H2/H3 against observed boards."""
+    """Comparison of H1-H4 against observed boards."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -284,10 +385,12 @@ def compare_generator_hypotheses(
     simulations_per_hypothesis: int = 200,
     seed: int = 0,
 ) -> GeneratorFitReport:
-    """Compare observed loss boards against H1, H2, and H3 by summary distance.
+    """Compare observed final boards against H1, H2, H3, and H4 by summary distance.
 
-    The observed mine-count prior is Laplace-smoothed and used to simulate every hypothesis.
-    When observed first clicks are known, simulations draw from that first-click pool and the
+    Every game whose final board exposes bombs is accepted, including wins. The observed
+    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4 reuses the
+    H1 clear set and rejects mine placements with an orthogonal four-in-a-row run. When
+    observed first clicks are known, simulations draw from that first-click pool and the
     first-click neighbourhood statistics participate in the distance; otherwise a uniform
     first click is used and those statistics are omitted with a warning.
 

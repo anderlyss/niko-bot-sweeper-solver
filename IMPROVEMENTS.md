@@ -44,6 +44,14 @@ prioritized by the user later.
   with the generator's prior; a separate belief prior would allow robustness analysis.
 - **H3 weights are a placeholder.** Corner/edge/interior weights are a hypothesis to fit, not an
   observed rule.
+- **H4 residual anti-cluster.** H4 forbids 4+ orthogonal runs and is the best fit on the sample,
+  but 3-run and 3-of-4 2x2 rates remain lower than H4 predicts (p≈0.03). A soft anti-cluster
+  model (H5) or a weighted sampler is the next refinement.
+- **Solver uses a uniform mine prior.** The interactive solver enumerates uniform mine
+  assignments; it does not condition on the H4 no-four-run rule or residual anti-cluster. Live
+  probabilities are therefore an approximation until a pattern-aware prior is added.
+- **Nine-mine prior is era-confounded.** The newest time bucket is all nine-mine; the prior may
+  reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
   one-step heuristics; a dynamic program or MCTS could improve the strategy comparison.
 - **Flood-fill reward assumption.** The simulator assumes flood-filled cells award their
@@ -79,9 +87,11 @@ prioritized by the user later.
 - **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; the
   best simulated cash-out policy is still negative. This is a sample estimate, not a proof about
   future versions.
-- **Generator fitting is limited by final boards.** Loss boards reveal mines, but the first click
-  is unknown, so H1/H2/H3 may be indistinguishable. The report says so explicitly; Q13 remains
-  open.
+- **Generator fitting is limited by final boards.** Generator fitting now uses all final boards
+  with bombs (wins and losses), but the first click is still unknown, so H1/H2/H3/H4 clear-set
+  details are partly unidentifiable. H4 is best but not fully consistent; Q13 remains open.
+- **Generator pattern statistics are descriptive.** Three-run/block/adjacency rates are compared
+  by summary distance, not a full likelihood; the posterior-predictive p is approximate.
 - **OLS diagnostics can be unstable.** The interaction model is the primary reward-fit diagnostic,
   but small samples trigger warnings. Do not read coefficients without the sample-size warning.
 - **Kelly sizing is not integrated.** `kelly_bet` exists as a helper, but the report uses a fixed

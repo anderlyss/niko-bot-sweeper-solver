@@ -89,6 +89,19 @@ simulated cash-out policy remains negative.
 **Acceptance:** per-bet model recovers a known synthetic config; real report uses the observed
 bet; observed/simulated EV/hour is reproducible and caveated.
 
+## Stage 5.6 — Generator pattern H4
+
+Real-data finding: no final board has 4+ orthogonal consecutive mines; 3-run and 3-of-4 2x2
+patterns are less frequent than uniform. Add H4 (H1 clear set + no-four-in-a-row rejection
+sampling), extend generator fitting with line/block/adjacency statistics, use all final boards
+with bombs (wins and losses), and let the report/simulation use the best hypothesis.
+
+**Status:** implemented. H4 is the best fit on 131 boards (distance 0.334, p≈0.03); residual
+3-run/2x2 suppression suggests a soft anti-cluster H5 later. The interactive solver still uses a
+uniform mine prior; an H4-aware solver is deferred.
+
+**Acceptance:** H4 invariant tests; H4 best on the sample; real report/EV rerun with H4.
+
 ## Stage 6 — Desktop application
 
 PySide6 app: Import, Review, Games, Solver (screenshot paste + editor), Analytics, Settings.

@@ -1,9 +1,9 @@
-"""Board generation under the three candidate clear-cell hypotheses."""
+"""Board generation under the candidate clear-cell and mine-placement hypotheses."""
 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, CellCoord, all_coords
 from niko_sweeper.domain.enums import RewardType
@@ -15,6 +15,67 @@ from niko_sweeper.simulator.types import (
 
 _CORNER_DEGREE = 2
 _EDGE_DEGREE = 3
+_FOUR_RUN_LENGTH = 4
+_H4_MAX_ATTEMPTS = 1000
+
+
+def _run_windows(run_length: int) -> tuple[int, ...]:
+    """Return bitmasks of every straight orthogonal window of ``run_length`` cells."""
+    windows: list[int] = []
+    for row in range(BOARD_ROWS):
+        for start_col in range(BOARD_COLS - run_length + 1):
+            mask = 0
+            for offset in range(run_length):
+                mask |= 1 << (row * BOARD_COLS + start_col + offset)
+            windows.append(mask)
+    for col in range(BOARD_COLS):
+        for start_row in range(BOARD_ROWS - run_length + 1):
+            mask = 0
+            for offset in range(run_length):
+                mask |= 1 << ((start_row + offset) * BOARD_COLS + col)
+            windows.append(mask)
+    return tuple(windows)
+
+
+_FOUR_RUN_WINDOWS = _run_windows(_FOUR_RUN_LENGTH)
+
+
+def _mines_mask(mines: Iterable[CellCoord]) -> int:
+    mask = 0
+    for coord in mines:
+        mask |= 1 << coord.index
+    return mask
+
+
+def _has_four_run(mines: frozenset[CellCoord]) -> bool:
+    """Return whether ``mines`` contains an orthogonal run of four or more cells.
+
+    The board is 4x7, so an all-mine four-cell window is exactly a run of at least four.
+    Checking the precomputed windows is cheaper than scanning the full grid.
+    """
+    mask = _mines_mask(mines)
+    return any(mask & window == window for window in _FOUR_RUN_WINDOWS)
+
+
+def _sample_mines_without_four_run(
+    available: list[CellCoord],
+    mine_count: int,
+    rng: random.Random,
+) -> frozenset[CellCoord]:
+    """Rejection-sample a uniform mine placement with no orthogonal four-in-a-row.
+
+    Raises:
+        RuntimeError: If no valid placement is found within the bounded attempt budget. The
+            generator never falls back to an invalid uniform placement.
+    """
+    for _ in range(_H4_MAX_ATTEMPTS):
+        mines = frozenset(rng.sample(available, mine_count))
+        if not _has_four_run(mines):
+            return mines
+    raise RuntimeError(
+        f"could not sample an H4 board without a four-in-a-row mine run after "
+        f"{_H4_MAX_ATTEMPTS} attempts"
+    )
 
 
 def _neighbors(coord: CellCoord) -> tuple[CellCoord, ...]:
@@ -74,7 +135,7 @@ def _clear_set(
     coords = all_coords()
     others = [coord for coord in coords if coord != first_click]
 
-    if config.hypothesis is GeneratorHypothesis.H1:
+    if config.hypothesis in (GeneratorHypothesis.H1, GeneratorHypothesis.H4):
         extra = rng.sample(others, 2)
     elif config.hypothesis is GeneratorHypothesis.H2:
         extra = rng.sample(list(_neighbors(first_click)), 2)
@@ -107,6 +168,8 @@ def generate_round(
 
     Raises:
         ValueError: If ``first_click`` is outside the board or the probability is invalid.
+        RuntimeError: If H4 cannot find a mine placement without a four-in-a-row run within
+            the bounded attempt budget.
     """
     if not 0.0 <= diamond_probability <= 1.0:
         raise ValueError("diamond_probability must be in [0, 1]")
@@ -118,7 +181,10 @@ def generate_round(
     clear_cells = _clear_set(config, first_click, rng)
     available = [coord for coord in coords if coord not in clear_cells]
     mine_count = _mine_count(config, rng)
-    mines = frozenset(rng.sample(available, mine_count))
+    if config.hypothesis is GeneratorHypothesis.H4:
+        mines = _sample_mines_without_four_run(available, mine_count, rng)
+    else:
+        mines = frozenset(rng.sample(available, mine_count))
 
     rewards: dict[CellCoord, RewardType] = {}
     for coord in coords:

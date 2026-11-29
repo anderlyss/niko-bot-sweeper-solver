@@ -49,14 +49,49 @@ def test_observed_board_from_loss_game() -> None:
     assert observed.first_click is None
 
 
-def test_observed_board_rejects_non_loss_and_mine_free_boards() -> None:
-    win = Game(bet="100", board=loss_board(0), outcome=GameOutcome.WIN)
-    with pytest.raises(ValueError, match="only loss boards"):
-        ObservedBoard.from_game(win)
+def test_observed_board_accepts_win_with_bombs_and_rejects_mine_free_boards() -> None:
+    win_with_bombs = Game(bet="100", board=loss_board(8), outcome=GameOutcome.WIN)
+    observed = ObservedBoard.from_game(win_with_bombs)
+    assert observed.mine_count == 8
+
+    win_without_bombs = Game(bet="100", board=loss_board(0), outcome=GameOutcome.WIN)
+    with pytest.raises(ValueError, match="no bomb cells"):
+        ObservedBoard.from_game(win_without_bombs)
 
     empty_loss = Game(bet="100", board=loss_board(0), outcome=GameOutcome.LOSS)
     with pytest.raises(ValueError, match="no bomb cells"):
         ObservedBoard.from_game(empty_loss)
+
+
+def test_summary_reports_orthogonal_mine_pattern_rates() -> None:
+    top_and_bottom_rows = {CellCoord(col=col, row=0) for col in range(4)} | {
+        CellCoord(col=col, row=6) for col in range(4)
+    }
+    two_blocks = {CellCoord(col=col, row=row) for row in (2, 3, 5, 6) for col in (1, 2)}
+
+    summary = summarize_boards(
+        [
+            board_from_mines(top_and_bottom_rows, None),
+            board_from_mines(two_blocks, None),
+        ]
+    )
+
+    assert summary.three_run_rate == pytest.approx(2.0)
+    assert summary.three_block_rate == pytest.approx(1.0)
+    assert summary.four_run_rate == pytest.approx(0.5)
+    assert summary.adjacency_rate == pytest.approx(7.0)
+
+
+def test_summary_distance_includes_every_pattern_rate() -> None:
+    block_board = board_from_mines(
+        {CellCoord(col=col, row=row) for row in (2, 3, 5, 6) for col in (1, 2)},
+        None,
+    )
+    base = summarize_boards([block_board])
+
+    for field_name in ("three_run_rate", "three_block_rate", "four_run_rate", "adjacency_rate"):
+        bumped = base.model_copy(update={field_name: getattr(base, field_name) + 1.0})
+        assert summary_distance(base, bumped) == pytest.approx(1.0)
 
 
 def test_laplace_prior_smooths_small_samples() -> None:
@@ -144,7 +179,7 @@ def test_unknown_first_click_warns_and_omits_that_statistic() -> None:
 def test_h2_observed_boards_rank_h2_first() -> None:
     rng = random.Random(2024)
     boards = []
-    for _ in range(120):
+    for _ in range(300):
         first_click = rng.choice(list(all_coords()))
         generated = generate_round(
             GeneratorConfig(hypothesis=GeneratorHypothesis.H2),
@@ -161,11 +196,40 @@ def test_h2_observed_boards_rank_h2_first() -> None:
 
     report = compare_generator_hypotheses(
         boards,
-        simulations_per_hypothesis=200,
+        simulations_per_hypothesis=400,
         seed=17,
     )
 
     assert report.best_hypothesis is GeneratorHypothesis.H2
+    assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
+
+
+@pytest.mark.slow
+def test_h4_observed_boards_rank_h4_first() -> None:
+    rng = random.Random(4242)
+    boards = []
+    for _ in range(120):
+        first_click = rng.choice(list(all_coords()))
+        generated = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H4),
+            first_click,
+            rng,
+        )
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click,
+            )
+        )
+
+    report = compare_generator_hypotheses(
+        boards,
+        simulations_per_hypothesis=200,
+        seed=23,
+    )
+
+    assert report.best_hypothesis is GeneratorHypothesis.H4
     assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
 
 
