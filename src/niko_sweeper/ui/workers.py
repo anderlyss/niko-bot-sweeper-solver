@@ -1,4 +1,4 @@
-"""Background workers that keep long ingest jobs off the UI thread."""
+"""Background workers that keep long ingest and analytics jobs off the UI thread."""
 
 from __future__ import annotations
 
@@ -6,6 +6,11 @@ from threading import Event
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
+from niko_sweeper.ui.analytics_service import (
+    AnalyticsRequest,
+    AnalyticsRunner,
+    AnalyticsSnapshot,
+)
 from niko_sweeper.ui.services import IngestOutcome, IngestRunner, IngestRunRequest
 
 
@@ -75,3 +80,43 @@ class IngestWorker(QRunnable):
         if outcome.cancelled or self._cancel_event.is_set():
             self.signals.cancelled.emit()
         self.signals.finished.emit(outcome)
+
+
+class AnalyticsWorkerSignals(QObject):
+    """Signals emitted by :class:`AnalyticsWorker` on the worker thread."""
+
+    progress = Signal(str)
+    finished = Signal(object)
+    failed = Signal(str)
+
+
+class AnalyticsWorker(QRunnable):
+    """Run one analytics job in a thread pool and report progress through signals.
+
+    The worker owns no database session; the service opens its own short-lived repository.
+    ``setAutoDelete(False)`` keeps the runnable alive until the screen has handled the final
+    signal and called :meth:`dispose`.
+    """
+
+    def __init__(self, runner: AnalyticsRunner, request: AnalyticsRequest) -> None:
+        super().__init__()
+        self._runner = runner
+        self._request = request
+        self.signals = AnalyticsWorkerSignals()
+        self.setAutoDelete(False)
+
+    def dispose(self) -> None:
+        """Release the signal object once the final signal has been delivered."""
+        self.signals.deleteLater()
+
+    def run(self) -> None:
+        """Execute the analysis; called by the Qt thread pool."""
+        try:
+            snapshot: AnalyticsSnapshot = self._runner.run(
+                self._request,
+                progress=self.signals.progress.emit,
+            )
+        except Exception as exc:  # surfaced to the UI as an error signal
+            self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
+            return
+        self.signals.finished.emit(snapshot)
