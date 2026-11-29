@@ -12,6 +12,13 @@ from niko_sweeper.simulator.belief import (
 from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.montecarlo import run_monte_carlo, simulate_round
 from niko_sweeper.simulator.oracle import ORACLE_STRATEGY_NAME, oracle_summary
+from niko_sweeper.simulator.pimc import (
+    DEFAULT_PIMC_ACTIONS,
+    DEFAULT_PIMC_MAX_ROLLOUT_STEPS,
+    DEFAULT_PIMC_WORLDS,
+    PIMCDecision,
+    PIMCPolicy,
+)
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
@@ -46,6 +53,9 @@ from niko_sweeper.simulator.types import (
 )
 
 __all__ = [
+    "DEFAULT_PIMC_ACTIONS",
+    "DEFAULT_PIMC_MAX_ROLLOUT_STEPS",
+    "DEFAULT_PIMC_WORLDS",
     "ORACLE_STRATEGY_NAME",
     "BayesianGreedy",
     "CashOut",
@@ -73,6 +83,8 @@ __all__ = [
     "MineSample",
     "Move",
     "NeverCashOut",
+    "PIMCDecision",
+    "PIMCPolicy",
     "RandomSafe",
     "RewardPayoutConfig",
     "RoundResult",

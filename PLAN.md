@@ -171,9 +171,19 @@ constraint machinery. Added Beta-smoothed probabilities, `H6EVCashOut` (belief-b
 plus perfect-clear chance), `CashOutAtValue`, and `niko strategy --mcmc-samples/--mcmc-burn-in/
 --no-mcmc/--cash-out-value`. With 300 baseline/aware sims, 2,000 oracle games, 200 samples,
 200 burn-in, seed 0: baseline -8,640/game, H6-aware -6,066/game, oracle +29,339/game, headroom
-+35,405/game. MCMC now beats the baseline but remains negative; the policy continues more and
-trades a higher bomb rate for more perfect clears. Limited PIMC/lookahead search and the final
-verdict remain open.
+**5.8C status:** implemented `RoundState.clone()`/`clone_with_world()` and `PIMCPolicy`, a
+literal PIMC/lookahead policy that compares cash-out with the top-N clicks over K thinned H6
+MCMC worlds, rolling out safe clicks with `BayesianGreedy` + `EVGreedyCashOut`. Added
+`niko strategy --pimc/--pimc-worlds/--pimc-actions/--pimc-max-steps` and a final verdict
+category. Final 300-game run (8 worlds, 6 actions, 24 rollout steps, 200 samples, 200 burn-in,
+2,000 oracle games, seed 0, 8m40s): observed -12,481/game, baseline -8,640, H6-aware -6,066,
+PIMC -18,512 (95% CI -20,370 to -16,594; bomb 0.873, cash-out 0.033, perfect 0.093), oracle
++29,339, headroom vs H6-aware +35,405, vs PIMC +47,851. Verdict: **negative** for every
+legitimate policy with a 95% CI; PIMC is not the exact optimal POMDP, and its risk-neutral
+lookahead is more aggressive under the fitted payout model than the H6-aware one-step heuristic.
+A 1,000-game rerun (same settings, 26m16s) confirms the verdict: baseline -8,906/game, H6-aware
+-8,045 (95% CI -9,464 to -6,617), PIMC -18,453 (95% CI -19,478 to -17,364; bomb 0.874,
+cash-out 0.026, perfect 0.100), oracle +29,339.
 
 
 ## Stage 6 — Desktop application

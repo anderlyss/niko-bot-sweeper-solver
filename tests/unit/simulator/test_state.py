@@ -346,3 +346,79 @@ def test_bomb_does_not_pay_base_or_nine_mine_bonus() -> None:
     assert state.accumulated == Decimal("32")
     assert state.payout == Decimal("0")
     assert state.net == -BET
+
+
+def _sampled_mines() -> frozenset[CellCoord]:
+    # Swap one hidden mine for another hidden cell that is adjacent to the same opened number.
+    return frozenset((set(BASE_MINES) - {CellCoord(col=3, row=5)}) | {CellCoord(col=2, row=6)})
+
+
+def test_clone_with_world_preserves_progress_and_does_not_mutate_original() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+    extra = CellCoord(col=3, row=6)
+    state.reveal(extra)
+    original_opened = state.opened_cells
+    original_accumulated = state.accumulated
+    original_clicks = state.clicks
+    sampled_mines = _sampled_mines()
+
+    clone = state.clone_with_world(sampled_mines, rng=random.Random(7))
+
+    assert clone.generated.mines == sampled_mines
+    assert clone.generated.mines != frozenset(BASE_MINES)
+    assert state.generated.mines == frozenset(BASE_MINES)
+    assert _revealed(clone) == _revealed(state)
+    assert clone.opened_cells == original_opened
+    assert clone.accumulated == original_accumulated
+    assert clone.clicks == original_clicks
+    assert clone.end_reason is None
+    for coord in _revealed(state):
+        assert clone.generated.rewards[coord] == state.generated.rewards[coord]
+
+    safe_hidden = next(coord for coord in clone.hidden_cells if coord not in sampled_mines)
+    clone.reveal(safe_hidden)
+
+    assert clone.opened_cells == original_opened + 1
+    assert state.opened_cells == original_opened
+    assert state.accumulated == original_accumulated
+    assert state.clicks == original_clicks
+
+
+def test_clone_with_world_rejects_opened_cells_as_sampled_mines() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+    opened = next(iter(_revealed(state)))
+
+    with pytest.raises(ValueError, match="subset of the currently hidden"):
+        state.clone_with_world(frozenset({opened}))
+
+
+def test_clone_with_world_requires_exact_hidden_reward_coverage() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+    sampled_mines = _sampled_mines()
+
+    with pytest.raises(ValueError, match="hidden_rewards"):
+        state.clone_with_world(sampled_mines, {})
+
+
+def test_clone_with_world_rejects_mines_that_change_opened_numbers() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+    # Adding (1, 1) next to the opened (1, 0)/(0, 1) changes their visible numbers.
+    inconsistent = frozenset(
+        (set(BASE_MINES) - {CellCoord(col=3, row=5)}) | {CellCoord(col=1, row=1)}
+    )
+
+    with pytest.raises(ValueError, match="opened numbers"):
+        state.clone_with_world(inconsistent)
+
+
+def test_clone_with_world_preserves_a_voluntary_end_state() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+    state.cash_out()
+
+    clone = state.clone_with_world(_sampled_mines(), rng=random.Random(3))
+
+    assert clone.is_over is True
+    assert clone.end_reason is EndReason.CASH_OUT
+    assert clone.payout == state.payout
+    assert clone.clicks == state.clicks
+    assert state.is_over is True

@@ -186,7 +186,7 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
 
 
 @app.command()
-def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public interface
     jsonl: JsonlOption = None,
     db: DbOption = None,
     simulations: Annotated[
@@ -227,9 +227,28 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
             help="Optional cash_out_value/bet threshold row using the H6-aware policy.",
         ),
     ] = None,
+    pimc: Annotated[
+        bool,
+        typer.Option(
+            "--pimc",
+            help="Add a PIMC/lookahead row over sampled H6 MCMC worlds.",
+        ),
+    ] = False,
+    pimc_worlds: Annotated[
+        int,
+        typer.Option("--pimc-worlds", min=1, help="H6 MCMC worlds per PIMC decision."),
+    ] = 8,
+    pimc_actions: Annotated[
+        int,
+        typer.Option("--pimc-actions", min=1, help="Candidate clicks evaluated per PIMC decision."),
+    ] = 5,
+    pimc_max_steps: Annotated[
+        int,
+        typer.Option("--pimc-max-steps", min=1, help="Rollout step cap per PIMC world."),
+    ] = 24,
     games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
 ) -> None:
-    """Compare H6 baseline, H6-aware belief play, and the perfect-information oracle."""
+    """Compare H6 baseline, H6-aware belief play, PIMC lookahead, and the oracle."""
     from niko_sweeper.analytics.features import FeatureDataset, GameEndReason  # noqa: PLC0415
     from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
         ObservedBoard,
@@ -247,6 +266,7 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         H6MCMCSampler,
     )
     from niko_sweeper.simulator.oracle import oracle_summary  # noqa: PLC0415
+    from niko_sweeper.simulator.pimc import PIMCPolicy  # noqa: PLC0415
     from niko_sweeper.simulator.strategy import (  # noqa: PLC0415
         BayesianGreedy,
         CashOutAtValue,
@@ -326,6 +346,26 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
             mine_prior=mine_prior,
         )
     )
+    pimc_strategy: Strategy | None = None
+    if pimc:
+        pimc_policy = PIMCPolicy(
+            worlds=pimc_worlds,
+            actions=pimc_actions,
+            max_rollout_steps=pimc_max_steps,
+            mine_prior=mine_prior,
+            seed=seed,
+            sampler=H6MCMCSampler(
+                sample_count=max(mcmc_samples, pimc_worlds),
+                burn_in=mcmc_burn_in,
+                mine_prior=mine_prior,
+            ),
+        )
+        pimc_strategy = Strategy(
+            first_click=CornerFirst(),
+            continuation=pimc_policy,
+            cash_out=pimc_policy,
+            mine_prior=mine_prior,
+        )
     profitability_config = ProfitabilityConfig(
         bet=resolved_bet,
         games_per_hour=games_per_hour,
@@ -345,6 +385,16 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
             else simulate_profitability(
                 generator,
                 threshold_strategy,
+                reward_config,
+                profitability_config,
+            )
+        )
+        pimc_result = (
+            None
+            if pimc_strategy is None
+            else simulate_profitability(
+                generator,
+                pimc_strategy,
                 reward_config,
                 profitability_config,
             )
@@ -431,6 +481,17 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
             f"{summary.cash_out_rate:.3f}",
             f"{summary.perfect_clear_rate:.3f}",
         )
+    if pimc_result is not None:
+        summary = pimc_result.summary
+        table.add_row(
+            f"PIMC lookahead ({pimc_worlds}w/{pimc_actions}a/{pimc_max_steps}s)",
+            str(summary.mean_net),
+            f"{summary.ci_low} to {summary.ci_high}",
+            str(pimc_result.net_per_hour),
+            f"{summary.bomb_rate:.3f}",
+            f"{summary.cash_out_rate:.3f}",
+            f"{summary.perfect_clear_rate:.3f}",
+        )
 
     oracle_net_per_hour = oracle.mean_net * Decimal(games_per_hour)
     table.add_row(
@@ -449,6 +510,33 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         f"Headroom = oracle - H6-aware = {headroom} per game "
         f"({headroom * Decimal(games_per_hour)} per hour)."
     )
+    if pimc_result is not None:
+        pimc_headroom = oracle.mean_net - pimc_result.summary.mean_net
+        console.print(
+            f"PIMC headroom = oracle - PIMC = {pimc_headroom} per game "
+            f"({pimc_headroom * Decimal(games_per_hour)} per hour); "
+            f"PIMC - H6-aware = {pimc_result.summary.mean_net - aware.summary.mean_net}."
+        )
+    primary_label, primary_summary = (
+        ("PIMC", pimc_result.summary) if pimc_result is not None else ("H6-aware", aware.summary)
+    )
+    verdict = _verdict(primary_summary.ci_low, primary_summary.ci_high)
+    caveat = (
+        f"PIMC over {pimc_worlds} sampled worlds with a greedy rollout is an approximation, "
+        "not the exact optimal POMDP."
+        if pimc_result is not None
+        else "No PIMC row was requested; enable --pimc for lookahead."
+    )
+    console.print(f"Verdict ({primary_label}): {verdict}. Caveat: {caveat}")
+
+
+def _verdict(ci_low: Decimal, ci_high: Decimal) -> str:
+    """Classify a strategy's 95% mean-net CI as positive, negative, or inconclusive."""
+    if ci_low > 0:
+        return f"positive, 95% CI {ci_low} to {ci_high}"
+    if ci_high < 0:
+        return f"negative, 95% CI {ci_low} to {ci_high}"
+    return f"inconclusive, 95% CI {ci_low} to {ci_high}"
 
 
 _PRIOR_LENGTH = 2

@@ -108,7 +108,7 @@ src/niko_sweeper/
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
 - [x] 5.7. No-flood/H2-clear rules and H5 (current hardened generator)
 - [ ] 5.7.1. Soft anti-cluster generator refinement
-- [ ] 5.8. Profitability under better play
+- [x] 5.8. Profitability under better play (H6 belief, PIMC lookahead, negative verdict)
 - [ ] 6. Desktop application (shell/Import/Review/Games/Solver/Analytics implemented)
 - [ ] 7. Packaging and release
 

@@ -294,3 +294,40 @@ def test_cli_import_does_not_load_heavy_analytics_modules() -> None:
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_strategy_command_runs_pimc_lookahead(tmp_path: Path) -> None:
+    path = tmp_path / "games.jsonl"
+    write_strategy_games(path)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "strategy",
+            "--jsonl",
+            str(path),
+            "--simulations",
+            "1",
+            "--oracle-games",
+            "1",
+            "--mcmc-samples",
+            "2",
+            "--mcmc-burn-in",
+            "2",
+            "--pimc",
+            "--pimc-worlds",
+            "2",
+            "--pimc-actions",
+            "2",
+            "--pimc-max-steps",
+            "2",
+            "--seed",
+            "1",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "PIMC" in result.output
+    assert "PIMC headroom" in result.output
+    assert "Verdict (PIMC)" in result.output
+    assert "not the exact optimal POMDP" in result.output

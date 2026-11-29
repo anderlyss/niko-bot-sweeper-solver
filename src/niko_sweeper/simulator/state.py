@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+from collections.abc import Mapping
 from decimal import Decimal
 
 from niko_sweeper.domain.board import (
@@ -13,7 +15,7 @@ from niko_sweeper.domain.board import (
     CellCoord,
     all_coords,
 )
-from niko_sweeper.domain.enums import CellState
+from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.domain.game import MAX_BET, MIN_BET
 from niko_sweeper.simulator.types import (
     EndReason,
@@ -21,6 +23,8 @@ from niko_sweeper.simulator.types import (
     GeneratedRound,
     RewardPayoutConfig,
 )
+
+_CLEAR_SET_SIZE = 3
 
 
 def _neighbors(coord: CellCoord) -> tuple[CellCoord, ...]:
@@ -156,6 +160,132 @@ class RoundState:
     def net(self) -> Decimal:
         """Return ``payout - bet``. Only valid once the round has ended."""
         return self.payout - self.bet
+
+    def clone(self) -> RoundState:
+        """Return an independent copy that shares this state's generated world.
+
+        Opened cells, accumulated rewards, clicks, and the end state are copied into fresh
+        containers, so mutating the clone during a rollout never affects the original. The
+        generated mine and reward assignment is shared because :class:`GeneratedRound` is
+        immutable. Use :meth:`clone_with_world` to substitute a sampled world.
+        """
+        clone = object.__new__(RoundState)
+        clone.generated = self.generated
+        clone.reward_config = self.reward_config
+        clone.bet = self.bet
+        clone._first_click_mode = self._first_click_mode
+        clone._all_coords = self._all_coords
+        clone._all_coords_set = self._all_coords_set
+        clone._opened = set(self._opened)
+        clone._accumulated = self._accumulated
+        clone._is_over = self._is_over
+        clone._end_reason = self._end_reason
+        clone._perfect_clear = self._perfect_clear
+        clone._clicks = self._clicks
+        return clone
+
+    def clone_with_world(
+        self,
+        mines: frozenset[CellCoord],
+        hidden_rewards: Mapping[CellCoord, RewardType] | None = None,
+        *,
+        rng: random.Random | None = None,
+    ) -> RoundState:
+        """Return a copy rebuilt with a sampled mine set and sampled hidden rewards.
+
+        This is the PIMC world-construction hook. It keeps the actual opened cells, accumulated
+        value, click count, and end state, and keeps the actual rewards for opened cells because
+        the player has already seen them. Only hidden safe cells may receive sampled rewards.
+
+        ``mines`` must be a subset of the currently hidden cells: an opened cell is known safe,
+        so a sampled world that places a mine there is inconsistent with the visible board. When
+        ``hidden_rewards`` is omitted, each sampled safe hidden cell is a diamond with the
+        reward config's ``diamond_probability`` and a money bag otherwise, using ``rng`` (or a
+        fresh non-deterministic source when ``rng`` is omitted). Passing ``hidden_rewards``
+        requires it to cover exactly the safe hidden cells.
+
+        The sampled clear-set history is not a generative posterior; it is synthesized only to
+        satisfy :class:`GeneratedRound` validation because PIMC uses the current opened cells as
+        its starting point. It never changes which cells are opened or the accumulated rewards.
+
+        This method can substitute any mine set, so it must only be called from PIMC simulation
+        with samples produced by a visible-board belief. Normal policies must not read the true
+        generated mine set.
+
+        Raises:
+            ValueError: If ``mines`` contains an opened or off-board cell, does not reproduce the
+                visible opened numbers, if ``hidden_rewards`` does not cover exactly the safe
+                hidden cells, or if the sampled mine count is not 8 or 9.
+        """
+        hidden = frozenset(self.hidden_cells)
+        if not mines <= hidden:
+            raise ValueError("sampled mines must be a subset of the currently hidden cells")
+        if not self._visible_numbers_match(mines):
+            raise ValueError("sampled mines do not match the visible opened numbers")
+        safe_hidden = hidden - mines
+        if hidden_rewards is None:
+            source = rng if rng is not None else random.Random()
+            sampled = {
+                coord: (
+                    RewardType.DIAMOND
+                    if source.random() < self.reward_config.diamond_probability
+                    else RewardType.MONEY_BAG
+                )
+                for coord in sorted(safe_hidden, key=lambda cell: cell.index)
+            }
+        else:
+            if set(hidden_rewards) != set(safe_hidden):
+                raise ValueError("hidden_rewards must cover exactly the sampled safe hidden cells")
+            sampled = dict(hidden_rewards)
+
+        rewards: dict[CellCoord, RewardType] = {
+            coord: self.generated.rewards[coord] for coord in self._opened
+        }
+        rewards.update(sampled)
+        first_click = self.generated.first_click
+        world = GeneratedRound(
+            mines=frozenset(mines),
+            clear_cells=self._world_clear_cells(mines, first_click),
+            rewards=rewards,
+            mine_count=len(mines),
+            first_click=first_click,
+        )
+        clone = self.clone()
+        clone.generated = world
+        return clone
+
+    def _visible_numbers_match(self, mines: frozenset[CellCoord]) -> bool:
+        """Return whether ``mines`` reproduces every opened cell's visible number."""
+        for coord in self._opened:
+            expected = self._adjacent_mines(coord)
+            actual = sum(neighbor in mines for neighbor in _neighbors(coord))
+            if expected != actual:
+                return False
+        return True
+
+    def _world_clear_cells(
+        self,
+        mines: frozenset[CellCoord],
+        first_click: CellCoord,
+    ) -> frozenset[CellCoord]:
+        """Synthesize a valid three-cell clear set for a sampled world.
+
+        The clear set is incidental metadata once a round is running; it only has to satisfy
+        :class:`GeneratedRound`. Original clear cells are preferred when they are safe in the
+        sampled world, and arbitrary safe cells fill any remainder.
+        """
+        clear: list[CellCoord] = [first_click]
+        for coord in sorted(self.generated.clear_cells, key=lambda cell: cell.index):
+            if len(clear) == _CLEAR_SET_SIZE:
+                break
+            if coord not in mines and coord not in clear:
+                clear.append(coord)
+        for coord in self._all_coords:
+            if len(clear) == _CLEAR_SET_SIZE:
+                break
+            if coord not in mines and coord not in clear:
+                clear.append(coord)
+        return frozenset(clear)
 
     def reveal(self, coord: CellCoord) -> None:
         """Click ``coord``: open it safely or end the round on a bomb.

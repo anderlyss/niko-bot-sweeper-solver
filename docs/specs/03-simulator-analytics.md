@@ -131,17 +131,44 @@ KPI: expected net per game and per hour, using `games_per_hour` (default 20).
   opens only safe hidden cells. It exists only for the upper bound, never as a real policy.
 - **`oracle_summary`** runs H6 with `FullInfoSafe` + `NeverCashOut`, producing a summary named
   `oracle_full_information`. Every round ends in a perfect clear with zero bombs.
-- **`niko strategy`** reports observed play (when payouts are known), the H6 baseline
-  (`CornerFirst` + `BayesianGreedy` + `EVGreedyCashOut`), H6-aware play, and the oracle, with
-  mean net, 95% CI, net/hour, end-reason rates, and headroom = oracle - H6-aware. `--no-mcmc`
-  reproduces 5.8A; `--cash-out-value` adds a threshold row.
+- **`RoundState.clone()` / `clone_with_world()`** (5.8C) support PIMC simulation. `clone()`
+  copies opened cells, accumulated value, clicks, and end state into fresh containers while
+  sharing the immutable generated world. `clone_with_world(mines, hidden_rewards, rng=...)`
+  keeps the actual opened cells and their actual rewards, requires the sampled mines to be a
+  subset of the currently hidden cells, and samples hidden safe rewards from the reward config's
+  diamond probability unless an explicit mapping is supplied. The cloned clear set is
+  synthesized only to satisfy `GeneratedRound`; it is not a generative posterior. The method is
+  a PIMC hook, never a way for normal policies to read the true mines.
+- **`PIMCPolicy`** (5.8C) implements both `ContinuationPolicy` and `CashOutPolicy`, so the
+  simulator consults one decision per move. It draws H6 MCMC particles from the visible board,
+  ranks hidden cells by smoothed mine probability, evaluates the top N, and compares cash-out
+  with each click. A click that is a mine in a sampled world is terminal with payout zero; a safe
+  click clones that world, reveals the cell, and rolls out to the end with
+  `BayesianGreedy` + `EVGreedyCashOut` (no nested MCMC/PIMC). The action with the best mean final
+  net wins; ties prefer the safer click, then cash, then row-major order. When the sampler
+  returns more particles than the K rollout worlds, all particles rank candidates and K worlds
+  are thinned evenly for rollouts, reducing MCMC autocorrelation. Options are `worlds` (K),
+  `actions` (N), and `max_rollout_steps`; a rollout that hits the step cap cashes out. The policy
+  owns a seeded RNG and never reads `state.generated`.
+- **`niko strategy --pimc`** adds `--pimc-worlds`, `--pimc-actions`, and `--pimc-max-steps`,
+  prints the PIMC row and both headrooms (oracle - H6-aware, oracle - PIMC), and a final verdict
+  category: positive, negative, or inconclusive from the 95% CI. The verdict caveat states that
+  PIMC with greedy rollouts is not the exact optimal POMDP.
 
-On the verified sample with 300 baseline/aware simulations, 2,000 oracle games, 200 MCMC samples,
-200 burn-in steps, and seed 0: baseline -8,640/game, H6-aware -6,066/game, oracle +29,339/game,
-headroom +35,405/game. The MCMC policy is now **better** than the exact uniform-prior baseline,
-but still negative. Its end-reason mix is very different: it continues more often (bomb 0.580,
-cash-out 0.240, perfect 0.180) than the baseline (0.187/0.797/0.017), trading a higher bomb rate
-for more perfect clears. The oracle remains a hard upper bound, not an achievable result.
+On the verified sample with 300 baseline/aware/PIMC simulations, 2,000 oracle games, 200 MCMC
+samples, 200 burn-in steps, 8 PIMC worlds, 6 candidate actions, 24 rollout steps, and seed 0:
+baseline -8,640/game, H6-aware -6,066/game, PIMC -18,512/game (95% CI -20,370 to -16,594; bomb
+0.873, cash-out 0.033, perfect 0.093), oracle +29,339/game, headroom versus H6-aware +35,405/game
+and versus PIMC +47,851/game. The MCMC-aware policy is better than the exact uniform-prior
+baseline, but still negative. Its end-reason mix is very different: it continues more often (bomb
+0.580, cash-out 0.240, perfect 0.180) than the baseline (0.187/0.797/0.017), trading a higher
+bomb rate for more perfect clears. PIMC is more aggressive still: under the fitted payout model
+early cash-out is very negative, so risk-neutral lookahead chases perfect clears and bombs more.
+The verdict is **negative** for every legitimate policy. The oracle remains a hard upper bound,
+not an achievable result. A 1,000-game rerun with the same settings (2,000 oracle games, 26m16s)
+confirms it: baseline -8,906/game, H6-aware -8,045/game (95% CI -9,464 to -6,617), PIMC
+-18,453/game (95% CI -19,478 to -17,364; bomb 0.874, cash-out 0.026, perfect 0.100), oracle
++29,339/game.
 
 
 ## Reward and payout model for simulation

@@ -92,7 +92,20 @@ prioritized by the user later.
   verified sample (-6,066 vs -8,640/game at 25k, 300 sims, 200 samples, 200 burn-in, seed 0)
   but is still negative. Samples are split across mine totals by the 8/9 prior without
   estimating the per-total normalizers, and the H2 clear-set/first-click prior is not modelled.
-  A full PIMC/lookahead search could close part of the +35,405/game oracle headroom.
+- **PIMC is implemented but still approximate and negative.** `PIMCPolicy` uses K thinned H6
+  worlds and greedy `BayesianGreedy`/`EVGreedyCashOut` rollouts. On the final 300-game run it
+  scores -18,512/game (95% CI -20,370 to -16,594), worse than H6-aware (-6,066) and still far
+  from the +29,339 oracle. Candidate risk is estimated from the full MCMC particle set but the
+  action mean is averaged over only K rollout worlds, so rare mines remain under-sampled. The
+  fitted payout model makes early cash-out very negative, pushing the risk-neutral lookahead to
+  chase perfect clears and bomb 0.873 of games. This is a concrete negative verdict, not proof
+  that no better non-cheating policy exists; exact POMDP/offline policy iteration is still open.
+- **PIMC rollout base is expensive and weak.** Each decision runs N x K rollouts, each with
+  exact-solver `BayesianGreedy` and `EVGreedyCashOut`. A cheaper learned/value-function rollout
+  would allow more worlds at the same budget and reduce the selection bias from sparse particles.
+- **PIMC cash/click tie-break is conservative.** Ties on mean net prefer a zero-risk click, then
+  cash, then row-major order. This is deterministic but not EV-optimal; tune only with a
+  pre-registered evaluation.
 - **H6-aware policy continues aggressively.** The MCMC + `H6EVCashOut` policy bombs 0.580 of
   games and perfect-clears 0.180, versus the baseline's 0.187/0.017. The net improves, but the
   one-step cash-out heuristic ignores the value of future information; tune or replace it with a
