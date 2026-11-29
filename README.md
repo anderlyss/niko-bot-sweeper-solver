@@ -40,8 +40,8 @@ games, then helps a human decide whether and how to play.
 
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the H4
 no-four-in-a-row generator are implemented. The confirmed sample crop was processed into 131
-validated games; raw videos and exports stay local. The desktop shell and Import screen are
-available; Review/Games/Solver/Analytics/Settings and packaging follow.
+validated games; raw videos and exports stay local. The desktop shell, Import, Review, and Games
+screens are available; Solver/Analytics/Settings and packaging follow.
 
 ## What it will do
 
@@ -93,7 +93,7 @@ src/niko_sweeper/
 - [x] 5. Vision and ingest
 - [x] 5.5. Per-bet payout-model correction
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
-- [ ] 6. Desktop application (shell/Import implemented)
+- [ ] 6. Desktop application (shell/Import/Review/Games implemented)
 - [ ] 7. Packaging and release
 
 ## Limitations

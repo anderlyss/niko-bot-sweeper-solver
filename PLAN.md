@@ -115,9 +115,10 @@ Sub-stages:
 - **6D — Settings and polish.** Data paths, crop profiles, theme, games/hour, simulation size,
   headless Qt tests.
 
-**Status:** 6A implemented: PySide6 shell, sidebar navigation, dark/light theme, AppContext/DB
-wiring, Import form with preview and background ingest (progress/cancel), and job history.
-Review/Games/Solver/Analytics/Settings are placeholders in 6B/6C/6D.
+**Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
+with preview/background ingest/job history, Review queue with source frame and editable board +
+audit trail, and a Games table with filters/detail/JSONL export. Solver/Analytics/Settings remain
+for 6C/6D.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

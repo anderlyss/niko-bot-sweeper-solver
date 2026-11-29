@@ -3,8 +3,10 @@
 ## Status
 
 6A implemented: shell, sidebar navigation, dark/light tokens, AppContext/SQLite wiring, Import
-form with preview, background ingest, cooperative cancel, and job history. Review, Games, Solver,
-Analytics, and Settings remain for 6B–6D. Packaging is stage 7.
+form with preview, background ingest, cooperative cancel, and job history. 6B implemented:
+low-confidence Review queue, source-frame preview, editable board/fields, corrections audit, and
+Games table/filter/detail/JSONL export. Solver, Analytics, and Settings remain for 6C–6D.
+Packaging is stage 7.
 
 ## Goals
 

@@ -1,0 +1,210 @@
+"""Custom painted 4x7 board with selection and optional editing."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtWidgets import QWidget
+
+from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, Board, Cell, CellCoord, all_coords
+from niko_sweeper.domain.enums import CellState, RewardType
+from niko_sweeper.ui.theme import DARK_TOKENS, ThemeTokens
+
+PREFERRED_CELL_SIZE = 46
+MIN_CELL_SIZE = 22
+CELL_GAP = 6
+BOARD_MARGIN = 12
+CORNER_RADIUS = 6
+SELECTION_WIDTH = 2.5
+
+
+class BoardEditor(QWidget):
+    """Paint a complete board and route cell selection to the review editor.
+
+    The widget is presentation-only: it never changes a cell by itself. The Review screen
+    builds a validated :class:`~niko_sweeper.domain.board.Cell` and calls :meth:`set_cell`;
+    the Games screen keeps the widget read-only.
+
+    Signals:
+        cellSelected: Emitted with ``(col, row)`` when a cell is selected.
+    """
+
+    cellSelected = Signal(int, int)
+
+    def __init__(
+        self,
+        *,
+        read_only: bool = False,
+        tokens: ThemeTokens = DARK_TOKENS,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._tokens = tokens
+        self._read_only = read_only
+        self._board: Board | None = None
+        self._selected: CellCoord | None = None
+        self.setMinimumSize(self._preferred_size())
+        self.setToolTip("Click a cell to inspect or edit it.")
+
+    @property
+    def read_only(self) -> bool:
+        """Return whether cell edits are ignored."""
+        return self._read_only
+
+    @property
+    def selected_coord(self) -> CellCoord | None:
+        """Return the selected coordinate, if any."""
+        return self._selected
+
+    def board(self) -> Board | None:
+        """Return the board currently displayed."""
+        return self._board
+
+    def set_board(self, board: Board | None) -> None:
+        """Show ``board`` and keep the selection when it remains on the grid."""
+        self._board = board
+        if board is None:
+            self._selected = None
+        self.update()
+
+    def set_read_only(self, read_only: bool) -> None:
+        """Enable or disable cell edits."""
+        self._read_only = read_only
+
+    def set_tokens(self, tokens: ThemeTokens) -> None:
+        """Use a different theme palette."""
+        self._tokens = tokens
+        self.update()
+
+    def select(self, coord: CellCoord | None) -> None:
+        """Select ``coord`` and emit :attr:`cellSelected` when a board is loaded."""
+        self._selected = coord
+        self.update()
+        if coord is not None and self._board is not None:
+            self.cellSelected.emit(coord.col, coord.row)
+
+    def set_cell(self, cell: Cell) -> bool:
+        """Replace one cell with a validated instance.
+
+        Returns:
+            ``True`` when the cell was replaced; ``False`` for a read-only widget, a missing
+            board, or a coordinate the board does not contain.
+        """
+        if self._read_only or self._board is None:
+            return False
+        try:
+            self._board.get_cell(cell.coord)
+        except KeyError:
+            return False
+        cells = list(self._board.cells)
+        cells[cell.coord.index] = cell
+        self._board = Board(cells=tuple(cells))
+        self.update()
+        return True
+
+    def sizeHint(self) -> QSize:
+        return self._preferred_size()
+
+    @staticmethod
+    def _preferred_size() -> QSize:
+        width = BOARD_COLS * PREFERRED_CELL_SIZE + (BOARD_COLS - 1) * CELL_GAP
+        height = BOARD_ROWS * PREFERRED_CELL_SIZE + (BOARD_ROWS - 1) * CELL_GAP
+        return QSize(width + 2 * BOARD_MARGIN, height + 2 * BOARD_MARGIN)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), QColor(self._tokens.background))
+        if self._board is None:
+            painter.setPen(QColor(self._tokens.text_muted))
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No board loaded")
+            return
+
+        for coord in all_coords():
+            self._paint_cell(painter, self._board.get_cell(coord))
+
+    def _paint_cell(self, painter: QPainter, cell: Cell) -> None:
+        rect = self._rect_for(cell.coord)
+        fill, border = self._cell_colors(cell)
+        painter.setBrush(QColor(fill))
+        painter.setPen(QPen(QColor(border), 1.0))
+        painter.drawRoundedRect(rect, CORNER_RADIUS, CORNER_RADIUS)
+
+        text_color = QColor(self._tokens.background)
+        if cell.reward is not None:
+            painter.setFont(self._glyph_font(rect, size_fraction=0.20))
+            painter.setPen(text_color)
+            glyph = "M" if cell.reward is RewardType.MONEY_BAG else "D"
+            painter.drawText(
+                rect.adjusted(5.0, 0.0, -5.0, -4.0),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+                glyph,
+            )
+
+        if cell.adjacent_mines is not None:
+            painter.setFont(self._glyph_font(rect, size_fraction=0.38))
+            painter.setPen(text_color)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(cell.adjacent_mines))
+
+        if self._selected == cell.coord:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(self._tokens.primary), SELECTION_WIDTH))
+            painter.drawRoundedRect(
+                rect.adjusted(1.5, 1.5, -1.5, -1.5),
+                CORNER_RADIUS,
+                CORNER_RADIUS,
+            )
+
+    def _cell_colors(self, cell: Cell) -> tuple[str, str]:
+        if cell.state is CellState.BOMB:
+            return self._tokens.error, self._tokens.error
+        if cell.state is CellState.REVEALED:
+            return self._tokens.success, self._tokens.success
+        if cell.state is CellState.POST_LOSS:
+            return self._tokens.text_muted, self._tokens.text_muted
+        return self._tokens.surface_alt, self._tokens.border
+
+    @staticmethod
+    def _glyph_font(rect: QRectF, *, size_fraction: float) -> QFont:
+        font = QFont()
+        font.setPointSizeF(max(7.0, rect.height() * size_fraction))
+        font.setBold(True)
+        return font
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() is Qt.MouseButton.LeftButton:
+            coord = self._coord_at(event.position())
+            if coord is not None:
+                self.select(coord)
+                return
+        super().mousePressEvent(event)
+
+    def _coord_at(self, point: QPointF) -> CellCoord | None:
+        if self._board is None:
+            return None
+        for coord in all_coords():
+            if self._rect_for(coord).contains(point):
+                return coord
+        return None
+
+    def _rect_for(self, coord: CellCoord) -> QRectF:
+        cell_size, origin_x, origin_y = self._geometry()
+        left = origin_x + coord.col * (cell_size + CELL_GAP)
+        top = origin_y + coord.row * (cell_size + CELL_GAP)
+        return QRectF(left, top, cell_size, cell_size)
+
+    def _geometry(self) -> tuple[float, float, float]:
+        available_width = self.width() - 2 * BOARD_MARGIN - (BOARD_COLS - 1) * CELL_GAP
+        available_height = self.height() - 2 * BOARD_MARGIN - (BOARD_ROWS - 1) * CELL_GAP
+        cell_size = max(
+            MIN_CELL_SIZE,
+            min(available_width / BOARD_COLS, available_height / BOARD_ROWS),
+        )
+        board_width = BOARD_COLS * cell_size + (BOARD_COLS - 1) * CELL_GAP
+        board_height = BOARD_ROWS * cell_size + (BOARD_ROWS - 1) * CELL_GAP
+        return (
+            cell_size,
+            (self.width() - board_width) / 2,
+            (self.height() - board_height) / 2,
+        )

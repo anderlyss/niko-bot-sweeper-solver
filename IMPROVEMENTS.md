@@ -108,10 +108,15 @@ prioritized by the user later.
 
 - **Preview is synchronous.** One frame is decoded and annotated on the UI thread; a slow or
   network-mounted video can briefly block. Move preview decoding to a worker if it hurts.
-- **No theme toggle/persistence yet.** `ThemeManager` supports dark/light, but the Settings screen
-  and persisted preference arrive in 6D.
-- **No review queue yet.** Low-confidence games are written, not isolated; 6B adds the review
-  editor and correction audit.
+- **Review queue threshold is fixed.** Games below 0.85 confidence are queued; the Settings
+  screen (6D) should expose the threshold and player/source filters.
+- **JSONL export only.** Parquet needs `pyarrow` (not installed); JSONL is the current export.
+- **Board editor uses dark tokens.** Theme switching is applied to screens, but the board editor
+  needs explicit theme-token injection in 6D.
+- **Source frame is a separate preview.** The Review screen shows the frame and the editable board
+  side by side vertically, not an overlay; a future overlay could speed comparisons.
+- **No bulk review/undo UI.** Corrections are audited, but bulk accept and undo actions are not
+  implemented.
 - **No mid-frame cancel.** Ingest cancellation is cooperative between sampled frames; a single
   frame's OCR/detection cannot be interrupted.
 - **No app icon/window branding.** Packaging/branding is part of 6D/7.
