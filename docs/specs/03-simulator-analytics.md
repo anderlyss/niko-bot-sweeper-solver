@@ -35,6 +35,7 @@ distribution, adjacency counts, corner frequencies). Report which hypotheses are
    orthogonally: connected zero cells and their numbered border open automatically, and all
    auto-opened cells add rewards. After every click the player may cash out or continue.
 3. **Cash-out:** the round ends and the accumulated rewards are paid; the stake is not returned.
+   If accumulated < bet, the round is still a net loss, smaller than a bomb loss.
 4. **Bomb:** the round ends; the bet is lost and accumulated rewards are not paid.
 5. **Perfect clear:** all safe cells are opened; accumulated rewards plus the perfect-clear
    bonus are paid. Flood-filled cells count as opened.

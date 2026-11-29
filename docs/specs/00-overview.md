@@ -31,7 +31,9 @@ is profitable under optimal play.
   increased; diamonds are slightly rarer but pay 16.7%–20% more coins.
 - A player may cash out after any safe click and keep the accumulated cell rewards. Hitting a
   bomb ends the round: the bet is lost and accumulated rewards are not paid. Cash-out pays only
-  the accumulated rewards, not the stake.
+  the accumulated rewards, not the stake. If the accumulated rewards are below the bet, a
+  cash-out is still a net loss, just smaller than a bomb loss — this risk/reward trade-off is
+  central to the game.
 - A perfect clear means every safe cell was opened; it earns the extra bonus.
 - Opening a cell whose number is 0 flood-fills orthogonally, like classic minesweeper: it opens
   connected zero cells and their numbered border. All auto-opened cells add their rewards.

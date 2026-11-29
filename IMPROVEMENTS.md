@@ -8,9 +8,10 @@ prioritized by the user later.
 - **Final-only boards.** The recordings show final layouts, not per-click states. Historical
   player decisions cannot be evaluated; the solver is used interactively and in simulation.
 - **Small sample.** ~100 rounds means wide confidence intervals, especially for tail outcomes
-  and rarer reward patterns.
-- **Rule uncertainty.** Payout semantics (gross/net, cash-out), clear-cell placement, and
-  whether gray post-loss cells reveal reward icons must be validated from data.
+  and rarer reward patterns. The sample produced 131 validated games.
+- **Rule uncertainty.** Payout semantics are confirmed for the test environment (balance reset
+  to the bet; cash-out pays accumulated only; bomb pays 0). Production semantics may differ.
+  Clear-cell placement remains open; gray cells do show reward icons (confirmed).
 - **OCR risk.** Small Discord text and icon classes can be ambiguous; manual review is required
   and confidence must be stored.
 - **Windows packaging.** The `.exe` is built on GitHub Actions; no local cross-compile from
@@ -32,9 +33,9 @@ prioritized by the user later.
 
 ## Simulator
 
-- **Placeholder payout model.** Cell rewards and the perfect-clear bonus use configurable
-  fixed-plus-bet fractions; the real values must be fitted in stage 4. Do not present simulated
-  net as the final profitability answer.
+- **Fixed+fraction payout model is misspecified.** Real data fits much better as
+  `payout/bet ~ base + bag_frac*(bags+1.18*diamonds) + perfect_bonus + mine9_bonus`. The current
+  simulator config lacks base/mine terms, so its EV is not final until Stage 5.5.
 - **Monte Carlo throughput.** 500 games take a few seconds; 20,000 games take minutes because
   the exact solver runs on every decision. Parallelize across processes or cache solver results
   before large reports. `EVGreedyCashOut` also solves twice per move when paired with a solver
@@ -48,10 +49,33 @@ prioritized by the user later.
 - **Flood-fill reward assumption.** The simulator assumes flood-filled cells award their
   rewards and count as opened; Q15 must be validated from frames and payouts.
 
+## Vision and ingest
+
+- **Detector geometry is calibrated to one resolution/crop.** Cell origins, pitch, and color
+  thresholds target the 1920x1080 sample with `left=360, right=1245, top=290, bottom=130`.
+  Other resolutions/layouts need a versioned calibration profile.
+- **1 s sampling, no stable-scroll detector.** The fixed stride plus grid/wallet dedup worked on
+  the sample; fast scrolling could miss boards. Add frame-difference/scroll-stop selection later.
+- **Cell numbers are not OCR'd.** Final-board analytics do not need them, but the interactive
+  solver needs a screenshot/manual path (`adjacent_mines=None` is allowed in the domain).
+- **Player OCR is noisy on the calibrated crop.** Names are extracted only when evidence exists,
+  but badge fragments and OCR substitutions still leak into some records. Treat `player` as
+  low-trust until a review queue or a wider player crop is calibrated.
+- **Out-of-range OCR bets are reported as missing wallets.** `parse_wallet` returns `None` for an
+  implausible bet, so the pipeline cannot distinguish "no wallet text" from "wallet text with a
+  bad number"; injected `WalletInfo` values still produce an explicit `invalid bet` rejection.
+- **No confidence threshold or review queue yet.** Every structurally valid game is written with
+  its confidence; low-confidence records are not isolated until the Stage 6 review UI.
+- **DB idempotency has an edge.** A completed `(video_sha256, profile_id)` job is skipped, but a
+  failed/running job can be re-added; no atomic replacement of partially written games yet.
+
 ## Analytics
 
-- **Real data still missing.** Payout and generator fits are validated on synthetic and fixture
-  data. Re-run the report on parsed games before treating any profitability figure as final.
+- **Real data is local, not in the repo.** Payout/generator fits are unstable on 31 non-bomb
+  wins; the report warnings matter. The public repo has no dataset.
+- **Per-bet payout model needed.** The current `fit_reward_config` fixed+fraction fit is
+  misspecified; the exploratory per-bet model gives R²≈0.915 and a 9-mine bonus. Promote it to
+  the simulator/report (Stage 5.5) before treating EV/hour as final.
 - **Generator fitting is limited by final boards.** Loss boards reveal mines, but the first click
   is unknown, so H1/H2/H3 may be indistinguishable. The report says so explicitly; Q13 remains
   open.
@@ -62,7 +86,8 @@ prioritized by the user later.
 - **Charts are listed, not embedded.** The Markdown report references chart filenames; embed
   relative image links for a more portable GitHub-style report.
 - **Payout text parser is conservative by design.** The OCR format is unknown; labeled values
-  are parsed, bare numbers are not guessed. Calibrate on real chat text in stage 5.
+  are parsed, bare numbers are not guessed. The Wallet parser is calibrated on the test
+  environment and needs production validation.
 - **No bankroll trajectory.** EV/hour uses a fixed bet and games/hour; no path-dependent
   bankroll, ruin probability, or stop-loss analysis yet.
 

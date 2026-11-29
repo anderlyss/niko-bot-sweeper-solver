@@ -1,0 +1,204 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from niko_sweeper.ingest.ocr import (
+    HeaderInfo,
+    IngestEndReason,
+    WalletInfo,
+    header_crop,
+    infer_end_reason,
+    parse_header,
+    parse_player,
+    parse_wallet,
+    player_crop,
+    wallet_crop,
+)
+
+
+def wallet(balance: int, net: int, confidence: float = 0.9) -> WalletInfo:
+    return WalletInfo(
+        balance=balance,
+        net=net,
+        bet=balance - net,
+        raw_text=f"Wallet: {balance} ({net})",
+        confidence=confidence,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Perfect Clear!", IngestEndReason.PERFECT_CLEAR),
+        ("PERFECT clear 9 mines", IngestEndReason.PERFECT_CLEAR),
+        ("BOOM!", IngestEndReason.BOMB),
+        ("Timed out!Auto-cashed out.", IngestEndReason.CASH_OUT),
+        ("Withdraw", IngestEndReason.CASH_OUT),
+        ("stop", IngestEndReason.CASH_OUT),
+        ("something else", IngestEndReason.UNKNOWN),
+        ("", IngestEndReason.UNKNOWN),
+    ],
+)
+def test_parse_header_classifies_keywords(text: str, reason: IngestEndReason) -> None:
+    parsed = parse_header(text, confidence=0.8)
+
+    assert parsed.reason is reason
+    assert parsed.raw_text == text
+    assert parsed.confidence == 0.8
+
+
+@pytest.mark.parametrize(
+    ("text", "balance", "net", "bet"),
+    [
+        ("Wallet0(-25,000)", 0, -25000, 25000),
+        ("Wallet: 2,368 (-1,200)", 2368, -1200, 3568),
+        ("Wallct: 2,368 (-1,20)", 2368, -120, 2488),
+        ("Wallet: 53,718 (+28,718)", 53718, 28718, 25000),
+        ("Wallet: 1 234 (-5 678)", 1234, -5678, 6912),
+        ("Wallet: 1.234 (-5.678)", 1234, -5678, 6912),
+        ("Wallet: １２３４（－５６７８）", 1234, -5678, 6912),  # noqa: RUF001
+    ],
+)
+def test_parse_wallet_reads_two_numbers(text: str, balance: int, net: int, bet: int) -> None:
+    parsed = parse_wallet(text, confidence=0.7)
+
+    assert parsed is not None
+    assert parsed.balance == balance
+    assert parsed.net == net
+    assert parsed.bet == bet
+    assert parsed.raw_text == text
+    assert parsed.confidence == 0.7
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "25,000",
+        "Balance: 25,000 (-1,000)",
+        "Wallet: 25,000",
+        "Wallet: 25,000 (-1,000) (+2,000)",
+        "Wallet: 50 (-10)",
+        "Wallet: 40,000 (+1,000)",
+    ],
+)
+def test_parse_wallet_rejects_unsupported_or_unrelated_numbers(text: str) -> None:
+    assert parse_wallet(text) is None
+
+
+def test_infer_prefers_consistent_explicit_headers() -> None:
+    header_bomb = HeaderInfo(IngestEndReason.BOMB, "BOOM!", 0.9)
+    header_cash = HeaderInfo(IngestEndReason.CASH_OUT, "Timed out", 0.9)
+    header_perfect = HeaderInfo(IngestEndReason.PERFECT_CLEAR, "Perfect", 0.9)
+
+    assert infer_end_reason(header_bomb, wallet(0, -25000), 9) is IngestEndReason.BOMB
+    assert infer_end_reason(header_cash, wallet(2368, -120), 5) is IngestEndReason.CASH_OUT
+    assert infer_end_reason(header_perfect, wallet(53718, 28718), 0) is (
+        IngestEndReason.PERFECT_CLEAR
+    )
+
+
+@pytest.mark.parametrize(
+    ("wallet_info", "gray", "expected"),
+    [
+        (wallet(0, -25000), 9, IngestEndReason.BOMB),
+        (wallet(0, -1), 0, IngestEndReason.BOMB),
+        (wallet(2368, -120), 5, IngestEndReason.CASH_OUT),
+        (wallet(53718, 28718), 0, IngestEndReason.PERFECT_CLEAR),
+        (wallet(0, 0), 0, IngestEndReason.UNKNOWN),
+    ],
+)
+def test_infer_falls_back_to_wallet(
+    wallet_info: WalletInfo,
+    gray: int,
+    expected: IngestEndReason,
+) -> None:
+    assert infer_end_reason(None, wallet_info, gray) is expected
+    unknown_header = HeaderInfo(IngestEndReason.UNKNOWN, "?", 0.5)
+    assert infer_end_reason(unknown_header, wallet_info, gray) is expected
+
+
+def test_infer_flags_and_overrides_contradictory_headers() -> None:
+    warnings: list[str] = []
+    header = HeaderInfo(IngestEndReason.PERFECT_CLEAR, "Perfect", 0.9)
+
+    reason = infer_end_reason(header, wallet(2368, -120), 3, warnings)
+
+    assert reason is IngestEndReason.CASH_OUT
+    assert warnings and "contradicts" in warnings[0]
+
+    cash_header = HeaderInfo(IngestEndReason.CASH_OUT, "cash", 0.9)
+    assert infer_end_reason(cash_header, wallet(0, -100), 9) is IngestEndReason.BOMB
+    assert infer_end_reason(HeaderInfo(IngestEndReason.BOMB, "boom", 0.9), None, 9) is (
+        IngestEndReason.BOMB
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Saleh NIKO used 🎲 sweeper", "saleh"),
+        ("-mae :3 (infrequent yapper) NIKO used sweeper", "-mae"),
+        ("ralsei4delta used sweeper", "ralsei4delta"),
+        ("EVIL AIRA ... used", "evil aira"),
+        ("Dead MrBirbst used sweeper", "dead mrbirbst"),
+        ("NIKO used 🎲 sweeper", None),
+        ("used sweeper", None),
+        ("(odd) Niko used sweeper", None),
+        ("WNiko usedtsweeper", None),
+        ("no bot evidence here", None),
+    ],
+)
+def test_parse_player_requires_evidence(text: str, expected: str | None) -> None:
+    assert parse_player(text) == expected
+
+
+def test_crop_helpers_use_the_calibrated_regions() -> None:
+    image = np.zeros((660, 315, 3), dtype=np.uint8)
+
+    header = header_crop(image, 300)
+    wallet_band = wallet_crop(image, 300)
+    player = player_crop(image, 300)
+
+    assert header is not None and header.shape == (52, 276, 3)
+    assert wallet_band is not None and wallet_band.shape == (40, 276, 3)
+    assert player is not None and player.shape == (65, 276, 3)
+    assert player_crop(image, 50) is None
+    assert wallet_crop(image, 400) is None
+
+
+@pytest.mark.vision
+@pytest.mark.parametrize(
+    ("filename", "reason", "balance", "net"),
+    [
+        ("board_boom.png", IngestEndReason.BOMB, 0, -25000),
+        ("board_perfect.png", IngestEndReason.PERFECT_CLEAR, 53718, 28718),
+    ],
+)
+def test_reads_header_and_wallet_from_committed_fixtures(
+    filename: str,
+    reason: IngestEndReason,
+    balance: int,
+    net: int,
+) -> None:
+    from PIL import Image  # noqa: PLC0415
+
+    from niko_sweeper.ingest.board import detect_boards  # noqa: PLC0415
+    from niko_sweeper.ingest.ocr import ocr_board_header, ocr_board_wallet  # noqa: PLC0415
+
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "vision" / filename
+    image = np.asarray(Image.open(fixture).convert("RGB"))
+    boards = detect_boards(image)
+    assert len(boards) == 1
+    top = boards[0].top
+
+    header_text = ocr_board_header(image, top)
+    wallet_text = ocr_board_wallet(image, top)
+
+    assert header_text is not None and header_text.text
+    assert wallet_text is not None and wallet_text.text
+    parsed_header = parse_header(header_text.text, header_text.confidence)
+    parsed_wallet = parse_wallet(wallet_text.text, wallet_text.confidence)
+    assert parsed_header.reason is reason
+    assert parsed_wallet is not None
+    assert (parsed_wallet.balance, parsed_wallet.net) == (balance, net)

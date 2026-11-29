@@ -50,13 +50,12 @@ class Cell(BaseModel):
                     f"bomb cell at ({self.coord.col}, {self.coord.row}) must not carry "
                     "a number or reward"
                 )
-        elif self.state in (CellState.REVEALED, CellState.POST_LOSS) and (
-            self.adjacent_mines is None or self.reward is None
-        ):
-            raise ValueError(
-                f"{self.state.value} cell at ({self.coord.col}, {self.coord.row}) "
-                "requires adjacent_mines and reward"
-            )
+        elif self.state in (CellState.REVEALED, CellState.POST_LOSS):
+            if self.reward is None:
+                raise ValueError(
+                    f"{self.state.value} cell at ({self.coord.col}, {self.coord.row}) "
+                    "requires a reward; the number may be unknown on a final board"
+                )
         elif self.state is CellState.HIDDEN and (
             self.adjacent_mines is not None or self.reward is not None
         ):

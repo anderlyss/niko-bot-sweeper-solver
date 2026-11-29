@@ -19,7 +19,8 @@ estimates whether the game is profitable — and at what rate.
   16.7%–20% more.
 - A perfect clear — opening every safe cell — earns an extra bonus.
 - You may cash out after any safe click and keep the accumulated rewards. Hitting a bomb loses
-  the bet and the accumulated rewards are not paid. Cash-out pays only the accumulated rewards.
+  the bet and the accumulated rewards are not paid. Cash-out pays only the accumulated rewards,
+  so cashing out early can still be a net loss — just a smaller one than hitting a bomb.
 - After every round the bot shows the whole board: green cells were opened, gray cells are the
   remaining safe cells, and red cells are mines.
 - Opening a zero cell floods connected zeroes and their border, like classic minesweeper.
@@ -37,10 +38,9 @@ games, then helps a human decide whether and how to play.
 
 ## Status
 
-Core engine and analytics implemented: domain and SQLite storage, exact probabilistic solver,
-seeded round simulator with flood fill/cash-out/perfect-clear, payout and generator fitting,
-profitability estimates, Markdown reports, and a CLI. Next: vision/ingest, the desktop UI, and
-packaging. Video ingest is intentionally stopped until the crop profile is confirmed.
+Core engine, analytics, reports, CLI, and vision/ingest are implemented. The confirmed sample
+crop was processed into 131 validated games; raw videos and exports stay local. Next: the per-bet
+payout-model correction, then the desktop UI and packaging.
 
 ## What it will do
 
@@ -65,10 +65,13 @@ uv sync --all-extras
 uv run niko --help
 uv run niko analyze --jsonl data/games.jsonl
 uv run niko report --jsonl data/games.jsonl --out data/reports/latest --simulations 500
+uv run niko ingest run --video recording.mkv --left-px 360 --right-px 1245 \
+  --top-px 290 --bottom-px 130 --start-sec 19 --end-sec 223 \
+  --cut 38-39 --cut 140-149 --out data/games.jsonl
 uv run pytest
 ```
 
-GUI and video ingest arrive in later stages. See `PLAN.md` and `docs/specs/`.
+GUI and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
 
 ## Architecture
 
@@ -84,7 +87,8 @@ src/niko_sweeper/
 - [x] 2. Solver
 - [x] 3. Simulator
 - [x] 4. Generator fitting, analytics, and reports
-- [ ] 5. Vision and ingest
+- [x] 5. Vision and ingest
+- [ ] 5.5. Per-bet payout-model correction
 - [ ] 6. Desktop application
 - [ ] 7. Packaging and release
 

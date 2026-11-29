@@ -2,45 +2,64 @@
 
 ## Status
 
-Blocked until the user confirms a crop profile (`left_px`, `right_px`, `start_sec`, `end_sec`)
-and permits processing the sample. Do not decode `samples/*` before that.
+Calibrated and implemented for the sample recording. The confirmed profile is
+`left=360, right=1245, top=290, bottom=130`, kept segments `[19,38)`, `(39,140)`, `(149,223)`.
+The full sample was processed into 131 validated games; the formal pipeline reproduced the
+exploratory dataset exactly on `(grid, bet, payout, outcome)` keys. Do not process another video
+without confirming its crop profile first.
 
 ## Goal
 
-Turn a recorded Discord chat video into validated `Game` records with provenance, never
-guessing silently.
+Turn a recorded Discord chat video into validated `Game` records with provenance, never guessing
+silently. The final board plus the header and Wallet line are sufficient for the current
+analytics; cell numbers are intentionally not required.
+
+## Calibration facts
+
+- The sample is 1920x1080, 60 fps; the crop is 315x660.
+- Cell origins are `x = 26, 94, 162, 230`; vertical pitch 40; cell tile 60x32.
+- Fill classes: green (opened), blue (last-click highlight, opened), gray (auto-revealed safe),
+  red (bomb). Background is dark and close to the gray fill, so the gray threshold is strict.
+- Grid rows are found from thin vertical fill runs at `x+6`; a board is accepted only when all
+  28 cells have a known fill, content is present in at least 27 cells, the red count is 8 or 9,
+  and at least one opened cell exists.
+- Rewards are classified from icon-color pixels: cyan identifies a diamond, gold/purple
+  identifies a bag or a cell with a visible reward/number. Gray cells do show reward icons.
+- The geometry and thresholds are calibrated for this recording/resolution/crop. A different
+  resolution or Discord layout needs recalibration before ingest.
 
 ## Pipeline
 
-1. **Probe and trim.** Open with PyAV; apply the crop profile and time range. Cache decoded
-   frames; never re-decode an unchanged segment.
-2. **Stable-frame selection.** Compute frame differences (mean absolute difference or SSIM) and
-   keep frames where the chat has stopped scrolling for a short window. Collapse bursts with a
-   perceptual hash to deduplicate.
-3. **Region layout.** Locate board images and associated text blocks. Boards are color-rich
-   rectangles (green/gray/red cells); text sits near them. Store bounding boxes, not hard-coded
-   pixels.
-4. **Board detection.** Build a color mask for cell backgrounds, find the largest 4×7 grid,
-   estimate cell pitch, and sample each cell center. Validate aspect ratio and cell count;
-   otherwise drop the frame with a reason.
-5. **Cell parsing.** For each cell:
-   - classify state by background: `revealed` (green), `bomb` (red), `hidden`/post-loss gray;
-   - OCR the number for green cells (0..4), reject values outside range;
-   - classify reward icon as `money_bag` or `diamond` via template matching, with a confidence
-     score;
-   - flag ambiguous cells for review instead of inventing values.
-6. **Chat OCR.** Read text blocks near the board; extract player, bet, payout, outcome, and any
-   raw text. Keep the raw text even when parsing fails. Use RapidOCR (ONNX); digit-specific
-   preprocessing (threshold, upscale) improves small-text accuracy.
-7. **Association.** Pair each board with its chat text using spatial proximity and frame order.
-   Reject or flag ambiguous pairings (multiple boards in one frame, edited messages).
-8. **Deduplication.** Perceptual hash of the board plus normalized text; keep one record per
-   round. Scrolling duplicates must collapse.
-9. **Validation.** Pydantic validates the record; mine count and outcome are derived per
-   `01-domain.md`; contradictions are flagged, never patched silently.
-10. **Review.** Low-confidence records enter a review queue. The desktop Review screen shows the
-    cropped frame, the detected grid overlay, and editable fields. Manual edits are recorded in
-    `corrections`.
+1. **Config.** `CropProfile` stores margins and the time window; `IngestConfig` adds cuts and a
+   sampling stride. Kept segments are computed by subtracting half-open cuts.
+2. **Sampling.** PyAV decodes cropped RGB frames every `step_sec` (default 1 s) across kept
+   segments. The current implementation samples at a fixed stride; stable-scroll detection is
+   not implemented because the stride plus deduplication was sufficient for the sample.
+3. **Board detection.** Color masks and row runs locate each 4x7 grid; candidate tops are refined
+   by ±2 px; invalid boards are rejected with a reason. Multiple boards in one frame are
+   supported and sorted by top.
+4. **Cell parsing.** Each cell is classified as opened, post-loss (gray), or bomb by its modal
+   fill. Reward icons are classified as bag/diamond by color content. A cell without a confident
+   reward is flagged; the game is rejected rather than inventing a reward. Cell numbers are not
+   read in this stage, so `adjacent_mines=None`; final-board analytics do not need them, and the
+   interactive solver will use a screenshot/manual path.
+5. **Chat OCR.** RapidOCR reads bands relative to the board top: header above, Wallet below,
+   player command line above the header. Parsers are conservative and keep raw text.
+6. **Outcome and money.** The test environment resets the balance to the bet before a round:
+   `bet = balance_after - net` and `payout = balance_after` for a cash-out or perfect clear,
+   `0` for a bomb. `net` is the signed value in parentheses. A cash-out below the bet is valid
+   and is still a net loss. A bomb has balance 0 and net = -bet. Header keywords identify
+   `Perfect Clear`, `BOOM`, and cash-out/timed-out; wallet/gray evidence resolves unknown headers.
+7. **Association.** Each board uses the header/wallet/player bands at its own `top`; the pipeline
+   does not pair boards by arbitrary chat proximity.
+8. **Deduplication.** The key is the normalized grid (blue→green), balance, net, and end reason;
+   the higher-confidence representative wins. Scrolling duplicates collapse.
+9. **Validation.** The complete board becomes a `Game`; every safe cell needs a reward. Mine
+   count comes from red cells; bet is 100..30000; `payout - bet` must equal the Wallet net.
+   Rejections are recorded with a machine-readable reason (missing wallet, unknown end, missing
+   reward, invalid bet, net mismatch, validation error).
+10. **Review.** Low-confidence records are written with confidence and warnings; a dedicated
+    review queue/editor arrives with the desktop UI (Stage 6).
 
 ## Crop profile
 
@@ -54,43 +73,60 @@ CropProfile(
 )
 ```
 
-The profile is data, not code. Multiple profiles can coexist. A profile change invalidates
-cached frames and requires re-ingest.
+The profile is data. `IngestConfig` adds `cuts: tuple[(start, end), ...]` and `step_sec`. A profile
+change invalidates derived records and requires a re-ingest.
 
-## Calibration protocol
+## CLI
 
-1. User provides crop values and permission.
-2. Extract a few frames around a board; run detection; render an overlay image.
-3. Compare the overlay and parsed grid with the user's manual reading.
-4. Adjust region templates/thresholds; freeze them in a versioned calibration file.
-5. Only then run the full video.
+```bash
+niko ingest calibrate --video recording.mkv --left-px ... --right-px ... \
+  --top-px ... --bottom-px ... --start-sec ... --end-sec ... --time 60 --out overlay.png
+
+niko ingest run --video recording.mkv --left-px ... --right-px ... \
+  --top-px ... --bottom-px ... --start-sec ... --end-sec ... \
+  --cut 38-39 --cut 140-149 --step 1.0 --out data/games.jsonl [--db data/niko.db]
+```
+
+`--debug-dir` writes annotated frames/board crops. `--max-frames` supports calibration and
+smoke runs. JSONL is always written; the DB is optional and uses the existing video/crop-profile/
+ingest-job repository. A completed `(video_sha256, profile_id)` job is skipped on rerun.
 
 ## Confidence and errors
 
-- Per-cell and per-record confidence in `[0,1]`.
-- Low confidence routes to review; it does not lower the threshold silently.
-- Every dropped frame records a machine-readable reason (no board, off-grid, OCR out of range,
-  ambiguous pairing).
-- Ingest jobs are idempotent by `(video_sha256, profile_id)`; reruns replace derived records
-  atomically.
+- Per-cell and per-board confidence is stored; low fill confidence and unknown rewards are
+  warnings.
+- A board with an unknown state/reward, missing wallet, unknown end reason, invalid bet, or net
+  mismatch is rejected with a reason, not patched.
+- Player OCR is best-effort and noisy on the calibrated crop; names are low-trust until a wider
+  player crop or review UI is calibrated.
+- Ingest jobs are keyed by `(video_sha256, profile_id)`; completed jobs are not re-added. A
+  failed/running job is not replaced atomically yet.
 
 ## Dependencies and performance
 
-- PyAV for decode/crop; OpenCV for detection; RapidOCR ONNX for text; Pillow and imagehash for
-  hashing. `imageio-ffmpeg` is not required when PyAV is used.
-- Process frames streaming; bounded worker pool for OCR; progress with cancel support.
-- Target: a few frames per round, not full-rate processing. Cache aggressively.
+- PyAV for decode/crop; OpenCV for detection/annotation; RapidOCR ONNX for text; Pillow for
+  debug images. All live in the `vision` extra and are imported lazily.
+- Decoding and OCR stream over sampled frames; the sample runs at 1 fps. There is no worker pool
+  or cancel button yet; the desktop UI will provide progress/cancel.
 
 ## Testing
 
-- Small committed fixtures (`tests/fixtures/`) with a cropped board, chat text, and expected JSON.
-- Tests for state classification, number OCR post-processing, icon classification, pairing, and
-  deduplication. Mark slow/vision tests with `slow`/`vision`.
-- Never use the full source video in tests.
-- Regression fixtures for every parsing bug.
+- Small committed fixtures in `tests/fixtures/vision/`: one BOOM and one Perfect Clear board with
+  header, grid, and Wallet, plus expected JSON. No player names and no full video.
+- Fast tests: config/crop/segments, pixel/cell classification, synthetic board detection,
+  header/wallet/player string parsers, end-reason inference, Game building, dedup, persistence.
+- `vision` tests: fixture board detection and OCR on the two committed images.
+- `slow`/`vision` tests: PyAV segment iteration; skip when the local sample is absent.
+- Never use the full source video in the committed test suite.
 
 ## Open items
 
-- Q3: do gray post-loss cells show reward icons?
-- Q6: icon separability at recording resolution.
-- Whether one frame can contain multiple boards (scroll layout) and how to split them.
+- Numbers are not OCR'd; add a screenshot/manual solver path instead of relying on final-board
+  numbers.
+- Player OCR needs a wider crop/review queue.
+- The detector geometry is calibrated for this resolution/crop; add a versioned calibration
+  profile for other recordings.
+- Stable-scroll detection and a perceptual-hash deduplicator are future improvements; the current
+  1 s stride plus grid/wallet dedup worked for the sample.
+- Gray-cell reward icons are confirmed; the diamond rate in the sample (~56%) is higher than the
+  developer's current statement and may reflect mixed test versions.

@@ -60,17 +60,30 @@ until stage 5 it is validated on synthetic and fixture data.
 **Acceptance:** synthetic recovery of the correct hypothesis; end-to-end report from
 fixture/parsed data; every number traceable to a config and seed; CI runs fast fixtures.
 
-## Stage 5 — Vision and ingest (BLOCKED on crop profile)
+## Stage 5 — Vision and ingest
 
-Frame extraction/cropping via PyAV, scroll-stop detection, board localization, cell parsing
-(state, number, reward icon), chat OCR for bet/payout/player, association and deduplication,
-confidence scoring, calibration tooling, manual-review queue.
+Frame extraction/cropping via PyAV, board localization, cell/reward parsing, chat OCR for
+header/wallet/player, association, deduplication, confidence scoring, calibration tooling, and
+JSONL/DB persistence. Cell numbers are not OCR'd; final-board analytics do not need them.
 
-**Blocker:** user must provide `left_px`, `right_px`, `start_sec`, `end_sec` and confirm we may
-process the sample. Until then, no video decoding.
+**Status:** implemented and calibrated on the sample recording (crop confirmed; 131 validated
+games; formal pipeline matches the exploratory dataset). The manual-review queue/editor is part
+of Stage 6.
 
 **Acceptance:** calibration overlay on a real frame; parsed games match manual ground truth on a
-small annotated subset; ambiguous cells flagged, not guessed.
+small annotated subset; ambiguous cells flagged, not guessed. Met on the sample; see
+`docs/specs/04-vision-ingest.md`.
+
+## Stage 5.5 — Payout model correction (Stage 4 follow-up)
+
+Real-data finding: the simulator's fixed-plus-bet-fraction reward config is misspecified. Replace
+it with the per-bet model `payout/bet ~ base + bag_frac*(bags+1.18*diamonds) + perfect_bonus +
+mine9_bonus`, derived from the 31 non-bomb wins, and use the observed modal bet for reports.
+Update the simulator/report/CLI and add synthetic recovery tests. Do this before the desktop UI so
+the Analytics screen does not present a known-wrong EV.
+
+**Acceptance:** per-bet model recovers a known synthetic config; real report uses the observed
+bet; observed/simulated EV/hour is reproducible and caveated.
 
 ## Stage 6 — Desktop application
 
@@ -90,9 +103,11 @@ version metadata, final docs and README screenshots.
 
 ## Known blockers and open questions
 
-- Crop profile and permission to process the sample video (stage 5).
-- Only final boards are visible; per-click historical decisions cannot be evaluated. Solver is
-  used interactively and in simulation.
-- Payout semantics (gross vs net, cash-out) must be confirmed from OCR data.
-- Whether "3 clear cells" are random or fixed; to be tested on observed boards.
-- Whether gray post-loss cells reveal reward icons; to be calibrated on frames.
+- Only final boards are visible; per-click historical decisions cannot be evaluated. The solver
+  is used interactively and in simulation.
+- Payout semantics are confirmed for the test environment (balance reset to the bet; cash-out
+  pays accumulated only; bomb pays 0). Production semantics may differ.
+- Whether the "3 clear cells" are random or fixed remains open; final boards alone may not
+  distinguish generator hypotheses.
+- Gray cells show reward icons (confirmed). Cell numbers are not read by the ingest pipeline.
+- The payout model still needs the Stage 5.5 per-bet correction before profitability is final.

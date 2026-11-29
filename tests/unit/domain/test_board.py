@@ -121,24 +121,24 @@ def test_cell_rejects_bomb_with_number_or_reward() -> None:
         Cell(coord=coord, state=CellState.BOMB, reward=RewardType.DIAMOND)
 
 
-def test_cell_revealed_and_post_loss_require_number_and_reward() -> None:
+def test_cell_revealed_and_post_loss_require_reward_but_allow_unknown_number() -> None:
     coord = CellCoord(col=0, row=0)
     for state in (CellState.REVEALED, CellState.POST_LOSS):
-        with pytest.raises(ValidationError, match="requires"):
+        with pytest.raises(ValidationError, match="requires a reward"):
             Cell(coord=coord, state=state)
-        with pytest.raises(ValidationError, match="requires"):
+        with pytest.raises(ValidationError, match="requires a reward"):
             Cell(coord=coord, state=state, adjacent_mines=1)
-        with pytest.raises(ValidationError, match="requires"):
-            Cell(coord=coord, state=state, reward=RewardType.MONEY_BAG)
 
         cell = Cell(
             coord=coord,
             state=state,
-            adjacent_mines=1,
             reward=RewardType.MONEY_BAG,
         )
-        assert cell.adjacent_mines == 1
+        assert cell.adjacent_mines is None
         assert cell.reward is RewardType.MONEY_BAG
+
+        with pytest.raises(ValidationError):
+            Cell(coord=coord, state=state, adjacent_mines=5, reward=RewardType.DIAMOND)
 
 
 def test_hidden_cell_may_have_no_known_number_or_reward() -> None:

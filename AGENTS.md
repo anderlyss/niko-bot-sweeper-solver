@@ -24,15 +24,22 @@ network calls to Discord. This is analysis and decision support only.
 - Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
   an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.
-  A bomb loses the bet and accumulated rewards are not paid. A zero cell **flood-fills**
-  connected zeroes and their numbered border, like classic minesweeper.
+  A cash-out below the bet is still a net loss, but smaller than a bomb loss. A bomb loses the
+  bet and accumulated rewards are not paid. A zero cell **flood-fills** connected zeroes and
+  their numbered border, like classic minesweeper.
 - The bot shows the **whole final board** after every round end. Green = opened by the player,
   gray = remaining safe cells auto-revealed by the bot, red = mines. `POST_LOSS` is the
   historical enum name for gray cells.
 - Every non-mine cell carries a reward type: **money bag** or **diamond** (diamond pays more).
 - Money is `decimal.Decimal`, never `float`. Persist as text/numeric; never binary float.
-- **Do not decode or process `samples/*` video** until the user confirms a crop profile
-  (`left_px`, `right_px`, `start_sec`, `end_sec`). This is an explicit user instruction.
+- The sample recording's crop profile is confirmed (`left=360, right=1245, top=290,
+  bottom=130`, segments `[19,38)`, `(39,140)`, `(149,223)`). Do not process another video without
+  a confirmed crop profile. Raw videos/exports are never committed.
+- Final-board cells may have `adjacent_mines=None`; ingest does not OCR numbers. The interactive
+  solver uses a screenshot or manual board where numbers are available.
+- The test environment resets the player's balance to the bet: `bet = balance_after - net`,
+  `payout = balance_after` for a cash-out/perfect clear and `0` for a bomb. Validate with the
+  Wallet line; never guess.
 - Do not silently change game semantics. Unknowns are listed in `docs/specs/00-overview.md`;
   add findings there and to `IMPROVEMENTS.md`, then ask.
 - Analysis-only. Refuse requests that require automating the Discord client.

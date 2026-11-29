@@ -14,7 +14,9 @@
 - `coord: CellCoord`
 - `state: CellState` — `hidden`, `revealed` (opened by the player, green), `post_loss`
   (historical name; non-mine auto-revealed by the bot after any round end, gray), `bomb`
-- `adjacent_mines: int | None` — present only for revealed/post-loss non-bomb cells (0..4)
+- `adjacent_mines: int | None` — the number when known; only revealed/post-loss non-bomb cells
+  may carry it. Final-board gray cells usually show no number, so `None` is valid for known-safe
+  cells on a final board.
 - `reward: RewardType | None` — `money_bag` or `diamond`; required for revealed/post-loss
   non-bomb cells when known, `None` otherwise
 - `confidence: float` — 0..1 from OCR/vision; 1.0 for manual entry
@@ -22,7 +24,9 @@
 Invariants:
 
 - A `bomb` cell has no number and no reward.
-- A `revealed` or `post_loss` non-bomb cell has `adjacent_mines` and `reward`.
+- A `revealed` or `post_loss` non-bomb cell requires a reward. Its `adjacent_mines` may be
+  `None` when the final board does not expose the number; the solver requires numbers and will
+  reject such a board.
 - A `hidden` cell has neither `adjacent_mines` nor `reward`; unknown values stay `None`.
 - Only `revealed` counts as "opened by the player"; `post_loss` never contributes to payout
   features such as opened-cell counts.
@@ -38,7 +42,9 @@ Invariants:
 - `bet: Decimal` — amount wagered; `100 <= bet <= 30000`, decimal string in storage
 - `payout: Decimal | None` — amount paid by the bot, as observed; `>= 0`; semantics per Q2
 - `payout_kind: str` — `gross` | `net` | `unknown`
-- `outcome: GameOutcome` — `win` | `loss` | `unknown`
+- `outcome: GameOutcome` — `win` means the round ended without a bomb (cash-out or perfect
+  clear); it does **not** imply positive net. A cash-out below the bet is a net loss. `loss`
+  means a bomb ended the round.
 - `mine_count: int | None` — 8 or 9 when known; derived when possible
 - `board: Board`
 - `provenance: Provenance`

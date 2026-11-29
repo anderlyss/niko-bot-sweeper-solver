@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
 from rich.console import Console
@@ -18,7 +18,12 @@ from niko_sweeper.simulator.types import GeneratorHypothesis
 from niko_sweeper.solver import SolveBudgetExceededError, SolveRequest, SolverError
 from niko_sweeper.solver import solve as solve_board
 
+if TYPE_CHECKING:
+    from niko_sweeper.ingest.config import IngestConfig
+    from niko_sweeper.ingest.persistence import PersistResult
+
 app = typer.Typer(no_args_is_help=True, help="Niko Sweeper Solver command-line tools.")
+ingest_app = typer.Typer(no_args_is_help=True, help="Decode, parse, and store recorded rounds.")
 console = Console()
 error_console = Console(stderr=True)
 
@@ -261,3 +266,244 @@ def solve(
             f"Best click: ({result.best_click.col}, {result.best_click.row}) "
             f"with survival {result.best_click_survival:.4f}"
         )
+
+
+CutOption = Annotated[
+    list[str] | None,
+    typer.Option("--cut", help="Excluded interval START-END in seconds; repeatable."),
+]
+
+
+CUT_PARTS: int = 2
+
+
+def _parse_cut(raw: str) -> tuple[float, float]:
+    parts = [part.strip() for part in raw.split("-")]
+    if len(parts) != CUT_PARTS or not all(parts):
+        _fail(f"invalid --cut {raw!r}; expected START-END, e.g. 38-39")
+    try:
+        start, end = float(parts[0]), float(parts[1])
+    except ValueError:
+        _fail(f"invalid --cut {raw!r}; bounds must be numbers")
+    if start < 0 or end <= start:
+        _fail(f"invalid --cut {raw!r}; expected 0 <= START < END")
+    return start, end
+
+
+def _crop_config(  # noqa: PLR0913, PLR0917 - CLI options map directly to the crop profile
+    video: Path,
+    left_px: int,
+    right_px: int,
+    top_px: int,
+    bottom_px: int,
+    start_sec: float,
+    end_sec: float | None,
+    cuts: list[str] | None,
+    step: float,
+) -> IngestConfig:
+    from niko_sweeper.ingest.config import CropProfile, IngestConfig  # noqa: PLC0415
+
+    crop = CropProfile(
+        name="cli",
+        left_px=left_px,
+        right_px=right_px,
+        top_px=top_px,
+        bottom_px=bottom_px,
+        start_sec=start_sec,
+        end_sec=end_sec,
+    )
+    return IngestConfig(
+        video_path=video,
+        crop=crop,
+        cuts=tuple(_parse_cut(raw) for raw in (cuts or [])),
+        step_sec=step,
+    )
+
+
+@ingest_app.command("run")
+def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
+    video: Annotated[
+        Path,
+        typer.Option(
+            "--video",
+            help="Recorded video to ingest.",
+            exists=True,
+            readable=True,
+            dir_okay=False,
+        ),
+    ],
+    left_px: Annotated[int, typer.Option("--left-px", min=0)],
+    right_px: Annotated[int, typer.Option("--right-px", min=0)],
+    top_px: Annotated[int, typer.Option("--top-px", min=0)] = 0,
+    bottom_px: Annotated[int, typer.Option("--bottom-px", min=0)] = 0,
+    start_sec: Annotated[float, typer.Option("--start-sec", min=0.0)] = 0.0,
+    end_sec: Annotated[float | None, typer.Option("--end-sec", min=0.0)] = None,
+    cuts: CutOption = None,
+    step: Annotated[float, typer.Option("--step", min=0.001)] = 1.0,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="JSONL output file.", dir_okay=False),
+    ] = Path("data/games.jsonl"),
+    db: Annotated[
+        Path | None,
+        typer.Option("--db", help="Optional SQLite database file.", dir_okay=False),
+    ] = None,
+    debug_dir: Annotated[
+        Path | None,
+        typer.Option("--debug-dir", help="Optional directory for calibration images."),
+    ] = None,
+    max_frames: Annotated[
+        int | None,
+        typer.Option("--max-frames", min=1, help="Stop after N sampled frames."),
+    ] = None,
+) -> None:
+    """Decode a video, parse final boards, and write validated games."""
+    from niko_sweeper.ingest.persistence import persist_games  # noqa: PLC0415
+    from niko_sweeper.ingest.pipeline import (  # noqa: PLC0415
+        ingest_video,
+        probe_video_metadata,
+        write_games_jsonl,
+    )
+
+    try:
+        config = _crop_config(
+            video,
+            left_px,
+            right_px,
+            top_px,
+            bottom_px,
+            start_sec,
+            end_sec,
+            cuts,
+            step,
+        )
+        result = ingest_video(config, max_frames=max_frames, debug_dir=debug_dir)
+        write_games_jsonl(result.games, out)
+        persisted: PersistResult | None = None
+        if db is not None:
+            counters = {
+                "frames_seen": result.frames_seen,
+                "boards_found": result.boards_found,
+                "games": len(result.games),
+                "duplicates": result.duplicates,
+                "rejected": len(result.rejected),
+            }
+            for reason, count in result.rejection_counts.items():
+                counters[f"rejected:{reason}"] = count
+            persisted = persist_games(
+                result.games,
+                config,
+                probe_video_metadata(video),
+                db,
+                counters=counters,
+            )
+    except (OSError, RuntimeError, ValueError) as exc:
+        _fail(str(exc))
+
+    summary = Table(title="Ingest summary")
+    summary.add_column("Metric")
+    summary.add_column("Value", justify="right")
+    summary.add_row("Frames", str(result.frames_seen))
+    summary.add_row("Boards", str(result.boards_found))
+    summary.add_row("Games", str(len(result.games)))
+    summary.add_row("Duplicates", str(result.duplicates))
+    summary.add_row("Rejected", str(len(result.rejected)))
+    console.print(summary)
+
+    if result.rejection_counts:
+        reasons = Table(title="Rejections")
+        reasons.add_column("Reason")
+        reasons.add_column("Count", justify="right")
+        for reason, count in sorted(result.rejection_counts.items()):
+            reasons.add_row(reason, str(count))
+        console.print(reasons)
+
+    console.print(f"JSONL: {out}")
+    if persisted is not None:
+        state = "skipped (completed)" if persisted.skipped else "completed"
+        console.print(
+            f"Database: {db} job {persisted.job.id} {state}; games added {persisted.games_added}"
+        )
+    if result.warnings:
+        console.print(f"[yellow]Warnings:[/yellow] {len(result.warnings)}")
+
+
+@ingest_app.command("calibrate")
+def ingest_calibrate(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
+    video: Annotated[
+        Path,
+        typer.Option(
+            "--video",
+            help="Recorded video to calibrate against.",
+            exists=True,
+            readable=True,
+            dir_okay=False,
+        ),
+    ],
+    left_px: Annotated[int, typer.Option("--left-px", min=0)],
+    right_px: Annotated[int, typer.Option("--right-px", min=0)],
+    top_px: Annotated[int, typer.Option("--top-px", min=0)] = 0,
+    bottom_px: Annotated[int, typer.Option("--bottom-px", min=0)] = 0,
+    start_sec: Annotated[float, typer.Option("--start-sec", min=0.0)] = 0.0,
+    end_sec: Annotated[float | None, typer.Option("--end-sec", min=0.0)] = None,
+    cuts: CutOption = None,
+    step: Annotated[float, typer.Option("--step", min=0.001)] = 1.0,
+    time_sec: Annotated[float | None, typer.Option("--time", min=0.0)] = None,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Overlay PNG output file.", dir_okay=False),
+    ] = Path("data/calibration.png"),
+) -> None:
+    """Render detection and OCR output for one frame."""
+    from niko_sweeper.ingest.board import annotate_detections, detect_boards  # noqa: PLC0415
+    from niko_sweeper.ingest.frames import frame_at  # noqa: PLC0415
+    from niko_sweeper.ingest.ocr import (  # noqa: PLC0415
+        ocr_board_header,
+        ocr_board_wallet,
+        parse_header,
+        parse_wallet,
+    )
+
+    target = start_sec if time_sec is None else time_sec
+    try:
+        config = _crop_config(
+            video,
+            left_px,
+            right_px,
+            top_px,
+            bottom_px,
+            start_sec,
+            end_sec,
+            cuts,
+            step,
+        )
+        frame = frame_at(config, target)
+        if frame is None:
+            _fail(f"no frame at {target:.3f}s for this crop, time range, or cut set")
+        boards = detect_boards(frame.image)
+        overlay = annotate_detections(frame.image, boards)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        from PIL import Image  # noqa: PLC0415
+
+        Image.fromarray(overlay).save(out)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _fail(str(exc))
+
+    console.print(f"Frame: {frame.time_sec:.3f}s, boards: {len(boards)}")
+    for board in boards:
+        header_text = ocr_board_header(frame.image, board.top)
+        wallet_text = ocr_board_wallet(frame.image, board.top)
+        header = parse_header(header_text.text, header_text.confidence) if header_text else None
+        wallet = parse_wallet(wallet_text.text, wallet_text.confidence) if wallet_text else None
+        console.print(f"top={board.top} grid={'/'.join(board.grid_rows())}")
+        console.print(
+            "header: " + (f"{header.reason.value} ({header.raw_text!r})" if header else "none")
+        )
+        console.print(
+            "wallet: "
+            + (f"balance={wallet.balance} net={wallet.net} bet={wallet.bet}" if wallet else "none")
+        )
+    console.print(f"Overlay: {out}")
+
+
+app.add_typer(ingest_app, name="ingest")
