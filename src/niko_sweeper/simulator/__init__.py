@@ -1,7 +1,13 @@
 """Seeded round simulator, strategies, and Monte Carlo summaries."""
 
+from niko_sweeper.simulator.belief import (
+    H6BeliefSample,
+    H6BeliefSampler,
+    mine_probabilities,
+)
 from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.montecarlo import run_monte_carlo, simulate_round
+from niko_sweeper.simulator.oracle import ORACLE_STRATEGY_NAME, oracle_summary
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
@@ -14,6 +20,8 @@ from niko_sweeper.simulator.strategy import (
     EVGreedyCashOut,
     FirstClickPolicy,
     FixedFirstClick,
+    FullInfoSafe,
+    H6AwareGreedy,
     Move,
     NeverCashOut,
     RandomSafe,
@@ -32,6 +40,7 @@ from niko_sweeper.simulator.types import (
 )
 
 __all__ = [
+    "ORACLE_STRATEGY_NAME",
     "BayesianGreedy",
     "CashOut",
     "CashOutAt",
@@ -44,9 +53,13 @@ __all__ = [
     "FirstClickMode",
     "FirstClickPolicy",
     "FixedFirstClick",
+    "FullInfoSafe",
     "GeneratedRound",
     "GeneratorConfig",
     "GeneratorHypothesis",
+    "H6AwareGreedy",
+    "H6BeliefSample",
+    "H6BeliefSampler",
     "Move",
     "NeverCashOut",
     "RandomSafe",
@@ -57,6 +70,8 @@ __all__ = [
     "Strategy",
     "evaluate_first_clicks",
     "generate_round",
+    "mine_probabilities",
+    "oracle_summary",
     "run_monte_carlo",
     "simulate_round",
 ]

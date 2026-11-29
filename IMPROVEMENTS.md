@@ -86,6 +86,20 @@ prioritized by the user later.
   reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
   one-step heuristics; a dynamic program or MCTS could improve the strategy comparison.
+- **Naive H6 particle belief exhausts late.** `H6BeliefSampler` rejection-samples complete H6
+  boards and conditions on opened numbers. Once many numbers are open, the true history is a
+  tiny fraction of candidates and the attempt budget often yields no particles, so
+  `H6AwareGreedy` falls back to exact `BayesianGreedy`. Finite-particle zero frequencies are
+  also overconfident. On the verified sample the H6-aware policy is worse than the baseline
+  (-11,688 vs -8,640/game at 25k, 300 sims, seed 0). Improve with exact-constraint proposals,
+  MCMC, or a hybrid exact/H6 posterior before treating PIMC as a real strategy.
+- **Oracle is deliberately cheating.** `FullInfoSafe`/`oracle_summary` reads the true mine set
+  and always perfect-clears. It is an absolute upper bound only and must never be presented as
+  achievable play.
+- **Cash-out EV ignores the belief sampler.** `EVGreedyCashOut` uses the exact uniform-prior
+  solver's best-click survival, not the H6 particle survival of the cell `H6AwareGreedy`
+  actually chooses. Align the cash-out estimate with the active belief before drawing strategy
+  conclusions.
 - **Flood fill is not part of the game.** The old simulator assumption was wrong; opening a zero
   reveals only that cell. Any remaining flood-fill language in code/docs is stale and must be
   removed. The first click opens the 3 clear cells.

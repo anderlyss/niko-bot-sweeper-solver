@@ -185,6 +185,195 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         console.print(f"[yellow]Warning:[/yellow] {warning}")
 
 
+@app.command()
+def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+    jsonl: JsonlOption = None,
+    db: DbOption = None,
+    simulations: Annotated[
+        int, typer.Option("--simulations", min=1, help="Monte Carlo games per policy.")
+    ] = 500,
+    oracle_games: Annotated[
+        int, typer.Option("--oracle-games", min=1, help="Games for the full-information oracle.")
+    ] = 2000,
+    seed: Annotated[int, typer.Option("--seed", help="Random seed.")] = 0,
+    bet: Annotated[
+        Decimal | None,
+        typer.Option("--bet", help="Fixed bet; default: observed modal bet."),
+    ] = None,
+    h6_samples: Annotated[
+        int,
+        typer.Option("--h6-samples", min=1, help="H6 belief particles per decision."),
+    ] = 50,
+    games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
+) -> None:
+    """Compare H6 baseline, H6-aware belief play, and the perfect-information oracle."""
+    from niko_sweeper.analytics.features import FeatureDataset, GameEndReason  # noqa: PLC0415
+    from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
+        ObservedBoard,
+        laplace_mine_prior,
+    )
+    from niko_sweeper.analytics.profitability import (  # noqa: PLC0415
+        ProfitabilityConfig,
+        compute_observed_profitability,
+        fit_reward_config,
+        simulate_profitability,
+    )
+    from niko_sweeper.analytics.report import _resolve_bet  # noqa: PLC0415
+    from niko_sweeper.simulator.belief import H6BeliefSampler  # noqa: PLC0415
+    from niko_sweeper.simulator.oracle import oracle_summary  # noqa: PLC0415
+    from niko_sweeper.simulator.strategy import (  # noqa: PLC0415
+        BayesianGreedy,
+        CornerFirst,
+        EVGreedyCashOut,
+        H6AwareGreedy,
+        Strategy,
+    )
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    games = _load_or_exit(jsonl, db)
+    dataset = FeatureDataset.from_games(games)
+    reward_fit = fit_reward_config(dataset)
+    if reward_fit.config is None:
+        _fail("could not fit a reward config; strategy comparison needs known payouts")
+    reward_config = reward_fit.config
+    resolved_bet = bet if bet is not None else _resolve_bet(dataset)
+
+    boards: list[ObservedBoard] = []
+    skipped_boards = 0
+    for game in games:
+        try:
+            boards.append(ObservedBoard.from_game(game))
+        except ValueError:
+            skipped_boards += 1
+    mine_prior = laplace_mine_prior(boards) if boards else (0.5, 0.5)
+    generator = GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H6,
+        mine_prior=mine_prior,
+    )
+    sampler = H6BeliefSampler(
+        sample_count=h6_samples,
+        mine_prior=mine_prior,
+        seed=seed,
+    )
+    baseline_strategy = Strategy(
+        first_click=CornerFirst(),
+        continuation=BayesianGreedy(),
+        cash_out=EVGreedyCashOut(),
+        mine_prior=mine_prior,
+    )
+    aware_strategy = Strategy(
+        first_click=CornerFirst(),
+        continuation=H6AwareGreedy(sampler=sampler),
+        cash_out=EVGreedyCashOut(),
+        mine_prior=mine_prior,
+    )
+    profitability_config = ProfitabilityConfig(
+        bet=resolved_bet,
+        games_per_hour=games_per_hour,
+        simulations=simulations,
+        seed=seed,
+    )
+    try:
+        baseline = simulate_profitability(
+            generator, baseline_strategy, reward_config, profitability_config
+        )
+        aware = simulate_profitability(
+            generator, aware_strategy, reward_config, profitability_config
+        )
+        oracle = oracle_summary(
+            generator,
+            reward_config,
+            resolved_bet,
+            oracle_games,
+            seed,
+        )
+    except (ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    observed = (
+        compute_observed_profitability(
+            dataset,
+            games_per_hour=games_per_hour,
+            seed=seed,
+        )
+        if any(game.payout_known for game in dataset.games)
+        else None
+    )
+
+    console.print(
+        f"Bet {resolved_bet}; generator H6; mine prior "
+        f"P(8)={mine_prior[0]:.4f}, P(9)={mine_prior[1]:.4f}; "
+        f"seed {seed}; {simulations} simulations; {oracle_games} oracle games; "
+        f"{h6_samples} H6 particles; {games_per_hour} games/hour."
+    )
+    if skipped_boards:
+        console.print(
+            f"[yellow]Warning:[/yellow] {skipped_boards} games had no bomb cells and were "
+            "skipped when deriving the mine prior."
+        )
+    for warning in reward_fit.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+    table = Table(title="Strategy comparison")
+    table.add_column("Strategy")
+    table.add_column("Mean net", justify="right")
+    table.add_column("95% CI", justify="right")
+    table.add_column("Net/hour", justify="right")
+    table.add_column("Bomb", justify="right")
+    table.add_column("Cash-out", justify="right")
+    table.add_column("Perfect", justify="right")
+
+    if observed is not None:
+        total = observed.games
+        table.add_row(
+            "observed",
+            str(observed.mean_net),
+            f"{observed.ci_low} to {observed.ci_high}",
+            str(observed.net_per_hour),
+            f"{observed.end_reason_counts[GameEndReason.BOMB] / total:.3f}",
+            f"{observed.end_reason_counts[GameEndReason.CASH_OUT] / total:.3f}",
+            f"{observed.end_reason_counts[GameEndReason.PERFECT_CLEAR] / total:.3f}",
+        )
+    else:
+        table.add_row("observed", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a")
+
+    for label, simulation in (
+        ("H6 baseline", baseline),
+        ("H6-aware", aware),
+    ):
+        summary = simulation.summary
+        table.add_row(
+            label,
+            str(summary.mean_net),
+            f"{summary.ci_low} to {summary.ci_high}",
+            str(simulation.net_per_hour),
+            f"{summary.bomb_rate:.3f}",
+            f"{summary.cash_out_rate:.3f}",
+            f"{summary.perfect_clear_rate:.3f}",
+        )
+
+    oracle_net_per_hour = oracle.mean_net * Decimal(games_per_hour)
+    table.add_row(
+        "oracle upper bound",
+        str(oracle.mean_net),
+        f"{oracle.ci_low} to {oracle.ci_high}",
+        str(oracle_net_per_hour),
+        f"{oracle.bomb_rate:.3f}",
+        f"{oracle.cash_out_rate:.3f}",
+        f"{oracle.perfect_clear_rate:.3f}",
+    )
+    console.print(table)
+
+    headroom = oracle.mean_net - aware.summary.mean_net
+    console.print(
+        f"Headroom = oracle - H6-aware = {headroom} per game "
+        f"({headroom * Decimal(games_per_hour)} per hour)."
+    )
+
+
 _PRIOR_LENGTH = 2
 
 

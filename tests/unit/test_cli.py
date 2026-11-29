@@ -72,6 +72,82 @@ def write_games(path: Path) -> None:
     )
 
 
+def build_final_win_board(*, mines: int, revealed: int) -> Board:
+    coords = list(all_coords())
+    cells: list[Cell] = []
+    index = 0
+    for _ in range(mines):
+        cells.append(Cell(coord=coords[index], state=CellState.BOMB))
+        index += 1
+    for _ in range(revealed):
+        cells.append(
+            Cell(
+                coord=coords[index],
+                state=CellState.REVEALED,
+                adjacent_mines=0,
+                reward=RewardType.DIAMOND if index % 4 == 0 else RewardType.MONEY_BAG,
+            )
+        )
+        index += 1
+    while index < CELL_COUNT:
+        cells.append(
+            Cell(
+                coord=coords[index],
+                state=CellState.POST_LOSS,
+                adjacent_mines=0,
+                reward=RewardType.MONEY_BAG,
+            )
+        )
+        index += 1
+    return Board(cells=tuple(cells))
+
+
+def make_fitted_win_game(index: int, *, mines: int, revealed: int) -> Game:
+    board = build_final_win_board(mines=mines, revealed=revealed)
+    diamonds = sum(
+        cell.reward is RewardType.DIAMOND
+        for cell in board.cells
+        if cell.state is CellState.REVEALED
+    )
+    bags = revealed - diamonds
+    perfect = revealed == CELL_COUNT - mines
+    bet = Decimal(1000 + 250 * index)
+    bag_equivalent = Decimal(bags) + Decimal("1.18") * Decimal(diamonds)
+    ratio = Decimal("0.1") + Decimal("0.04") * bag_equivalent
+    if perfect:
+        ratio += Decimal("0.5")
+    if mines == 9:
+        ratio += Decimal("0.1")
+    return Game(
+        bet=bet,
+        payout=bet * ratio,
+        payout_kind=PayoutKind.GROSS,
+        outcome=GameOutcome.WIN,
+        board=board,
+        created_at=START + timedelta(minutes=index),
+    )
+
+
+def write_strategy_games(path: Path) -> None:
+    """Write a tiny dataset whose reward design has full rank for the fit."""
+    games = [
+        make_fitted_win_game(0, mines=9, revealed=5),
+        make_fitted_win_game(1, mines=8, revealed=6),
+        make_fitted_win_game(2, mines=9, revealed=7),
+        make_fitted_win_game(3, mines=8, revealed=8),
+        make_fitted_win_game(4, mines=9, revealed=9),
+        make_fitted_win_game(5, mines=8, revealed=10),
+        make_fitted_win_game(6, mines=9, revealed=CELL_COUNT - 9),
+        make_fitted_win_game(7, mines=8, revealed=CELL_COUNT - 8),
+        make_loss_game(20),
+        make_loss_game(21),
+    ]
+    path.write_text(
+        "\n".join(game.model_dump_json() for game in games) + "\n",
+        encoding="utf-8",
+    )
+
+
 def test_version_command_is_preserved() -> None:
     result = CliRunner().invoke(app, ["version"])
 
@@ -117,6 +193,34 @@ def test_report_command_writes_files(tmp_path: Path) -> None:
     assert "Report written" in result.output
     assert (out_dir / "report.md").is_file()
     assert (out_dir / "manifest.json").is_file()
+
+
+def test_strategy_command_compares_belief_and_oracle(tmp_path: Path) -> None:
+    path = tmp_path / "games.jsonl"
+    write_strategy_games(path)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "strategy",
+            "--jsonl",
+            str(path),
+            "--simulations",
+            "2",
+            "--oracle-games",
+            "3",
+            "--h6-samples",
+            "2",
+            "--seed",
+            "1",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Strategy comparison" in result.output
+    assert "observed" in result.output
+    assert "Headroom" in result.output
+    assert "oracle" in result.output
 
 
 def test_solve_board_json(tmp_path: Path) -> None:

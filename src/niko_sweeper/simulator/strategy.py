@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Protocol
 
 from niko_sweeper.domain.board import CellCoord, all_coords
+from niko_sweeper.simulator.belief import H6BeliefSampler, mine_probabilities
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.types import GeneratorConfig, RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
@@ -118,6 +119,79 @@ class BayesianGreedy:
         if result.best_click is None:
             raise RuntimeError("no hidden cell is available for a continuation click")
         return result.best_click
+
+
+@dataclass(frozen=True)
+class H6AwareGreedy:
+    """Click the hidden cell with the lowest sampled H6 mine frequency.
+
+    Every particle is generated from :meth:`RoundState.to_solver_board`; the policy never reads
+    ``state.generated``, so the true mine set cannot leak into the decision. When sampling
+    yields no particles (exhaustion or a contradictory visible board) it falls back to the
+    exact :class:`BayesianGreedy`, which is also blind to the true mines. Ties are broken by the
+    reward model's expected value and then row-major order.
+    """
+
+    sampler: H6BeliefSampler = field(default_factory=H6BeliefSampler)
+    fallback: ContinuationPolicy = field(default_factory=BayesianGreedy)
+
+    @property
+    def name(self) -> str:
+        return "h6_bayesian_greedy"
+
+    def choose(
+        self,
+        state: RoundState,
+        mine_prior: tuple[float, float],
+        rng: random.Random,
+    ) -> CellCoord:
+        samples = self.sampler.sample(state.to_solver_board(), rng)
+        hidden = state.hidden_cells
+        probabilities = mine_probabilities(samples, hidden)
+        if not probabilities:
+            return self.fallback.choose(state, mine_prior, rng)
+
+        mean_safe_reward = state.reward_config.to_reward_model(state.bet).mean_safe_reward
+        best: CellCoord | None = None
+        best_key: tuple[float, Decimal, int] | None = None
+        for coord in hidden:
+            mine_probability = probabilities[coord]
+            expected_reward = (Decimal(1) - Decimal(str(mine_probability))) * mean_safe_reward
+            key = (-mine_probability, expected_reward, -coord.index)
+            if best_key is None or key > best_key:
+                best = coord
+                best_key = key
+        if best is None:  # pragma: no cover - hidden is non-empty whenever probabilities exist
+            raise RuntimeError("no hidden cell is available for a continuation click")
+        return best
+
+
+@dataclass(frozen=True)
+class FullInfoSafe:
+    """Cheating continuation that opens only cells known safe from the true board.
+
+    This is an upper-bound oracle, never a real policy: it reads ``state.generated.mines`` and
+    therefore has information no player can possess. It exists only to measure how much value
+    perfect mine knowledge would add.
+    """
+
+    @property
+    def name(self) -> str:
+        return "full_info_safe"
+
+    def choose(
+        self,
+        state: RoundState,
+        _mine_prior: tuple[float, float],
+        _rng: random.Random,
+    ) -> CellCoord:
+        for coord in state.hidden_cells:
+            if coord not in state.generated.mines:
+                return coord
+        raise RuntimeError(
+            "full-information oracle found no safe hidden cell; the round should already be a "
+            "perfect clear"
+        )
 
 
 @dataclass(frozen=True)

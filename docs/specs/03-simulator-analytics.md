@@ -92,6 +92,37 @@ error, and bootstrap CI.
 
 KPI: expected net per game and per hour, using `games_per_hour` (default 20).
 
+### Belief sampling, H6-aware play, and the oracle (Stage 5.8A)
+
+- **`H6BeliefSampler`** draws up to N unique complete H6 boards (default N=50) from the
+  player-visible `Board` only. It never accepts a generated round or true mine set. A candidate
+  first click is an opened cell; the sampled H2 clear set must be a subset of opened cells. A
+  candidate is rejected when an opened cell is a mine or a known opened number disagrees with
+  the sampled placement. Sampling is deterministic for a fixed RNG/seed. When the attempt budget
+  is exhausted it returns the accepted particles, or an empty tuple when none were accepted; it
+  never guesses.
+- **`H6AwareGreedy`** (`h6_bayesian_greedy`) chooses the hidden cell with the lowest sampled H6
+  mine frequency, breaking ties by expected reward and then row-major order. It only reads
+  `state.to_solver_board()`, never `state.generated`. With no particles it falls back to the
+  exact `BayesianGreedy`.
+- **`FullInfoSafe`** is an explicitly cheating continuation that reads the true mine set and
+  opens only safe hidden cells. It exists only for the upper bound, never as a real policy.
+- **`oracle_summary`** runs H6 with `FullInfoSafe` + `NeverCashOut`, producing a summary named
+  `oracle_full_information`. Every round ends in a perfect clear with zero bombs.
+- **`niko strategy`** reports observed play (when payouts are known), the H6 baseline
+  (`CornerFirst` + `BayesianGreedy` + `EVGreedyCashOut`), H6-aware play, and the oracle, with
+  mean net, 95% CI, net/hour, end-reason rates, and headroom = oracle - H6-aware.
+
+On the verified sample with 300 baseline/aware simulations, 2,000 oracle games, 50 particles,
+and seed 0: baseline -8,640/game, H6-aware -11,688/game, oracle +29,339/game, headroom
++41,026/game. The H6-aware policy is **worse** than the exact uniform-prior baseline: naive
+rejection PIMC often exhausts late in a round when many opened numbers constrain the board, and
+finite-particle frequencies near zero are overconfident. This is a legitimate but weak
+implementation of belief play, not evidence against H6; exact-constraint proposals or MCMC are
+needed before drawing strategy conclusions. The oracle remains a hard upper bound, not an
+achievable result.
+
+
 ## Reward and payout model for simulation
 
 The real payout function is fitted in stage 4. Until then, simulation uses an explicit,

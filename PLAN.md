@@ -157,6 +157,16 @@ Find a better non-cheating strategy and bound it: H5-aware belief, cash-out/look
 search, limited PIMC, full-information upper bound, and a clear positive/negative/inconclusive
 verdict. This is the next analysis stage after the generator is as good as the data supports.
 
+**5.8A status:** implemented an H6-aware particle belief (`H6BeliefSampler`,
+`H6AwareGreedy`) that uses only the visible board, a full-information oracle (`FullInfoSafe`,
+`oracle_summary`, `oracle_full_information`), and `niko strategy`. On the 131-board sample the
+baseline is about -8,640/game, H6-aware -11,688/game, and the oracle +29,339/game (headroom
++41,026/game at 25k/20 games/hour, 300 baseline/aware sims, 2,000 oracle games, 50 particles,
+seed 0). Naive rejection PIMC exhausts late in a round; the belief policy is legitimate but
+currently weak. PIMC with exact-constraint proposals/MCMC, cash-out/lookahead search, and the
+verdict remain open.
+
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
