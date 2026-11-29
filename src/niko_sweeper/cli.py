@@ -202,8 +202,31 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     ] = None,
     h6_samples: Annotated[
         int,
-        typer.Option("--h6-samples", min=1, help="H6 belief particles per decision."),
+        typer.Option(
+            "--h6-samples",
+            min=1,
+            help="Stage 5.8A rejection particles per decision; used only with --no-mcmc.",
+        ),
     ] = 50,
+    mcmc_samples: Annotated[
+        int,
+        typer.Option("--mcmc-samples", min=1, help="H6 MCMC samples per decision."),
+    ] = 200,
+    mcmc_burn_in: Annotated[
+        int,
+        typer.Option("--mcmc-burn-in", min=0, help="H6 MCMC burn-in steps per chain."),
+    ] = 200,
+    no_mcmc: Annotated[
+        bool,
+        typer.Option("--no-mcmc", help="Reproduce Stage 5.8A with the rejection sampler."),
+    ] = False,
+    cash_out_value: Annotated[
+        Decimal | None,
+        typer.Option(
+            "--cash-out-value",
+            help="Optional cash_out_value/bet threshold row using the H6-aware policy.",
+        ),
+    ] = None,
     games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
 ) -> None:
     """Compare H6 baseline, H6-aware belief play, and the perfect-information oracle."""
@@ -219,13 +242,20 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         simulate_profitability,
     )
     from niko_sweeper.analytics.report import _resolve_bet  # noqa: PLC0415
-    from niko_sweeper.simulator.belief import H6BeliefSampler  # noqa: PLC0415
+    from niko_sweeper.simulator.belief import (  # noqa: PLC0415
+        H6BeliefSampler,
+        H6MCMCSampler,
+    )
     from niko_sweeper.simulator.oracle import oracle_summary  # noqa: PLC0415
     from niko_sweeper.simulator.strategy import (  # noqa: PLC0415
         BayesianGreedy,
+        CashOutAtValue,
+        CashOutPolicy,
         CornerFirst,
         EVGreedyCashOut,
         H6AwareGreedy,
+        H6EVCashOut,
+        MineBeliefSampler,
         Strategy,
     )
     from niko_sweeper.simulator.types import (  # noqa: PLC0415
@@ -253,11 +283,27 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         hypothesis=GeneratorHypothesis.H6,
         mine_prior=mine_prior,
     )
-    sampler = H6BeliefSampler(
-        sample_count=h6_samples,
-        mine_prior=mine_prior,
-        seed=seed,
-    )
+    belief_sampler: MineBeliefSampler
+    aware_cash_out: CashOutPolicy
+    if no_mcmc:
+        belief_sampler = H6BeliefSampler(
+            sample_count=h6_samples,
+            mine_prior=mine_prior,
+            seed=seed,
+        )
+        awareness = H6AwareGreedy(sampler=belief_sampler)
+        aware_cash_out = EVGreedyCashOut()
+        sampler_description = f"5.8A rejection sampler ({h6_samples} particles)"
+    else:
+        belief_sampler = H6MCMCSampler(
+            sample_count=mcmc_samples,
+            burn_in=mcmc_burn_in,
+            mine_prior=mine_prior,
+            seed=seed,
+        )
+        awareness = H6AwareGreedy(sampler=belief_sampler)
+        aware_cash_out = H6EVCashOut(sampler=belief_sampler)
+        sampler_description = f"H6 MCMC ({mcmc_samples} samples, {mcmc_burn_in} burn-in)"
     baseline_strategy = Strategy(
         first_click=CornerFirst(),
         continuation=BayesianGreedy(),
@@ -266,9 +312,19 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     )
     aware_strategy = Strategy(
         first_click=CornerFirst(),
-        continuation=H6AwareGreedy(sampler=sampler),
-        cash_out=EVGreedyCashOut(),
+        continuation=awareness,
+        cash_out=aware_cash_out,
         mine_prior=mine_prior,
+    )
+    threshold_strategy = (
+        None
+        if cash_out_value is None
+        else Strategy(
+            first_click=CornerFirst(),
+            continuation=awareness,
+            cash_out=CashOutAtValue(cash_out_value),
+            mine_prior=mine_prior,
+        )
     )
     profitability_config = ProfitabilityConfig(
         bet=resolved_bet,
@@ -282,6 +338,16 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         )
         aware = simulate_profitability(
             generator, aware_strategy, reward_config, profitability_config
+        )
+        threshold = (
+            None
+            if threshold_strategy is None
+            else simulate_profitability(
+                generator,
+                threshold_strategy,
+                reward_config,
+                profitability_config,
+            )
         )
         oracle = oracle_summary(
             generator,
@@ -307,7 +373,7 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
         f"Bet {resolved_bet}; generator H6; mine prior "
         f"P(8)={mine_prior[0]:.4f}, P(9)={mine_prior[1]:.4f}; "
         f"seed {seed}; {simulations} simulations; {oracle_games} oracle games; "
-        f"{h6_samples} H6 particles; {games_per_hour} games/hour."
+        f"{sampler_description}; {games_per_hour} games/hour."
     )
     if skipped_boards:
         console.print(
@@ -350,6 +416,17 @@ def strategy(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
             str(summary.mean_net),
             f"{summary.ci_low} to {summary.ci_high}",
             str(simulation.net_per_hour),
+            f"{summary.bomb_rate:.3f}",
+            f"{summary.cash_out_rate:.3f}",
+            f"{summary.perfect_clear_rate:.3f}",
+        )
+    if threshold is not None:
+        summary = threshold.summary
+        table.add_row(
+            f"H6-aware threshold {cash_out_value}",
+            str(summary.mean_net),
+            f"{summary.ci_low} to {summary.ci_high}",
+            str(threshold.net_per_hour),
             f"{summary.bomb_rate:.3f}",
             f"{summary.cash_out_rate:.3f}",
             f"{summary.perfect_clear_rate:.3f}",

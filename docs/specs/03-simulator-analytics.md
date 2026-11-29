@@ -92,35 +92,56 @@ error, and bootstrap CI.
 
 KPI: expected net per game and per hour, using `games_per_hour` (default 20).
 
-### Belief sampling, H6-aware play, and the oracle (Stage 5.8A)
+### Belief sampling, H6-aware play, and the oracle (Stages 5.8A/5.8B)
 
-- **`H6BeliefSampler`** draws up to N unique complete H6 boards (default N=50) from the
+- **`H6BeliefSampler`** (5.8A) draws up to N unique complete H6 boards (default N=50) from the
   player-visible `Board` only. It never accepts a generated round or true mine set. A candidate
   first click is an opened cell; the sampled H2 clear set must be a subset of opened cells. A
   candidate is rejected when an opened cell is a mine or a known opened number disagrees with
   the sampled placement. Sampling is deterministic for a fixed RNG/seed. When the attempt budget
   is exhausted it returns the accepted particles, or an empty tuple when none were accepted; it
-  never guesses.
-- **`H6AwareGreedy`** (`h6_bayesian_greedy`) chooses the hidden cell with the lowest sampled H6
-  mine frequency, breaking ties by expected reward and then row-major order. It only reads
-  `state.to_solver_board()`, never `state.generated`. With no particles it falls back to the
-  exact `BayesianGreedy`.
+  never guesses. This sampler is retained behind `niko strategy --no-mcmc`.
+- **`H6MCMCSampler`** (5.8B) is the default belief. It seeds one chain per feasible total (8 or
+  9 mines) from the solver's `build_constraints`/`propagate`/`RandomSampler` machinery, never
+  from a generated board. A proposal swaps one variable hidden mine with one variable hidden
+  safe cell, preserving the total. It is rejected unless every opened number still matches and
+  the H5 hard constraints hold (no orthogonal four-run, no safe cell with three or more adjacent
+  mines); otherwise it is accepted with probability `exp(-lambda * (n3_new - n3_old))`. The
+  stationary target is therefore
+
+      P(mines) proportional to exp(-lambda * n3(mines))
+
+  over visible-consistent, H5-valid placements with a fixed 8/9 total. Chains run a burn-in and
+  then return `sample_count` states. Samples are split across feasible totals in proportion to
+  the player's 8/9 prior; the per-total normalizers are not estimated, so this is the prior
+  mixture, not exact posterior mine-count mass. The H2 clear-set/first-click prior is **not**
+  separately modelled in this approximation. If no total can be seeded, the sampler returns an
+  empty tuple and the policy falls back; it never guesses.
+- **Probability smoothing.** `smoothed_mine_probabilities` applies a Beta prior with mean equal
+  to the sampled hidden mine density and default strength 4.0. A cell seen safe in every particle
+  gets a small positive mine probability instead of an overconfident 0%; strength 0 reproduces
+  the raw frequency. `H6AwareGreedy` (`h6_bayesian_greedy`) chooses the hidden cell with the
+  lowest smoothed mine probability, breaking ties by expected reward and then row-major order.
+  It only reads `state.to_solver_board()`, never `state.generated`.
+- **`H6EVCashOut`** (`h6_ev_cash_out`) uses the same H6 belief for both the best-click survival
+  and the chance that the click is the last safe hidden cell, so the perfect-clear bonus is part
+  of the continuation value. `CashOutAtValue(x)` adds a banked-value threshold on
+  `cash_out_value / bet`; `CashOutAt` (opened-cell count) is unchanged.
 - **`FullInfoSafe`** is an explicitly cheating continuation that reads the true mine set and
   opens only safe hidden cells. It exists only for the upper bound, never as a real policy.
 - **`oracle_summary`** runs H6 with `FullInfoSafe` + `NeverCashOut`, producing a summary named
   `oracle_full_information`. Every round ends in a perfect clear with zero bombs.
 - **`niko strategy`** reports observed play (when payouts are known), the H6 baseline
   (`CornerFirst` + `BayesianGreedy` + `EVGreedyCashOut`), H6-aware play, and the oracle, with
-  mean net, 95% CI, net/hour, end-reason rates, and headroom = oracle - H6-aware.
+  mean net, 95% CI, net/hour, end-reason rates, and headroom = oracle - H6-aware. `--no-mcmc`
+  reproduces 5.8A; `--cash-out-value` adds a threshold row.
 
-On the verified sample with 300 baseline/aware simulations, 2,000 oracle games, 50 particles,
-and seed 0: baseline -8,640/game, H6-aware -11,688/game, oracle +29,339/game, headroom
-+41,026/game. The H6-aware policy is **worse** than the exact uniform-prior baseline: naive
-rejection PIMC often exhausts late in a round when many opened numbers constrain the board, and
-finite-particle frequencies near zero are overconfident. This is a legitimate but weak
-implementation of belief play, not evidence against H6; exact-constraint proposals or MCMC are
-needed before drawing strategy conclusions. The oracle remains a hard upper bound, not an
-achievable result.
+On the verified sample with 300 baseline/aware simulations, 2,000 oracle games, 200 MCMC samples,
+200 burn-in steps, and seed 0: baseline -8,640/game, H6-aware -6,066/game, oracle +29,339/game,
+headroom +35,405/game. The MCMC policy is now **better** than the exact uniform-prior baseline,
+but still negative. Its end-reason mix is very different: it continues more often (bomb 0.580,
+cash-out 0.240, perfect 0.180) than the baseline (0.187/0.797/0.017), trading a higher bomb rate
+for more perfect clears. The oracle remains a hard upper bound, not an achievable result.
 
 
 ## Reward and payout model for simulation

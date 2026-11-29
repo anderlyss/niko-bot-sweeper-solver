@@ -86,20 +86,29 @@ prioritized by the user later.
   reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
   one-step heuristics; a dynamic program or MCTS could improve the strategy comparison.
-- **Naive H6 particle belief exhausts late.** `H6BeliefSampler` rejection-samples complete H6
-  boards and conditions on opened numbers. Once many numbers are open, the true history is a
-  tiny fraction of candidates and the attempt budget often yields no particles, so
-  `H6AwareGreedy` falls back to exact `BayesianGreedy`. Finite-particle zero frequencies are
-  also overconfident. On the verified sample the H6-aware policy is worse than the baseline
-  (-11,688 vs -8,640/game at 25k, 300 sims, seed 0). Improve with exact-constraint proposals,
-  MCMC, or a hybrid exact/H6 posterior before treating PIMC as a real strategy.
+- **H6 MCMC is better but still approximate.** `H6MCMCSampler` seeds chains from the solver's
+  constraint machinery instead of regenerating boards, and Beta smoothing removes the
+  overconfident 0% from finite particles. It beats the exact uniform-prior baseline on the
+  verified sample (-6,066 vs -8,640/game at 25k, 300 sims, 200 samples, 200 burn-in, seed 0)
+  but is still negative. Samples are split across mine totals by the 8/9 prior without
+  estimating the per-total normalizers, and the H2 clear-set/first-click prior is not modelled.
+  A full PIMC/lookahead search could close part of the +35,405/game oracle headroom.
+- **H6-aware policy continues aggressively.** The MCMC + `H6EVCashOut` policy bombs 0.580 of
+  games and perfect-clears 0.180, versus the baseline's 0.187/0.017. The net improves, but the
+  one-step cash-out heuristic ignores the value of future information; tune or replace it with a
+  multi-step lookahead before reading the end-reason mix as a strategy property.
+- **Belief imports generator-private H5 helpers.** `simulator/belief.py` reuses
+  `generator._has_four_run`, `_has_three_adjacent_safe_cell`, and `_count_three_runs` so the MCMC
+  checks cannot drift from the generator rules. Promote those helpers to a small public module
+  when the generator API is next touched.
 - **Oracle is deliberately cheating.** `FullInfoSafe`/`oracle_summary` reads the true mine set
   and always perfect-clears. It is an absolute upper bound only and must never be presented as
   achievable play.
-- **Cash-out EV ignores the belief sampler.** `EVGreedyCashOut` uses the exact uniform-prior
-  solver's best-click survival, not the H6 particle survival of the cell `H6AwareGreedy`
-  actually chooses. Align the cash-out estimate with the active belief before drawing strategy
-  conclusions.
+- **Two cash-out estimators remain.** `EVGreedyCashOut` still uses the exact uniform-prior
+  solver; `H6EVCashOut` uses the active H6 belief and the perfect-clear chance. The H6-aware CLI
+  path uses the latter, while the baseline keeps the former. The H6 cash-out samples the belief
+  a second time per move instead of sharing the continuation particles; cache them if throughput
+  becomes a problem.
 - **Flood fill is not part of the game.** The old simulator assumption was wrong; opening a zero
   reveals only that cell. Any remaining flood-fill language in code/docs is stale and must be
   removed. The first click opens the 3 clear cells.

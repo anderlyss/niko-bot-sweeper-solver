@@ -2,12 +2,15 @@ import random
 from decimal import Decimal
 from typing import cast
 
+import pytest
+
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.simulator import (
     BayesianGreedy,
     CashOut,
     CashOutAt,
+    CashOutAtValue,
     Click,
     CornerFirst,
     EVGreedy,
@@ -287,3 +290,16 @@ def test_strategy_combines_cash_out_before_continuation() -> None:
 
     assert isinstance(cash_now.choose_move(state, random.Random(0)), CashOut)
     assert isinstance(keep_playing.choose_move(state, random.Random(0)), Click)
+
+
+def test_cash_out_at_value_uses_the_banked_value_over_bet() -> None:
+    board = _constrained_state().to_solver_board()
+    state = _StaticRoundState(board, Decimal("0"), Decimal("250"))
+
+    assert CashOutAtValue(Decimal("2.5")).should_cash_out(cast(RoundState, state), PRIOR) is True
+    assert CashOutAtValue(Decimal("2.6")).should_cash_out(cast(RoundState, state), PRIOR) is False
+
+
+def test_cash_out_at_value_rejects_negative_thresholds() -> None:
+    with pytest.raises(ValueError, match="value_multiple"):
+        CashOutAtValue(Decimal("-0.1"))

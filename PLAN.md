@@ -163,7 +163,16 @@ verdict. This is the next analysis stage after the generator is as good as the d
 baseline is about -8,640/game, H6-aware -11,688/game, and the oracle +29,339/game (headroom
 +41,026/game at 25k/20 games/hour, 300 baseline/aware sims, 2,000 oracle games, 50 particles,
 seed 0). Naive rejection PIMC exhausts late in a round; the belief policy is legitimate but
-currently weak. PIMC with exact-constraint proposals/MCMC, cash-out/lookahead search, and the
+weak.
+
+**5.8B status:** replaced the default belief with `H6MCMCSampler`, a Metropolis-Hastings chain
+over visible-consistent H5 placements weighted by `exp(-lambda * n3)`, seeded from the solver's
+constraint machinery. Added Beta-smoothed probabilities, `H6EVCashOut` (belief-based survival
+plus perfect-clear chance), `CashOutAtValue`, and `niko strategy --mcmc-samples/--mcmc-burn-in/
+--no-mcmc/--cash-out-value`. With 300 baseline/aware sims, 2,000 oracle games, 200 samples,
+200 burn-in, seed 0: baseline -8,640/game, H6-aware -6,066/game, oracle +29,339/game, headroom
++35,405/game. MCMC now beats the baseline but remains negative; the policy continues more and
+trades a higher bomb rate for more perfect clears. Limited PIMC/lookahead search and the final
 verdict remain open.
 
 

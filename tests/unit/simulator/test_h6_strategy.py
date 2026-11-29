@@ -11,6 +11,7 @@ from niko_sweeper.simulator import (
     H6AwareGreedy,
     H6BeliefSample,
     H6BeliefSampler,
+    H6EVCashOut,
     RewardPayoutConfig,
     RoundState,
 )
@@ -61,11 +62,14 @@ class _FakeState:
         self,
         board: Board,
         hidden: tuple[CellCoord, ...],
+        cash_out_value: Decimal = Decimal("0"),
+        reward_config: RewardPayoutConfig = REWARDS,
     ) -> None:
         self._board = board
         self._hidden = hidden
-        self.reward_config = REWARDS
+        self.reward_config = reward_config
         self.bet = BET
+        self.cash_out_value = cash_out_value
 
     def to_solver_board(self) -> Board:
         return self._board
@@ -76,7 +80,7 @@ class _FakeState:
 
     @property
     def generated(self) -> None:
-        raise AssertionError("H6AwareGreedy must not read the generated round")
+        raise AssertionError("the policy must not read the generated round")
 
 
 def test_h6_aware_chooses_cell_with_lowest_sampled_mine_frequency() -> None:
@@ -141,3 +145,54 @@ def test_h6_belief_sample_rejects_impossible_counts(mine: CellCoord) -> None:
                 {CellCoord(col=3, row=6), CellCoord(col=2, row=6), CellCoord(col=3, row=5)}
             ),
         )
+
+
+def test_h6_ev_cash_out_falls_back_without_particles() -> None:
+    board = _hidden_board()
+    state = cast(RoundState, _FakeState(board, all_coords(), cash_out_value=Decimal("10")))
+    policy = H6EVCashOut(sampler=cast(H6BeliefSampler, _FixedSampler(())))
+
+    assert isinstance(policy.should_cash_out(state, PRIOR), bool)
+
+
+def test_h6_ev_cash_out_includes_the_perfect_clear_bonus() -> None:
+    a = CellCoord(col=0, row=0)
+    filler = tuple(coord for coord in all_coords() if coord != a)[:8]
+    samples = (
+        _sample(frozenset({a, *filler[:7]})),
+        _sample(frozenset(filler)),
+    )
+    state = cast(RoundState, _FakeState(_hidden_board(), (a,), cash_out_value=Decimal("20")))
+    no_bonus_rewards = REWARDS.model_copy(update={"perfect_clear_bonus_bet_fraction": Decimal(0)})
+    no_bonus_state = cast(
+        RoundState,
+        _FakeState(
+            _hidden_board(),
+            (a,),
+            cash_out_value=Decimal("20"),
+            reward_config=no_bonus_rewards,
+        ),
+    )
+    sampler = cast(H6BeliefSampler, _FixedSampler(samples))
+
+    with_bonus = H6EVCashOut(sampler=sampler)
+    without_bonus = H6EVCashOut(sampler=sampler)
+
+    assert with_bonus.should_cash_out(state, PRIOR) is False
+    assert without_bonus.should_cash_out(no_bonus_state, PRIOR) is True
+
+
+def test_h6_ev_cash_out_does_not_read_generated_mines_and_is_deterministic() -> None:
+    a = CellCoord(col=0, row=0)
+    filler = tuple(coord for coord in all_coords() if coord != a)[:8]
+    samples = (
+        _sample(frozenset({a, *filler[:7]})),
+        _sample(frozenset(filler)),
+    )
+    policy = H6EVCashOut(sampler=cast(H6BeliefSampler, _FixedSampler(samples)))
+    state = cast(RoundState, _FakeState(_hidden_board(), (a,), cash_out_value=Decimal("20")))
+
+    first = policy.should_cash_out(state, PRIOR)
+    second = policy.should_cash_out(state, PRIOR)
+
+    assert first is second

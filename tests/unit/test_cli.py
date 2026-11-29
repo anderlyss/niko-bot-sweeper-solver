@@ -211,6 +211,7 @@ def test_strategy_command_compares_belief_and_oracle(tmp_path: Path) -> None:
             "3",
             "--h6-samples",
             "2",
+            "--no-mcmc",
             "--seed",
             "1",
         ],
@@ -221,6 +222,39 @@ def test_strategy_command_compares_belief_and_oracle(tmp_path: Path) -> None:
     assert "observed" in result.output
     assert "Headroom" in result.output
     assert "oracle" in result.output
+    assert "5.8A rejection sampler" in result.output
+
+
+def test_strategy_command_runs_mcmc_belief(tmp_path: Path) -> None:
+    path = tmp_path / "games.jsonl"
+    write_strategy_games(path)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "strategy",
+            "--jsonl",
+            str(path),
+            "--simulations",
+            "1",
+            "--oracle-games",
+            "1",
+            "--mcmc-samples",
+            "2",
+            "--mcmc-burn-in",
+            "2",
+            "--cash-out-value",
+            "1.0",
+            "--seed",
+            "1",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "H6 MCMC" in result.output
+    assert "H6-aware" in result.output
+    assert "threshold" in result.output
+    assert "Headroom" in result.output
 
 
 def test_solve_board_json(tmp_path: Path) -> None:

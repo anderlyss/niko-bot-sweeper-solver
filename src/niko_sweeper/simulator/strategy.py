@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Protocol
 
-from niko_sweeper.domain.board import CellCoord, all_coords
-from niko_sweeper.simulator.belief import H6BeliefSampler, mine_probabilities
+from niko_sweeper.domain.board import Board, CellCoord, all_coords
+from niko_sweeper.simulator.belief import (
+    DEFAULT_PROBABILITY_PRIOR_STRENGTH,
+    H6MCMCSampler,
+    MineSample,
+    smoothed_mine_probabilities,
+)
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.types import GeneratorConfig, RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
@@ -75,6 +81,16 @@ class CashOutPolicy(Protocol):
     ) -> bool: ...
 
 
+class MineBeliefSampler(Protocol):
+    """A sampler that turns a visible board into mine-placement particles."""
+
+    def sample(
+        self,
+        board: Board,
+        rng: random.Random | None = None,
+    ) -> Sequence[MineSample]: ...
+
+
 @dataclass(frozen=True)
 class CornerFirst:
     """Pick one of the four corners uniformly at random."""
@@ -123,17 +139,22 @@ class BayesianGreedy:
 
 @dataclass(frozen=True)
 class H6AwareGreedy:
-    """Click the hidden cell with the lowest sampled H6 mine frequency.
+    """Click the hidden cell with the lowest smoothed H6 mine probability.
 
-    Every particle is generated from :meth:`RoundState.to_solver_board`; the policy never reads
-    ``state.generated``, so the true mine set cannot leak into the decision. When sampling
-    yields no particles (exhaustion or a contradictory visible board) it falls back to the
-    exact :class:`BayesianGreedy`, which is also blind to the true mines. Ties are broken by the
-    reward model's expected value and then row-major order.
+    The default sampler is the Stage 5.8B MCMC belief; a 5.8A rejection sampler can be injected
+    for reproduction. Every particle is derived from :meth:`RoundState.to_solver_board`; the
+    policy never reads ``state.generated``, so the true mine set cannot leak into the decision.
+    When sampling yields no particles (exhaustion or a contradictory visible board) it falls
+    back to the exact :class:`BayesianGreedy`, which is also blind to the true mines. Ties are
+    broken by the reward model's expected value and then row-major order.
+
+    ``probability_prior_strength`` is the Beta prior strength applied to sampled frequencies; a
+    larger value prevents a cell seen safe in every particle from being treated as exactly safe.
     """
 
-    sampler: H6BeliefSampler = field(default_factory=H6BeliefSampler)
+    sampler: MineBeliefSampler = field(default_factory=H6MCMCSampler)
     fallback: ContinuationPolicy = field(default_factory=BayesianGreedy)
+    probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH
 
     @property
     def name(self) -> str:
@@ -147,7 +168,11 @@ class H6AwareGreedy:
     ) -> CellCoord:
         samples = self.sampler.sample(state.to_solver_board(), rng)
         hidden = state.hidden_cells
-        probabilities = mine_probabilities(samples, hidden)
+        probabilities = smoothed_mine_probabilities(
+            samples,
+            hidden,
+            self.probability_prior_strength,
+        )
         if not probabilities:
             return self.fallback.choose(state, mine_prior, rng)
 
@@ -292,6 +317,36 @@ class CashOutAt:
 
 
 @dataclass(frozen=True)
+class CashOutAtValue:
+    """Cash out once ``cash_out_value / bet`` reaches ``value_multiple``.
+
+    This is a banked-value threshold rather than an opened-cell count. A value of 1.0 means
+    cash out as soon as the current payout would return the stake; values below 1.0 accept a
+    loss to stop early.
+
+    Raises:
+        ValueError: If ``value_multiple`` is negative or not finite.
+    """
+
+    value_multiple: Decimal = Decimal("1.0")
+
+    def __post_init__(self) -> None:
+        if not self.value_multiple.is_finite() or self.value_multiple < 0:
+            raise ValueError("value_multiple must be finite and non-negative")
+
+    @property
+    def name(self) -> str:
+        return f"cash_out_at_value_{self.value_multiple}"
+
+    def should_cash_out(
+        self,
+        state: RoundState,
+        _mine_prior: tuple[float, float],
+    ) -> bool:
+        return state.cash_out_value >= self.value_multiple * state.bet
+
+
+@dataclass(frozen=True)
 class EVGreedyCashOut:
     """One-step heuristic: stop when the banked payout beats continuing once.
 
@@ -317,6 +372,58 @@ class EVGreedyCashOut:
         mean_reward = state.reward_config.to_reward_model(state.bet).mean_safe_reward
         current = state.cash_out_value
         continue_value = survival * (current + mean_reward)
+        return current >= continue_value
+
+
+@dataclass(frozen=True)
+class H6EVCashOut:
+    """Cash out using the same H6 belief as the continuation policy.
+
+    The exact uniform-prior solver is replaced by the H6 particles for both survival and the
+    perfect-clear chance. The continuation value is
+
+        P(safe) * (cash_out_value + mean safe reward)
+        + P(this click is the last safe hidden cell) * perfect_clear_bonus
+
+    so the perfect-clear upside is included when the particle set can observe it. When no
+    particles are available it falls back to :class:`EVGreedyCashOut`, which is also blind to the
+    true mines.
+    """
+
+    sampler: MineBeliefSampler = field(default_factory=H6MCMCSampler)
+    fallback: CashOutPolicy = field(default_factory=EVGreedyCashOut)
+    probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH
+
+    @property
+    def name(self) -> str:
+        return "h6_ev_cash_out"
+
+    def should_cash_out(
+        self,
+        state: RoundState,
+        mine_prior: tuple[float, float],
+    ) -> bool:
+        hidden = state.hidden_cells
+        samples = self.sampler.sample(state.to_solver_board())
+        probabilities = smoothed_mine_probabilities(
+            samples,
+            hidden,
+            self.probability_prior_strength,
+        )
+        if not probabilities:
+            return self.fallback.should_cash_out(state, mine_prior)
+
+        best = min(hidden, key=lambda coord: (probabilities[coord], coord.index))
+        survival = Decimal(str(1.0 - probabilities[best]))
+        hidden_set = frozenset(hidden)
+        perfect_clears = sum(
+            best not in sample.mines and len(hidden_set - sample.mines) == 1 for sample in samples
+        )
+        perfect_probability = Decimal(perfect_clears) / Decimal(len(samples))
+        mean_reward = state.reward_config.to_reward_model(state.bet).mean_safe_reward
+        perfect_bonus = state.reward_config.perfect_clear_bonus(state.bet)
+        current = state.cash_out_value
+        continue_value = survival * (current + mean_reward) + perfect_probability * perfect_bonus
         return current >= continue_value
 
 

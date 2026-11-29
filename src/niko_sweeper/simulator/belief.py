@@ -1,15 +1,27 @@
-"""H6-aware particle beliefs over hidden mines without leaking the true board.
+"""H6-aware beliefs over hidden mines without leaking the true board.
 
-The sampler only ever receives the player-visible :class:`~niko_sweeper.domain.board.Board`.
-It re-runs the H6 generator under the observed constraints and rejects any candidate that
-contradicts an opened cell. That makes the resulting particle set a legitimate belief a player
-could form from the screen alone: no method in this module accepts or reads a generated round's
-true mine set.
+Two samplers share the same no-leak contract: they only ever receive the player-visible
+:class:`~niko_sweeper.domain.board.Board`. No method accepts or reads a generated round's true
+mine set.
 
-The clear set is the first click plus two orthogonal neighbours (H2), and the first click opens
-all three clear cells. Therefore a candidate first click must already be an opened cell, and its
-sampled clear set must be a subset of the opened cells; otherwise the candidate describes a
-history the visible board could not have produced.
+The first sampler is the Stage 5.8A rejection sampler. It re-runs the full H6 generator under the
+observed constraints, which is simple but often exhausts late in a round. The second is a
+Metropolis-Hastings sampler over hidden mine placements. It seeds from the solver's constraint
+machinery instead of generating whole boards, then makes single mine/safe swaps. Its stationary
+distribution is the H6 posterior restricted to the visible constraints:
+
+    P(mines) proportional to exp(-lambda * n3(mines))
+
+over placements that satisfy the opened numbers, the selected 8/9 mine total, and the H5 hard
+constraints (no orthogonal four-run, no safe cell with three or more adjacent mines). The H2
+clear-set/first-click prior is **not** separately modelled: the sampler conditions only on the
+opened cells and their numbers, so the clear-set history is an approximation dropped in this
+belief. This is documented so the policy is not mistaken for a full generative posterior.
+
+A finite particle set cannot place a probability on unseen but possible states. Zero-frequency
+cells are therefore smoothed with a Beta prior whose mean is the sampled hidden mine density and
+whose strength is ``DEFAULT_PROBABILITY_PRIOR_STRENGTH``. A cell seen safe in every particle is
+still given a small positive mine probability instead of an overconfident 0%.
 """
 
 from __future__ import annotations
@@ -18,18 +30,38 @@ import math
 import random
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
-from niko_sweeper.simulator.generator import generate_round
+from niko_sweeper.simulator.generator import (
+    _count_three_runs,
+    _has_four_run,
+    _has_three_adjacent_safe_cell,
+    generate_round,
+)
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
+from niko_sweeper.solver.constraints import (
+    build_constraints,
+    hidden_cells,
+    known_bombs,
+    propagate,
+)
+from niko_sweeper.solver.counting import RandomSampler
+from niko_sweeper.solver.errors import UnsatisfiableBoardError
 
 DEFAULT_SAMPLE_COUNT = 50
 DEFAULT_MAX_ATTEMPTS = 2_000
 DEFAULT_SOFT_THREE_RUN_LAMBDA = 1.0
+DEFAULT_MCMC_SAMPLES = 200
+DEFAULT_MCMC_BURN_IN = 200
+DEFAULT_MCMC_SEED_ATTEMPTS = 200
+DEFAULT_PROBABILITY_PRIOR_STRENGTH = 4.0
 _PRIOR_LENGTH = 2
 _OPENED_STATES = frozenset({CellState.REVEALED, CellState.POST_LOSS})
 _KNOWN_MINE_STATE = CellState.BOMB
+_MINE_COUNTS = frozenset({8, 9})
+_MCMC_SEED_MAX_NODES = 50_000
 
 
 def _validate_prior(prior: tuple[float, float]) -> tuple[float, float]:
@@ -39,7 +71,25 @@ def _validate_prior(prior: tuple[float, float]) -> tuple[float, float]:
         raise ValueError("mine_prior entries must be probabilities in [0, 1]")
     if prior[0] + prior[1] <= 0.0:
         raise ValueError("mine_prior must assign positive total probability")
+    if not any(probability > 0.0 for probability in prior):
+        raise ValueError("mine_prior must assign positive probability to 8 or 9 mines")
     return prior
+
+
+def _validate_lambda(value: float) -> float:
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError("soft_three_run_lambda must be finite and non-negative")
+    return value
+
+
+class MineSample(Protocol):
+    """A sampled mine placement with its total mine count."""
+
+    @property
+    def mines(self) -> frozenset[CellCoord]: ...
+
+    @property
+    def mine_count(self) -> int: ...
 
 
 @dataclass(frozen=True)
@@ -67,6 +117,25 @@ class H6BeliefSample:
 
 
 @dataclass(frozen=True)
+class H6MCMCSample:
+    """One mine placement drawn from the H6 MCMC belief.
+
+    ``mines`` contains every mine (hidden and known bombs); ``mine_count`` is the sampled total,
+    always 8 or 9. No clear-set or first-click history is attached because the MCMC target does
+    not model it.
+    """
+
+    mines: frozenset[CellCoord]
+    mine_count: int
+
+    def __post_init__(self) -> None:
+        if self.mine_count not in _MINE_COUNTS:
+            raise ValueError("mine_count must be 8 or 9")
+        if len(self.mines) != self.mine_count:
+            raise ValueError("mine set size does not match mine_count")
+
+
+@dataclass(frozen=True)
 class H6BeliefSampler:
     """Draw a particle set of H6 mine placements conditioned on the visible board.
 
@@ -88,8 +157,7 @@ class H6BeliefSampler:
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         _validate_prior(self.mine_prior)
-        if not math.isfinite(self.soft_three_run_lambda) or self.soft_three_run_lambda < 0.0:
-            raise ValueError("soft_three_run_lambda must be finite and non-negative")
+        _validate_lambda(self.soft_three_run_lambda)
 
     def sample(
         self,
@@ -161,6 +229,265 @@ class H6BeliefSampler:
         return tuple(unique.values())
 
 
+@dataclass(frozen=True)
+class H6MCMCSampler:
+    """Metropolis-Hastings sampler for the H6 posterior over hidden mines.
+
+    For each feasible total (8 or 9) the sampler builds an independent chain that preserves the
+    target mine count. A chain starts from a placement produced by the solver's constraint
+    sampler, then proposes swaps of one mined hidden cell with one safe hidden cell. A swap is
+    rejected unless the opened numbers and the H5 hard constraints still hold; otherwise it is
+    accepted with probability ``exp(-lambda * (n3_new - n3_old))``.
+
+    Samples from the chains are allocated in proportion to the player's 8/9 prior. The
+    per-total normalizing constants are not estimated, so the mixture weights are the prior
+    weights, not the exact posterior mine-count mass. This is a deliberate approximation.
+
+    ``burn_in`` steps are discarded per chain. ``sample_count`` is the total number of states
+    returned after burn-in. ``max_seed_attempts`` bounds how many visible-consistent seeds are
+    tried per total before that total is dropped. If no total can be seeded, an empty tuple is
+    returned; callers must fall back rather than guess.
+    """
+
+    sample_count: int = DEFAULT_MCMC_SAMPLES
+    burn_in: int = DEFAULT_MCMC_BURN_IN
+    mine_prior: tuple[float, float] = (0.5, 0.5)
+    soft_three_run_lambda: float = DEFAULT_SOFT_THREE_RUN_LAMBDA
+    seed: int | None = None
+    max_seed_attempts: int = DEFAULT_MCMC_SEED_ATTEMPTS
+
+    def __post_init__(self) -> None:
+        if self.sample_count < 1:
+            raise ValueError("sample_count must be at least 1")
+        if self.burn_in < 0:
+            raise ValueError("burn_in must be non-negative")
+        if self.max_seed_attempts < 1:
+            raise ValueError("max_seed_attempts must be at least 1")
+        _validate_prior(self.mine_prior)
+        _validate_lambda(self.soft_three_run_lambda)
+
+    def sample(
+        self,
+        board: Board,
+        rng: random.Random | None = None,
+    ) -> tuple[H6MCMCSample, ...]:
+        """Return MCMC draws from the visible-constrained H6 belief.
+
+        Args:
+            board: Player-visible board. It is never combined with a generated true mine set.
+            rng: Optional random source. When omitted, ``seed`` seeds a fresh generator.
+
+        Returns:
+            Post-burn-in states, possibly with repeated mine sets. Empty when no mine total can
+            be seeded from the visible constraints.
+        """
+        source = rng if rng is not None else random.Random(self.seed)
+        hidden = hidden_cells(board)
+        if not hidden:
+            return ()
+        bombs = frozenset(known_bombs(board))
+        hidden_positions = {coord: position for position, coord in enumerate(hidden)}
+
+        try:
+            raw_constraints = build_constraints(board, hidden_positions, bombs)
+            propagation = propagate(raw_constraints)
+        except UnsatisfiableBoardError:
+            return ()
+
+        fixed = propagation.fixed
+        fixed_mines = frozenset(hidden[position] for position, is_mine in fixed.items() if is_mine)
+        variable_positions = tuple(
+            position for position in range(len(hidden)) if position not in fixed
+        )
+        variable_coords = tuple(hidden[position] for position in variable_positions)
+        constraints = tuple(
+            (tuple(sorted(constraint.cells)), constraint.required)
+            for constraint in propagation.constraints
+        )
+        seed_sampler = RandomSampler(variable_positions, propagation.constraints)
+
+        chains: list[tuple[int, frozenset[CellCoord]]] = []
+        for total in sorted(_MINE_COUNTS):
+            if self.mine_prior[total - 8] <= 0.0:
+                continue
+            target_variable = total - len(bombs) - len(fixed_mines)
+            if target_variable < 0 or target_variable > len(variable_positions):
+                continue
+            seeded = _seed_chain(
+                total=total,
+                target_variable=target_variable,
+                seed_sampler=seed_sampler,
+                variable_coords=variable_coords,
+                fixed_mines=fixed_mines,
+                bombs=bombs,
+                rng=source,
+                attempts=self.max_seed_attempts,
+            )
+            if seeded is not None:
+                chains.append((total, seeded))
+
+        if not chains:
+            return ()
+
+        allocations = _allocate_samples(
+            self.sample_count,
+            [self.mine_prior[total - 8] for total, _ in chains],
+        )
+        samples: list[H6MCMCSample] = []
+        for (total, seed_mines), count in zip(chains, allocations, strict=True):
+            if count <= 0:
+                continue
+            current = seed_mines
+            current_new_runs = _count_three_runs(current)
+            for _ in range(self.burn_in):
+                current, current_new_runs = _mcmc_step(
+                    current,
+                    current_new_runs,
+                    source,
+                    variable_coords,
+                    hidden,
+                    constraints,
+                    self.soft_three_run_lambda,
+                )
+            for _ in range(count):
+                current, current_new_runs = _mcmc_step(
+                    current,
+                    current_new_runs,
+                    source,
+                    variable_coords,
+                    hidden,
+                    constraints,
+                    self.soft_three_run_lambda,
+                )
+                samples.append(H6MCMCSample(mines=current, mine_count=total))
+        return tuple(samples)
+
+
+def _seed_chain(  # noqa: PLR0913 - explicit sampler context
+    *,
+    total: int,
+    target_variable: int,
+    seed_sampler: RandomSampler,
+    variable_coords: tuple[CellCoord, ...],
+    fixed_mines: frozenset[CellCoord],
+    bombs: frozenset[CellCoord],
+    rng: random.Random,
+    attempts: int,
+) -> frozenset[CellCoord] | None:
+    """Draw a visible-consistent H5-valid seed, or ``None`` when seeding fails."""
+    for _ in range(attempts):
+        assignment = seed_sampler.sample(
+            target_variable,
+            rng,
+            max_nodes=_MCMC_SEED_MAX_NODES,
+        )
+        if assignment is None:
+            return None
+        mines = set(bombs)
+        mines.update(fixed_mines)
+        mines.update(
+            coord for coord, is_mine in zip(variable_coords, assignment, strict=True) if is_mine
+        )
+        candidate = frozenset(mines)
+        if len(candidate) != total:
+            continue
+        if _is_h5_valid(candidate):
+            return candidate
+    return None
+
+
+def _mcmc_step(  # noqa: PLR0913, PLR0917 - explicit proposal context
+    current: frozenset[CellCoord],
+    current_new_runs: int,
+    rng: random.Random,
+    variable_coords: tuple[CellCoord, ...],
+    hidden: tuple[CellCoord, ...],
+    constraints: tuple[tuple[tuple[int, ...], int], ...],
+    soft_three_run_lambda: float,
+) -> tuple[frozenset[CellCoord], int]:
+    """Propose one mine/safe swap and return the accepted state with its three-run count."""
+    mined = [coord for coord in variable_coords if coord in current]
+    safe = [coord for coord in variable_coords if coord not in current]
+    if not mined or not safe:
+        return current, current_new_runs
+
+    removed = rng.choice(mined)
+    added = rng.choice(safe)
+    proposed = (current - {removed}) | {added}
+    if not _constraints_hold(proposed, hidden, constraints):
+        return current, current_new_runs
+    if not _is_h5_valid(proposed):
+        return current, current_new_runs
+
+    proposed_new_runs = _count_three_runs(proposed)
+    difference = proposed_new_runs - current_new_runs
+    if difference > 0 and soft_three_run_lambda > 0.0:
+        acceptance = math.exp(-soft_three_run_lambda * difference)
+        if rng.random() >= acceptance:
+            return current, current_new_runs
+    return proposed, proposed_new_runs
+
+
+def _constraints_hold(
+    mines: frozenset[CellCoord],
+    hidden: tuple[CellCoord, ...],
+    constraints: tuple[tuple[tuple[int, ...], int], ...],
+) -> bool:
+    """Return whether every simplified visible-number constraint still matches."""
+    for positions, required in constraints:
+        if sum(hidden[position] in mines for position in positions) != required:
+            return False
+    return True
+
+
+def _is_h5_valid(mines: frozenset[CellCoord]) -> bool:
+    """Return whether a placement satisfies both H5 hard constraints."""
+    return not _has_four_run(mines) and not _has_three_adjacent_safe_cell(mines)
+
+
+def _allocate_samples(sample_count: int, weights: Sequence[float]) -> list[int]:
+    """Split ``sample_count`` across chains in proportion to positive weights.
+
+    Every chain receives at least one sample. When ``sample_count`` is smaller than the number
+    of chains, only the highest-weight chains are kept.
+    """
+    if not weights:
+        return []
+    order = sorted(range(len(weights)), key=lambda index: (-weights[index], index))
+    keep = order[: min(sample_count, len(order))]
+    if len(keep) == 1:
+        allocations = [sample_count]
+    else:
+        kept_weights = [weights[index] for index in keep]
+        total_weight = sum(kept_weights)
+        raw = [sample_count * weight / total_weight for weight in kept_weights]
+        allocations = [max(1, int(value)) for value in raw]
+        remainder = sample_count - sum(allocations)
+        if remainder > 0:
+            fractional = sorted(
+                range(len(raw)),
+                key=lambda index: (-(raw[index] - int(raw[index])), index),
+            )
+            for index in fractional:
+                if remainder == 0:
+                    break
+                allocations[index] += 1
+                remainder -= 1
+        elif remainder < 0:
+            while remainder < 0:
+                candidates = [index for index, value in enumerate(allocations) if value > 1]
+                if not candidates:
+                    break
+                largest = max(candidates, key=lambda index: (allocations[index], -index))
+                allocations[largest] -= 1
+                remainder += 1
+
+    result = [0] * len(weights)
+    for index, allocation in zip(keep, allocations, strict=True):
+        result[index] = allocation
+    return result
+
+
 def _numbers_match(
     mines: frozenset[CellCoord],
     number_constraints: dict[CellCoord, tuple[int | None, tuple[CellCoord, ...]]],
@@ -173,7 +500,7 @@ def _numbers_match(
 
 
 def mine_probabilities(
-    samples: Sequence[H6BeliefSample],
+    samples: Sequence[MineSample],
     hidden_cells: Iterable[CellCoord],
 ) -> dict[CellCoord, float]:
     """Return the sampled mine frequency for each hidden cell.
@@ -189,11 +516,55 @@ def mine_probabilities(
     return {coord: sum(coord in sample.mines for sample in samples) / total for coord in hidden}
 
 
+def smoothed_mine_probabilities(
+    samples: Sequence[MineSample],
+    hidden_cells: Iterable[CellCoord],
+    prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH,
+) -> dict[CellCoord, float]:
+    """Return Beta-smoothed mine probabilities for each hidden cell.
+
+    The Beta prior has mean equal to the sampled hidden mine density and total strength
+    ``prior_strength``, so a cell seen safe in every particle still has a small positive mine
+    probability. ``prior_strength=0`` reproduces the raw sampled frequency exactly.
+
+    Raises:
+        ValueError: If ``prior_strength`` is negative or not finite.
+    """
+    if not math.isfinite(prior_strength) or prior_strength < 0.0:
+        raise ValueError("prior_strength must be finite and non-negative")
+
+    hidden = tuple(hidden_cells)
+    if not samples or not hidden:
+        return {}
+    if prior_strength == 0.0:
+        return mine_probabilities(samples, hidden)
+
+    total = len(samples)
+    hidden_set = frozenset(hidden)
+    hidden_mines = sum(len(sample.mines & hidden_set) for sample in samples)
+    base_rate = hidden_mines / (total * len(hidden))
+    alpha = prior_strength * base_rate
+    beta = prior_strength * (1.0 - base_rate)
+    denominator = total + alpha + beta
+    return {
+        coord: (sum(coord in sample.mines for sample in samples) + alpha) / denominator
+        for coord in hidden
+    }
+
+
 __all__ = [
     "DEFAULT_MAX_ATTEMPTS",
+    "DEFAULT_MCMC_BURN_IN",
+    "DEFAULT_MCMC_SAMPLES",
+    "DEFAULT_MCMC_SEED_ATTEMPTS",
+    "DEFAULT_PROBABILITY_PRIOR_STRENGTH",
     "DEFAULT_SAMPLE_COUNT",
     "DEFAULT_SOFT_THREE_RUN_LAMBDA",
     "H6BeliefSample",
     "H6BeliefSampler",
+    "H6MCMCSample",
+    "H6MCMCSampler",
+    "MineSample",
     "mine_probabilities",
+    "smoothed_mine_probabilities",
 ]

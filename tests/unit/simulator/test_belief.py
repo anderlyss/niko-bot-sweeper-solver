@@ -1,3 +1,4 @@
+import math
 import random
 from decimal import Decimal
 
@@ -11,10 +12,18 @@ from niko_sweeper.simulator import (
     GeneratorHypothesis,
     H6BeliefSample,
     H6BeliefSampler,
+    H6MCMCSample,
+    H6MCMCSampler,
     RewardPayoutConfig,
     RoundState,
     generate_round,
     mine_probabilities,
+    smoothed_mine_probabilities,
+)
+from niko_sweeper.simulator.generator import (
+    _count_three_runs,
+    _has_four_run,
+    _has_three_adjacent_safe_cell,
 )
 
 BET = Decimal("100")
@@ -162,3 +171,219 @@ def test_invalid_sampler_configuration_is_rejected(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         H6BeliefSampler(**kwargs)  # type: ignore[arg-type]
+
+
+def _h5_valid(mines: frozenset[CellCoord]) -> bool:
+    return not _has_four_run(mines) and not _has_three_adjacent_safe_cell(mines)
+
+
+def test_mcmc_samples_respect_visible_numbers_and_h5() -> None:
+    board, _ = _opened_board(CellCoord(col=1, row=3), seed=11)
+    opened = {cell.coord for cell in board.cells if cell.state is CellState.REVEALED}
+    sampler = H6MCMCSampler(sample_count=80, burn_in=50, mine_prior=PRIOR, seed=5)
+
+    samples = sampler.sample(board)
+
+    assert samples
+    for sample in samples:
+        assert sample.mines.isdisjoint(opened)
+        assert sample.mine_count in (8, 9)
+        assert len(sample.mines) == sample.mine_count
+        assert _h5_valid(sample.mines)
+        for coord in opened:
+            cell = board.get_cell(coord)
+            actual = sum(neighbor in sample.mines for neighbor in _neighbors(coord))
+            assert actual == cell.adjacent_mines
+
+
+def test_mcmc_is_deterministic_for_seed_and_rng() -> None:
+    board, _ = _opened_board(CellCoord(col=2, row=0), seed=5)
+    sampler = H6MCMCSampler(sample_count=20, burn_in=20, mine_prior=PRIOR, seed=99)
+
+    assert sampler.sample(board) == sampler.sample(board)
+    first = sampler.sample(board, random.Random(123))
+    second = sampler.sample(board, random.Random(123))
+    assert first == second
+
+
+def test_mcmc_soft_penalty_reduces_three_runs() -> None:
+    opened = CellCoord(col=0, row=0)
+    cells = [
+        Cell(
+            coord=coord,
+            state=CellState.REVEALED,
+            adjacent_mines=0,
+            reward=RewardType.MONEY_BAG,
+        )
+        if coord == opened
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    board = Board(cells=tuple(cells))
+    unpenalized = H6MCMCSampler(
+        sample_count=400,
+        burn_in=150,
+        mine_prior=PRIOR,
+        soft_three_run_lambda=0.0,
+        seed=0,
+    ).sample(board)
+    penalized = H6MCMCSampler(
+        sample_count=400,
+        burn_in=150,
+        mine_prior=PRIOR,
+        soft_three_run_lambda=5.0,
+        seed=0,
+    ).sample(board)
+
+    mean_unpenalized = sum(_count_three_runs(sample.mines) for sample in unpenalized) / len(
+        unpenalized
+    )
+    mean_penalized = sum(_count_three_runs(sample.mines) for sample in penalized) / len(penalized)
+
+    assert mean_penalized < mean_unpenalized
+
+
+def _calibration_board() -> tuple[
+    Board, tuple[CellCoord, ...], frozenset[CellCoord], dict[CellCoord, float]
+]:
+    true_mines = frozenset(
+        {
+            CellCoord(col=0, row=0),
+            CellCoord(col=2, row=0),
+            CellCoord(col=1, row=2),
+            CellCoord(col=3, row=2),
+            CellCoord(col=0, row=4),
+            CellCoord(col=2, row=4),
+            CellCoord(col=1, row=6),
+            CellCoord(col=3, row=6),
+        }
+    )
+    true_hidden_mine = CellCoord(col=3, row=6)
+    bombs = true_mines - {true_hidden_mine}
+    opened = {
+        CellCoord(col=1, row=0),
+        CellCoord(col=3, row=0),
+        CellCoord(col=0, row=1),
+        CellCoord(col=2, row=1),
+    }
+    assert opened.isdisjoint(true_mines)
+
+    cells: list[Cell] = []
+    for coord in all_coords():
+        if coord in bombs:
+            cells.append(Cell(coord=coord, state=CellState.BOMB))
+        elif coord in opened:
+            number = sum(neighbor in true_mines for neighbor in _neighbors(coord))
+            cells.append(
+                Cell(
+                    coord=coord,
+                    state=CellState.REVEALED,
+                    adjacent_mines=number,
+                    reward=RewardType.MONEY_BAG,
+                )
+            )
+        else:
+            cells.append(Cell(coord=coord, state=CellState.HIDDEN))
+    board = Board(cells=tuple(cells))
+    hidden = tuple(
+        coord for coord in all_coords() if board.get_cell(coord).state is CellState.HIDDEN
+    )
+
+    weights: dict[CellCoord, float] = {}
+    for candidate in hidden:
+        mines = bombs | {candidate}
+        if not _h5_valid(mines):
+            continue
+        if any(
+            sum(neighbor in mines for neighbor in _neighbors(coord))
+            != board.get_cell(coord).adjacent_mines
+            for coord in opened
+        ):
+            continue
+        weights[candidate] = math.exp(-1.0 * _count_three_runs(mines))
+    total_weight = sum(weights.values())
+    expected = {coord: weights.get(coord, 0.0) / total_weight for coord in hidden}
+    return board, hidden, bombs, expected
+
+
+def test_mcmc_calibrates_against_bruteforce_on_a_one_mine_board() -> None:
+    board, hidden, _bombs, expected = _calibration_board()
+    sampler = H6MCMCSampler(
+        sample_count=3000,
+        burn_in=500,
+        mine_prior=(1.0, 0.0),
+        soft_three_run_lambda=1.0,
+        seed=0,
+    )
+
+    samples = sampler.sample(board)
+    probabilities = mine_probabilities(samples, hidden)
+
+    assert len(samples) == 3000
+    assert sum(expected.values()) == pytest.approx(1.0)
+    for coord in hidden:
+        assert probabilities[coord] == pytest.approx(expected[coord], abs=0.03)
+
+
+def test_mcmc_returns_empty_for_an_impossible_visible_number() -> None:
+    opened = {
+        CellCoord(col=0, row=0),
+        CellCoord(col=1, row=0),
+        CellCoord(col=0, row=1),
+    }
+    cells = [
+        Cell(
+            coord=coord,
+            state=CellState.REVEALED,
+            adjacent_mines=4 if coord == CellCoord(col=0, row=0) else 0,
+            reward=RewardType.MONEY_BAG,
+        )
+        if coord in opened
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    board = Board(cells=tuple(cells))
+    sampler = H6MCMCSampler(sample_count=5, burn_in=5, seed=0, max_seed_attempts=10)
+
+    assert sampler.sample(board) == ()
+
+
+def test_smoothed_probabilities_do_not_force_zero_frequency_to_zero() -> None:
+    a = CellCoord(col=0, row=0)
+    b = CellCoord(col=1, row=0)
+    filler = tuple(coord for coord in all_coords() if coord not in {a, b})[:8]
+    samples = (
+        H6MCMCSample(mines=frozenset(filler), mine_count=8),
+        H6MCMCSample(mines=frozenset({*filler[:7], b}), mine_count=8),
+    )
+
+    raw = mine_probabilities(samples, (a, b))
+    smoothed = smoothed_mine_probabilities(samples, (a, b), prior_strength=4.0)
+
+    assert raw[a] == 0.0
+    assert smoothed[a] > 0.0
+    assert smoothed[b] > 0.0
+    assert smoothed[b] > smoothed[a]
+
+
+def test_mcmc_sample_rejects_impossible_counts() -> None:
+    with pytest.raises(ValueError, match="mine_count"):
+        H6MCMCSample(mines=frozenset({CellCoord(col=0, row=0)}), mine_count=9)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"sample_count": 0}, "sample_count"),
+        ({"burn_in": -1}, "burn_in"),
+        ({"max_seed_attempts": 0}, "max_seed_attempts"),
+        ({"mine_prior": (0.0, 0.0)}, "positive"),
+        ({"soft_three_run_lambda": -0.1}, "non-negative"),
+    ],
+)
+def test_invalid_mcmc_configuration_is_rejected(
+    kwargs: dict[str, object],
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        H6MCMCSampler(**kwargs)  # type: ignore[arg-type]

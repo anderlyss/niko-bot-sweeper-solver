@@ -3,7 +3,11 @@
 from niko_sweeper.simulator.belief import (
     H6BeliefSample,
     H6BeliefSampler,
+    H6MCMCSample,
+    H6MCMCSampler,
+    MineSample,
     mine_probabilities,
+    smoothed_mine_probabilities,
 )
 from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.montecarlo import run_monte_carlo, simulate_round
@@ -13,6 +17,7 @@ from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
     CashOut,
     CashOutAt,
+    CashOutAtValue,
     Click,
     ContinuationPolicy,
     CornerFirst,
@@ -22,6 +27,7 @@ from niko_sweeper.simulator.strategy import (
     FixedFirstClick,
     FullInfoSafe,
     H6AwareGreedy,
+    H6EVCashOut,
     Move,
     NeverCashOut,
     RandomSafe,
@@ -44,6 +50,7 @@ __all__ = [
     "BayesianGreedy",
     "CashOut",
     "CashOutAt",
+    "CashOutAtValue",
     "Click",
     "ContinuationPolicy",
     "CornerFirst",
@@ -60,6 +67,10 @@ __all__ = [
     "H6AwareGreedy",
     "H6BeliefSample",
     "H6BeliefSampler",
+    "H6EVCashOut",
+    "H6MCMCSample",
+    "H6MCMCSampler",
+    "MineSample",
     "Move",
     "NeverCashOut",
     "RandomSafe",
@@ -74,4 +85,5 @@ __all__ = [
     "oracle_summary",
     "run_monte_carlo",
     "simulate_round",
+    "smoothed_mine_probabilities",
 ]
