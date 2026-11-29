@@ -1,8 +1,7 @@
-"""Mutable round state with flood fill, cash-out, and perfect-clear accounting."""
+"""Mutable round state with single-cell reveals, cash-out, and perfect-clear accounting."""
 
 from __future__ import annotations
 
-from collections import deque
 from decimal import Decimal
 
 from niko_sweeper.domain.board import (
@@ -47,7 +46,7 @@ class RoundState:
         generated: GeneratedRound,
         reward_config: RewardPayoutConfig,
         bet: Decimal,
-        first_click_mode: FirstClickMode = FirstClickMode.SINGLE,
+        first_click_mode: FirstClickMode = FirstClickMode.CLEAR_SET,
     ) -> None:
         if not isinstance(bet, Decimal):
             raise TypeError("bet must be a Decimal")
@@ -106,7 +105,7 @@ class RoundState:
 
     @property
     def opened_cells(self) -> int:
-        """Return the number of opened cells, including flood-filled cells."""
+        """Return the number of opened cells, including the guaranteed-clear cells."""
         return len(self._opened)
 
     @property
@@ -229,19 +228,6 @@ class RoundState:
 
         self._opened.add(coord)
         self._add_reward(coord)
-        if self._adjacent_mines(coord) != 0:
-            return
-
-        queue: deque[CellCoord] = deque([coord])
-        while queue:
-            current = queue.popleft()
-            for neighbor in _neighbors(current):
-                if neighbor in self.generated.mines or neighbor in self._opened:
-                    continue
-                self._opened.add(neighbor)
-                self._add_reward(neighbor)
-                if self._adjacent_mines(neighbor) == 0:
-                    queue.append(neighbor)
 
     def _check_perfect_clear(self) -> None:
         if len(self._opened) == self.total_safe_cells:

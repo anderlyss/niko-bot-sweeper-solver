@@ -79,7 +79,25 @@ def test_summary_reports_orthogonal_mine_pattern_rates() -> None:
     assert summary.three_run_rate == pytest.approx(2.0)
     assert summary.three_block_rate == pytest.approx(1.0)
     assert summary.four_run_rate == pytest.approx(0.5)
+    assert summary.three_plus_safe_rate == pytest.approx(0.0)
     assert summary.adjacency_rate == pytest.approx(7.0)
+
+
+def test_summary_reports_three_plus_safe_cell_fraction() -> None:
+    mines = {
+        CellCoord(col=1, row=2),
+        CellCoord(col=1, row=4),
+        CellCoord(col=0, row=3),
+        CellCoord(col=2, row=5),
+        CellCoord(col=3, row=5),
+        CellCoord(col=2, row=6),
+        CellCoord(col=3, row=6),
+        CellCoord(col=0, row=6),
+    }
+
+    summary = summarize_boards([board_from_mines(mines, None)])
+
+    assert summary.three_plus_safe_rate == pytest.approx(1 / 20)
 
 
 def test_summary_distance_includes_every_pattern_rate() -> None:
@@ -89,7 +107,13 @@ def test_summary_distance_includes_every_pattern_rate() -> None:
     )
     base = summarize_boards([block_board])
 
-    for field_name in ("three_run_rate", "three_block_rate", "four_run_rate", "adjacency_rate"):
+    for field_name in (
+        "three_run_rate",
+        "three_block_rate",
+        "four_run_rate",
+        "three_plus_safe_rate",
+        "adjacency_rate",
+    ):
         bumped = base.model_copy(update={field_name: getattr(base, field_name) + 1.0})
         assert summary_distance(base, bumped) == pytest.approx(1.0)
 
@@ -173,6 +197,91 @@ def test_unknown_first_click_warns_and_omits_that_statistic() -> None:
     assert report.first_click_known is False
     assert report.observed_summary.first_click_neighbor_rate is None
     assert any("first click is unknown" in warning for warning in report.warnings)
+
+
+def test_h5_simulated_boards_have_zero_three_plus_and_four_run() -> None:
+    rng = random.Random(77)
+    boards = []
+    for _ in range(25):
+        first_click = rng.choice(list(all_coords()))
+        generated = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H5),
+            first_click,
+            rng,
+        )
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click,
+            )
+        )
+
+    summary = summarize_boards(boards)
+
+    assert summary.three_plus_safe_rate == 0.0
+    assert summary.four_run_rate == 0.0
+
+
+def test_compare_includes_all_five_hypotheses_and_h5_summary() -> None:
+    rng = random.Random(303)
+    boards = []
+    for _ in range(12):
+        first_click = rng.choice(list(all_coords()))
+        generated = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H5),
+            first_click,
+            rng,
+        )
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click,
+            )
+        )
+
+    report = compare_generator_hypotheses(boards, simulations_per_hypothesis=15, seed=5)
+
+    assert len(report.candidates) == 5
+    assert {candidate.hypothesis for candidate in report.candidates} == set(GeneratorHypothesis)
+    assert report.observed_summary.three_plus_safe_rate == 0.0
+    h5_fit = next(
+        candidate
+        for candidate in report.candidates
+        if candidate.hypothesis is GeneratorHypothesis.H5
+    )
+    assert h5_fit.summary.three_plus_safe_rate == 0.0
+    assert h5_fit.summary.four_run_rate == 0.0
+
+
+@pytest.mark.slow
+def test_h5_observed_boards_rank_h5_first() -> None:
+    rng = random.Random(5150)
+    boards = []
+    for _ in range(120):
+        first_click = rng.choice(list(all_coords()))
+        generated = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H5),
+            first_click,
+            rng,
+        )
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click,
+            )
+        )
+
+    report = compare_generator_hypotheses(
+        boards,
+        simulations_per_hypothesis=200,
+        seed=31,
+    )
+
+    assert report.best_hypothesis is GeneratorHypothesis.H5
+    assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
 
 
 @pytest.mark.slow

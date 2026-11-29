@@ -209,6 +209,12 @@ def _simulation_section(
         return []
     if config.generator_hypothesis is not None:
         hypothesis = config.generator_hypothesis
+    elif generator_report is not None and generator_report.selected_hypothesis is not None:
+        hypothesis = generator_report.selected_hypothesis
+        warnings.append(
+            f"simulation uses selected hypothesis {hypothesis.value}; generator summary "
+            "residuals remain"
+        )
     elif generator_report is not None and generator_report.best_hypothesis is not None:
         hypothesis = generator_report.best_hypothesis
         warnings.append(
@@ -469,21 +475,32 @@ def _section_generator(ctx: _ReportContext) -> str:
     if ctx.generator is None:
         lines.append("Not enough boards with bomb cells were available for generator fitting.")
         return "\n".join(lines)
+    selected = ctx.generator.selected_hypothesis or ctx.generator.best_hypothesis
+    selection_reason = ctx.generator.selection_reason
     lines.extend(
         [
-            f"Best hypothesis: `{ctx.generator.best_hypothesis}`",
+            f"Selected hypothesis: `{selected}`",
+            "",
+            f"Selection: {selection_reason}",
+            "",
+            f"Closest summary fit: `{ctx.generator.best_hypothesis}`",
             "",
             f"Conclusion: {ctx.generator.conclusion}",
             "",
-            "| Hypothesis | Distance | Posterior predictive p |",
-            "|---|---:|---:|",
+            "| Hypothesis | Distance | Posterior predictive p | Role |",
+            "|---|---:|---:|---|",
         ]
     )
-    lines.extend(
-        f"| {candidate.hypothesis.value} | {candidate.distance:.6f} | "
-        f"{candidate.posterior_predictive_p:.4f} |"
-        for candidate in ctx.generator.candidates
-    )
+    for candidate in ctx.generator.candidates:
+        roles: list[str] = []
+        if candidate.hypothesis is selected:
+            roles.append("Selected")
+        if candidate.hypothesis is ctx.generator.best_hypothesis:
+            roles.append("Closest summary")
+        lines.append(
+            f"| {candidate.hypothesis.value} | {candidate.distance:.6f} | "
+            f"{candidate.posterior_predictive_p:.4f} | {', '.join(roles)} |"
+        )
     return "\n".join(lines)
 
 

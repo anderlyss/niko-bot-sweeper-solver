@@ -21,12 +21,17 @@ network calls to Discord. This is analysis and decision support only.
 - Adjacency is **orthogonal only** (up/down/left/right). A number is therefore `0..4`.
 - A round has exactly **8 or 9 mines**. **3 cells are guaranteed clear**; the board is
   generated on the first click.
+- **Version-aware generator rules.** The 131 recorded video boards and the current live version
+  are the **hardened version**: both forbid any safe cell with 3 or 4 adjacent mines (numbers only
+  0/1/2; hard H5 constraint) and have no four-in-a-row mine run. A much older version, long before
+  the recording, could show number 3. Live colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is
+  unused in the hardened version.
 - Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
   an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.
   A cash-out below the bet is still a net loss, but smaller than a bomb loss. A bomb loses the
-  bet and accumulated rewards are not paid. A zero cell **flood-fills** connected zeroes and
-  their numbered border, like classic minesweeper.
+  bet and accumulated rewards are not paid. **There is no flood fill**: opening a zero reveals
+  only that cell. The **first click opens the three guaranteed-clear cells**.
 - The bot shows the **whole final board** after every round end. Green = opened by the player,
   gray = remaining safe cells auto-revealed by the bot, red = mines. `POST_LOSS` is the
   historical enum name for gray cells.

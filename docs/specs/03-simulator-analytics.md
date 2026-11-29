@@ -21,6 +21,13 @@ models, fit against observed final boards:
 - **H4 — no four-in-a-row.** H1 clear set, but uniform mine placement is rejection-sampled until
   no orthogonal run of four or more mines exists. This was added after the sample showed zero
   4+ runs in 131 final boards; 3-runs and 3-of-4 2x2 blocks are also less frequent than uniform.
+- **H5 — current hardened anti-cluster.** H1 clear set, then rejection-sample uniform mine
+  placements until both constraints hold: no orthogonal run of four mines, and no non-mine cell
+  with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the current live
+  version are the hardened version; both constraints are confirmed (2539 safe cells, only
+  numbers 0/1/2, zero four-runs). H4 is only the no-four-run proxy. A much older version, long
+  before the recording, could show number 3; keep an explicit era switch instead of assuming H5
+  for every historical board.
 
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
 with Laplace smoothing and stored with the fitted model. The sample has 81 nine-mine and 50
@@ -29,28 +36,29 @@ eight-mine boards; the newest time bucket is all nine-mine, so the prior is era-
 Fitting method: exact likelihood where feasible, otherwise approximate Bayesian computation
 (ABC) or simulation-based comparison of summary statistics. The summary includes mine-count
 prior, mine rate by cell degree, mine degree distribution, three-run rate, 3-of-4 2x2 block rate,
-four-run rate, adjacency edges, and first-click statistics when known. Generator fitting uses
-**all final boards with bomb cells**, wins and losses, because the bot shows the whole board.
-Report which hypotheses are rejected.
+four-run rate, safe-cell number distribution / three-adjacent rate, adjacency edges, and
+first-click statistics when known. Generator fitting uses **all final boards with bomb cells**,
+wins and losses, because the bot shows the whole board. Report which hypotheses are rejected.
 
-On the 131 final boards H4 had the lowest distance (0.334 vs 0.56 for H1, 0.64 for H2, 0.57 for
-H3), and `four_run_rate=0`. Its posterior-predictive p was ~0.03, so the report calls the evidence
-inconclusive: no-4-run explains the strongest pattern, but some 3-run/2x2 suppression remains
-unexplained. That residual suggests a soft anti-cluster rule (H5 candidate).
+On the 131 final boards H4 has the lowest summary distance (0.341 vs 0.389 for H5, 0.523 for H1,
+0.755 for H2, 0.716 for H3) but H4 violates the confirmed no-3-adjacent rule. H5 is therefore the
+selected simulation rule even though its summary residual (3-run/adjacency) is still high. The
+fit is evidence that the current generator is an anti-cluster process stronger than uniform H5;
+it is not a reason to fall back to H4.
 
 ## Round flow
 
 1. The player places a bet in `[100, 30000]` and makes the first click; the board is generated
-   then and is always safe. Whether the first click opens one cell or the 3-cell clear area is
-   configurable (Q13).
-2. A safe click reveals the cell and adds its reward. If the cell number is 0, it flood-fills
-   orthogonally: connected zero cells and their numbered border open automatically, and all
-   auto-opened cells add rewards. After every click the player may cash out or continue.
+   then and is always safe. The first click opens all **3 guaranteed-clear cells**; `SINGLE` is a
+   legacy hypothesis only. Neither mode opens neighbours.
+2. A safe click reveals **only that cell** and adds its reward. There is no flood fill: a zero
+   does not open connected zeroes or their border; every other cell must be clicked separately.
+   After every click the player may cash out or continue.
 3. **Cash-out:** the round ends and the accumulated rewards are paid; the stake is not returned.
    If accumulated < bet, the round is still a net loss, smaller than a bomb loss.
 4. **Bomb:** the round ends; the bet is lost and accumulated rewards are not paid.
 5. **Perfect clear:** all safe cells are opened; accumulated rewards plus the perfect-clear
-   bonus are paid. Flood-filled cells count as opened.
+   bonus are paid. There are no auto-opened flood-fill cells.
 6. Net is `payout - bet`; cash-out pays accumulated only, bomb pays 0, perfect clear pays
    accumulated + bonus (Q2 resolved).
 
@@ -67,7 +75,8 @@ Strategies compose three independent policies:
   row-major), `EVGreedy` (highest immediate expected reward), or `RandomSafe` (sanity baseline).
 - **Cash-out:** `NeverCashOut` (baseline), `CashOutAt(n)` (after `n` player-triggered safe
   clicks or opened cells, configurable), or `EVGreedy` (cash out when the current payout beats
-  a one-step estimate of continuing). Cash-out is evaluated after each click and flood fill.
+  a one-step estimate of continuing). Cash-out is evaluated after each click; there is no flood
+  fill.
 
 Monte Carlo runs are seeded. Use 1,000 games per configuration for fast tests and 20,000 for
 reports; the count is configurable and every result records the seed and parameters. Report
@@ -85,7 +94,7 @@ configurable model:
   diamonds. Both components are configurable because the split is unresolved (Q14).
 - Diamond probability is configurable and slightly below the bag rate; the diamond premium is
   constrained to `[1.167, 1.20]`.
-- Accumulated rewards are the sum of revealed cell rewards (including flood fill).
+- Accumulated rewards are the sum of revealed cell rewards; there is no flood fill.
 - Cash-out pays accumulated; perfect clear adds a configurable fixed + bet-fraction bonus; a
   bomb pays 0.
 - Every simulation result records the full reward/payout config so results are reproducible.
@@ -161,6 +170,10 @@ size and fit statistics.
   observed modal bet (ties use the median) and records it in the manifest. A continuous-Kelly
   helper exists, but dynamic Kelly sizing is not yet integrated into the report (see
   `IMPROVEMENTS.md`).
+- On the 131-game sample with the modal 25,000 bet and 20 games/hour, observed play averages
+  -12,481/game (-249,626/hour). With no flood, the 3-clear first click, and selected H5, the best
+  of the three seeded strategies is EVGreedyCashOut at about -1,598/game (-31,954/hour); all
+  three remain negative. Treat this as a sample/model estimate, not a proof.
 - Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
   premium within `[1.167, 1.20]`.
 
@@ -188,9 +201,9 @@ interactively.
   coefficients; physically valid feature rows (`bags + diamonds == opened_safe`; perfect clear
   only at a full clear).
 - Simulator determinism with fixed seed; statistical sanity (empirical frequencies converge to
-  analytic probabilities on toy boards); flood fill opens exactly the connected zero region and
-  its numbered border; cash-out, bomb, and perfect-clear end reasons all reachable and correctly
-  accounted.
+  analytic probabilities on toy boards); a zero opens only itself, and `CLEAR_SET` opens exactly
+  the 3 clear cells without neighbours; cash-out, bomb, and perfect-clear end reasons all
+  reachable and correctly accounted.
 - Report generation from a small synthetic fixture dataset (including no-payout and small-sample
   paths); no video required.
 - CLI tests for analyze/report/solve on temporary JSONL/board files.

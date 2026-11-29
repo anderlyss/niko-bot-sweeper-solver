@@ -1,20 +1,25 @@
+import random
 from decimal import Decimal
 from itertools import pairwise
 from time import perf_counter
 
 import pytest
 
+from niko_sweeper.domain.board import CellCoord
 from niko_sweeper.simulator import (
     BayesianGreedy,
     CashOutAt,
     CornerFirst,
     EndReason,
+    FirstClickMode,
+    FixedFirstClick,
     GeneratorConfig,
     NeverCashOut,
     RewardPayoutConfig,
     Strategy,
     evaluate_first_clicks,
     run_monte_carlo,
+    simulate_round,
 )
 
 BET = Decimal("100")
@@ -69,6 +74,24 @@ def test_games_must_be_positive() -> None:
         run_monte_carlo(GENERATOR, _strategy(), REWARDS, BET, games=0, seed=0)
 
 
+def test_simulate_round_honours_first_click_mode_without_flood() -> None:
+    assert GENERATOR.first_click_mode is FirstClickMode.CLEAR_SET
+    strategy = Strategy(
+        first_click=FixedFirstClick(CellCoord(col=0, row=0)),
+        continuation=BayesianGreedy(),
+        cash_out=CashOutAt(1),
+    )
+    single_config = GENERATOR.model_copy(update={"first_click_mode": FirstClickMode.SINGLE})
+
+    single = simulate_round(single_config, strategy, REWARDS, BET, random.Random(2026))
+    clear_set = simulate_round(GENERATOR, strategy, REWARDS, BET, random.Random(2026))
+
+    assert single.end_reason is EndReason.CASH_OUT
+    assert clear_set.end_reason is EndReason.CASH_OUT
+    assert single.opened_cells == 1
+    assert clear_set.opened_cells == 3
+
+
 def test_cash_out_policy_is_reachable() -> None:
     strategy = Strategy(
         first_click=CornerFirst(),
@@ -112,7 +135,7 @@ def test_500_game_performance_smoke() -> None:
     assert summary.games == 500
     assert sum(summary.end_reason_counts.values()) == 500
     assert elapsed < 30.0
-    assert summary.mean_opened > 0.0
+    assert summary.mean_opened >= 3.0
     assert summary.ci_low <= summary.mean_net <= summary.ci_high
     assert summary.median_net.is_finite()
     assert summary.stderr >= 0

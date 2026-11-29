@@ -34,7 +34,12 @@ class EndReason(StrEnum):
 
 
 class FirstClickMode(StrEnum):
-    """How much of the guaranteed-clear set the first click opens (Q13 unresolved)."""
+    """How much of the guaranteed-clear set the first click opens.
+
+    The confirmed rule is that a first click opens all three guaranteed-clear cells, so
+    ``CLEAR_SET`` is the default. ``SINGLE`` is retained as an alternative hypothesis. Neither
+    mode expands into neighbouring cells: there is no flood fill in any game version.
+    """
 
     SINGLE = "single"
     CLEAR_SET = "clear_set"
@@ -44,13 +49,19 @@ class GeneratorHypothesis(StrEnum):
     """Candidate rule for where the three guaranteed-clear cells are placed.
 
     H4 reuses the H1 clear set but additionally rejects mine placements that create any
-    orthogonal run of four or more mines, matching the observed final boards.
+    orthogonal run of four or more mines, matching the observed final boards. H4 is the
+    no-four-run-only proxy.
+
+    H5 is the confirmed current/recorded hard rule: the H1 clear set plus no orthogonal run
+    of four or more mines plus no safe (non-mine) cell with three or four adjacent mines. A
+    much older version, long before the recording, could show a three.
     """
 
     H1 = "H1"
     H2 = "H2"
     H3 = "H3"
     H4 = "H4"
+    H5 = "H5"
 
 
 def _reject_float_money(value: object) -> object:
@@ -73,14 +84,15 @@ class GeneratorConfig(BaseModel):
     """Parameters of the board generator being simulated.
 
     ``first_click_mode`` is kept here because it is a rule hypothesis, but it never affects
-    generation: it only decides how many guaranteed-clear cells the first click opens.
+    generation: it only decides how many guaranteed-clear cells the first click opens. The
+    confirmed rule opens all three clear cells.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     hypothesis: GeneratorHypothesis = GeneratorHypothesis.H1
     mine_prior: tuple[float, float] = (0.5, 0.5)
-    first_click_mode: FirstClickMode = FirstClickMode.SINGLE
+    first_click_mode: FirstClickMode = FirstClickMode.CLEAR_SET
     corner_weight: float = Field(default=1.5, gt=0.0)
     edge_weight: float = Field(default=1.2, gt=0.0)
     interior_weight: float = Field(default=1.0, gt=0.0)

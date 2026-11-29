@@ -62,7 +62,7 @@ class ContinuationPolicy(Protocol):
 
 
 class CashOutPolicy(Protocol):
-    """Decides whether to stop after the current safe click and flood fill."""
+    """Decides whether to stop after the current safe click."""
 
     @property
     def name(self) -> str: ...

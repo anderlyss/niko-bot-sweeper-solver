@@ -26,7 +26,7 @@ REWARDS = RewardPayoutConfig(
     perfect_clear_bonus_bet_fraction=Decimal("0"),
 )
 
-FLOOD_MINES = {
+BASE_MINES = {
     CellCoord(col=2, row=0),
     CellCoord(col=0, row=2),
     CellCoord(col=0, row=5),
@@ -36,12 +36,12 @@ FLOOD_MINES = {
     CellCoord(col=0, row=6),
     CellCoord(col=1, row=6),
 }
-FLOOD_CLEAR = {
+CLEAR_CELLS = {
     CellCoord(col=0, row=0),
     CellCoord(col=1, row=0),
     CellCoord(col=0, row=1),
 }
-FLOOD_FIRST = CellCoord(col=0, row=0)
+FIRST_CLICK = CellCoord(col=0, row=0)
 
 
 def _generated(
@@ -65,11 +65,11 @@ def _generated(
     )
 
 
-def _flood_round() -> GeneratedRound:
+def _base_round() -> GeneratedRound:
     return _generated(
-        FLOOD_MINES,
-        FLOOD_CLEAR,
-        FLOOD_FIRST,
+        BASE_MINES,
+        CLEAR_CELLS,
+        FIRST_CLICK,
         rewards={
             CellCoord(col=0, row=0): RewardType.MONEY_BAG,
             CellCoord(col=1, row=0): RewardType.DIAMOND,
@@ -92,9 +92,9 @@ PER_BET_REWARDS = RewardPayoutConfig(
 
 def _nine_mine_round() -> GeneratedRound:
     return _generated(
-        FLOOD_MINES | {CellCoord(col=3, row=0)},
-        FLOOD_CLEAR,
-        FLOOD_FIRST,
+        BASE_MINES | {CellCoord(col=3, row=0)},
+        CLEAR_CELLS,
+        FIRST_CLICK,
         rewards={
             CellCoord(col=0, row=0): RewardType.MONEY_BAG,
             CellCoord(col=1, row=0): RewardType.DIAMOND,
@@ -103,65 +103,62 @@ def _nine_mine_round() -> GeneratedRound:
     )
 
 
-def test_flood_fill_opens_zero_region_and_numbered_border() -> None:
-    state = RoundState(_flood_round(), REWARDS, BET, FirstClickMode.SINGLE)
-
-    expected_opened = {
-        CellCoord(col=0, row=0),
-        CellCoord(col=1, row=0),
-        CellCoord(col=0, row=1),
+def _revealed(state: RoundState) -> set[CellCoord]:
+    return {
+        cell.coord for cell in state.to_solver_board().cells if cell.state is CellState.REVEALED
     }
-    assert state.opened_cells == 3
-    assert set(state.hidden_cells).isdisjoint(expected_opened)
-    assert state.accumulated == Decimal("32")
+
+
+def test_single_first_click_opens_only_the_first_cell() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.SINGLE)
+
+    assert state.opened_cells == 1
+    assert _revealed(state) == {FIRST_CLICK}
+    assert state.accumulated == Decimal("10")
     assert state.end_reason is None
     assert not state.is_over
 
-    board = state.to_solver_board()
-    revealed = {cell.coord: cell for cell in board.cells if cell.state is CellState.REVEALED}
-    assert set(revealed) == expected_opened
-    assert revealed[CellCoord(col=0, row=0)].adjacent_mines == 0
-    assert revealed[CellCoord(col=1, row=0)].adjacent_mines == 1
-    assert revealed[CellCoord(col=0, row=1)].adjacent_mines == 1
-    assert all(cell.state is not CellState.BOMB for cell in board.cells)
+
+def test_zero_does_not_open_neighbours_and_next_click_opens_one_cell() -> None:
+    # FIRST_CLICK is a zero cell: neither orthogonal neighbour is a mine. Without flood fill
+    # only that cell may open.
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.SINGLE)
+    left_neighbour = CellCoord(col=0, row=1)
+    right_neighbour = CellCoord(col=1, row=0)
+
+    assert state.opened_cells == 1
+    assert left_neighbour in state.hidden_cells
+    assert right_neighbour in state.hidden_cells
+
+    state.reveal(right_neighbour)
+
+    assert state.opened_cells == 2
+    assert state.accumulated == Decimal("22")
+    assert left_neighbour in state.hidden_cells
+    assert _revealed(state) == {FIRST_CLICK, right_neighbour}
 
 
-def test_flood_fill_handles_a_connected_zero_region() -> None:
-    mines = {
-        CellCoord(col=2, row=0),
-        CellCoord(col=2, row=1),
-        CellCoord(col=0, row=3),
-        CellCoord(col=0, row=5),
-        CellCoord(col=0, row=6),
-        CellCoord(col=1, row=6),
-        CellCoord(col=2, row=6),
-        CellCoord(col=3, row=6),
-    }
-    clear = {
-        CellCoord(col=0, row=0),
-        CellCoord(col=3, row=3),
-        CellCoord(col=3, row=4),
-    }
-    generated = _generated(mines, clear, CellCoord(col=0, row=0))
+def test_default_first_click_opens_exactly_the_clear_set_without_neighbours() -> None:
+    state = RoundState(_base_round(), REWARDS, BET)
 
-    state = RoundState(generated, REWARDS, BET, FirstClickMode.SINGLE)
+    assert _revealed(state) == CLEAR_CELLS
+    assert state.opened_cells == 3
+    assert state.accumulated == Decimal("32")
+    assert CellCoord(col=1, row=1) in state.hidden_cells
+    assert all(cell.state is not CellState.BOMB for cell in state.to_solver_board().cells)
+    assert not state.is_over
 
-    zero_region = {CellCoord(col=0, row=0), CellCoord(col=0, row=1)}
-    border = {
-        CellCoord(col=1, row=0),
-        CellCoord(col=1, row=1),
-        CellCoord(col=0, row=2),
-    }
-    revealed = {
-        cell.coord for cell in state.to_solver_board().cells if cell.state is CellState.REVEALED
-    }
-    assert revealed == zero_region | border
-    assert state.opened_cells == 5
-    assert state.accumulated == Decimal("50")
+
+def test_explicit_clear_set_matches_the_default() -> None:
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
+
+    assert _revealed(state) == CLEAR_CELLS
+    assert state.opened_cells == 3
+    assert state.accumulated == Decimal("32")
 
 
 def test_bomb_ends_round_with_zero_payout_and_preserves_accumulated() -> None:
-    state = RoundState(_flood_round(), REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
 
     state.reveal(CellCoord(col=2, row=0))
 
@@ -176,7 +173,7 @@ def test_bomb_ends_round_with_zero_payout_and_preserves_accumulated() -> None:
 
 
 def test_cash_out_pays_accumulated_only() -> None:
-    state = RoundState(_flood_round(), REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
 
     state.cash_out()
 
@@ -197,7 +194,7 @@ def test_perfect_clear_pays_accumulated_plus_bonus() -> None:
         random.Random(2026),
         diamond_probability=0.2,
     )
-    state = RoundState(generated, REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(generated, REWARDS, BET)
 
     for coord in all_coords():
         if state.is_over:
@@ -225,7 +222,7 @@ def test_perfect_clear_pays_accumulated_plus_bonus() -> None:
 
 
 @pytest.mark.parametrize("hypothesis", list(GeneratorHypothesis))
-def test_clear_set_mode_opens_three_safe_cells(hypothesis: GeneratorHypothesis) -> None:
+def test_clear_set_mode_opens_exactly_three_safe_cells(hypothesis: GeneratorHypothesis) -> None:
     config = GeneratorConfig(
         hypothesis=hypothesis,
         first_click_mode=FirstClickMode.CLEAR_SET,
@@ -238,17 +235,14 @@ def test_clear_set_mode_opens_three_safe_cells(hypothesis: GeneratorHypothesis) 
     )
 
     state = RoundState(generated, REWARDS, BET, FirstClickMode.CLEAR_SET)
-    revealed = {
-        cell.coord for cell in state.to_solver_board().cells if cell.state is CellState.REVEALED
-    }
 
-    assert state.opened_cells >= 3
-    assert generated.clear_cells <= revealed
-    assert revealed.isdisjoint(generated.mines)
+    assert state.opened_cells == 3
+    assert _revealed(state) == set(generated.clear_cells)
+    assert _revealed(state).isdisjoint(generated.mines)
 
 
 def test_reveal_after_end_raises() -> None:
-    state = RoundState(_flood_round(), REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_base_round(), REWARDS, BET, FirstClickMode.CLEAR_SET)
     state.cash_out()
 
     with pytest.raises(RuntimeError):
@@ -256,7 +250,7 @@ def test_reveal_after_end_raises() -> None:
 
 
 def test_bet_must_be_decimal_and_within_limits() -> None:
-    generated = _flood_round()
+    generated = _base_round()
     with pytest.raises(TypeError):
         RoundState(generated, REWARDS, 100.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
@@ -266,7 +260,7 @@ def test_bet_must_be_decimal_and_within_limits() -> None:
 
 
 def test_cash_out_includes_base_and_nine_mine_bonus() -> None:
-    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.CLEAR_SET)
 
     assert state.generated.mine_count == 9
     assert state.accumulated == Decimal("32")
@@ -288,7 +282,7 @@ def test_cash_out_includes_base_and_nine_mine_bonus() -> None:
 
 
 def test_nine_mine_bonus_does_not_apply_to_eight_mine_rounds() -> None:
-    state = RoundState(_flood_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_base_round(), PER_BET_REWARDS, BET, FirstClickMode.CLEAR_SET)
 
     assert state.generated.mine_count == 8
     assert state.accumulated == Decimal("32")
@@ -304,7 +298,7 @@ def test_nine_mine_bonus_does_not_apply_to_eight_mine_rounds() -> None:
 
 def test_cash_out_clamps_a_negative_base_to_zero() -> None:
     config = PER_BET_REWARDS.model_copy(update={"base_bet_fraction": Decimal("-1.5")})
-    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.SINGLE)
+    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.CLEAR_SET)
 
     gross = config.base_value(BET) + config.mine_count_bonus(BET, 9) + state.accumulated
     assert gross < 0
@@ -320,7 +314,7 @@ def test_perfect_clear_adds_bonus_before_clamping() -> None:
     # The pre-bonus total is negative here, so clamping before the bonus would overpay by
     # exactly the size of that deficit.
     config = PER_BET_REWARDS.model_copy(update={"base_bet_fraction": Decimal("-2.05")})
-    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.SINGLE)
+    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.CLEAR_SET)
 
     for coord in all_coords():
         if state.is_over:
@@ -344,7 +338,7 @@ def test_perfect_clear_adds_bonus_before_clamping() -> None:
 
 
 def test_bomb_does_not_pay_base_or_nine_mine_bonus() -> None:
-    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.CLEAR_SET)
 
     state.reveal(CellCoord(col=2, row=0))
 

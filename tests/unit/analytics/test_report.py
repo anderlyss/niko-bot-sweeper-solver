@@ -311,6 +311,8 @@ def test_generator_section_uses_bomb_boards_from_wins(
             candidates=[],
             conclusion="synthetic",
             best_hypothesis=None,
+            selected_hypothesis=None,
+            selection_reason="",
         )
 
     monkeypatch.setattr("niko_sweeper.analytics.report.compare_generator_hypotheses", fake)
@@ -373,6 +375,8 @@ def _fake_h2_generator_report(*_args: object, **_kwargs: object) -> SimpleNamesp
         candidates=[],
         conclusion="supports H2 for the synthetic dataset",
         best_hypothesis=GeneratorHypothesis.H2,
+        selected_hypothesis=GeneratorHypothesis.H2,
+        selection_reason="synthetic H2",
     )
 
 
@@ -395,7 +399,7 @@ def test_report_default_uses_best_fitted_generator_hypothesis(
     result = build_report(games, config)
     markdown = result.markdown_path.read_text(encoding="utf-8")
 
-    assert any("best-fitting hypothesis H2" in warning for warning in result.warnings)
+    assert any("selected hypothesis H2" in warning for warning in result.warnings)
     assert "generator hypothesis H2" in markdown
 
 

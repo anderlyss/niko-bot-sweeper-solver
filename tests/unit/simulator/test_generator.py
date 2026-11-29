@@ -30,6 +30,21 @@ def has_four_run(mines: frozenset[CellCoord]) -> bool:
     return False
 
 
+def has_three_adjacent_safe_cell(mines: frozenset[CellCoord]) -> bool:
+    for coord in all_coords():
+        if coord in mines:
+            continue
+        adjacent = 0
+        for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            col = coord.col + dcol
+            row = coord.row + drow
+            if 0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS:
+                adjacent += CellCoord(col=col, row=row) in mines
+        if adjacent >= 3:
+            return True
+    return False
+
+
 @pytest.mark.parametrize("hypothesis", list(GeneratorHypothesis))
 @pytest.mark.parametrize("first_click", FIRST_CLICKS)
 def test_generator_invariants(
@@ -62,6 +77,50 @@ def test_generator_invariants(
         }
         if hypothesis is GeneratorHypothesis.H4:
             assert not has_four_run(generated.mines)
+        if hypothesis is GeneratorHypothesis.H5:
+            assert not has_four_run(generated.mines)
+            assert not has_three_adjacent_safe_cell(generated.mines)
+
+
+@pytest.mark.parametrize("first_click", FIRST_CLICKS)
+def test_h5_never_has_four_run_or_three_adjacent_safe_cell(first_click: CellCoord) -> None:
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H5)
+    for seed in range(40):
+        generated = generate_round(config, first_click, random.Random(seed))
+
+        assert generated.mine_count in (8, 9)
+        assert len(generated.mines) == generated.mine_count
+        assert len(generated.clear_cells) == 3
+        assert generated.first_click == first_click
+        assert generated.clear_cells.isdisjoint(generated.mines)
+        assert not has_four_run(generated.mines)
+        assert not has_three_adjacent_safe_cell(generated.mines)
+
+
+def test_h5_reuses_the_h1_clear_set() -> None:
+    first_click = CellCoord(col=2, row=0)
+    for seed in range(20):
+        h1 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H1),
+            first_click,
+            random.Random(seed),
+        )
+        h5 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H5),
+            first_click,
+            random.Random(seed),
+        )
+        assert h1.clear_cells == h5.clear_cells
+
+
+def test_h5_is_deterministic_for_a_fixed_seed() -> None:
+    first_click = CellCoord(col=1, row=3)
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H5)
+    for seed in range(20):
+        first = generate_round(config, first_click, random.Random(seed))
+        second = generate_round(config, first_click, random.Random(seed))
+
+        assert first == second
 
 
 @pytest.mark.parametrize("first_click", list(all_coords()))

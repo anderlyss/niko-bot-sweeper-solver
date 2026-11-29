@@ -1,10 +1,10 @@
-"""Simulation-based comparison of the H1/H2/H3/H4 board-generation hypotheses.
+"""Simulation-based comparison of the H1/H2/H3/H4/H5 board-generation hypotheses.
 
 Observed final boards provide only the mine set and mine count. The comparison reduces each
 dataset to a small summary vector (mine-count prior, mine rate by cell degree, mine-degree
-histogram, orthogonal mine-pattern rates, and first-click neighbourhood rates when known) and
-asks whether each hypothesis predicts the observed vector. This is an approximate
-posterior-predictive check, not an exact likelihood.
+histogram, orthogonal mine-pattern rates, the share of safe cells with 3+ adjacent mines, and
+first-click neighbourhood rates when known) and asks whether each hypothesis predicts the
+observed vector. This is an approximate posterior-predictive check, not an exact likelihood.
 """
 
 from __future__ import annotations
@@ -33,9 +33,12 @@ _MINE_COUNT_HIGH = 9
 _SEPARATION_ALPHA = 0.05
 _BOOTSTRAP_REPLICATES = 200
 _TIE_EPSILON = 1e-12
-_INSUFFICIENT_EVIDENCE = "insufficient evidence; final boards alone may not distinguish H1/H2/H3/H4"
+_INSUFFICIENT_EVIDENCE = (
+    "insufficient evidence; final boards alone may not distinguish H1/H2/H3/H4/H5"
+)
 _THREE_RUN_LENGTH = 3
 _FOUR_RUN_LENGTH = 4
+_THREE_ADJACENT_THRESHOLD = 3
 _BLOCK_SIZE = 2
 _BLOCK_THREE_MINES = 3
 
@@ -70,6 +73,21 @@ def _mine_grid(mines: frozenset[CellCoord]) -> list[list[bool]]:
     for mine in mines:
         grid[mine.row][mine.col] = True
     return grid
+
+
+def _safe_cells_with_three_adjacent_mines(mines: frozenset[CellCoord]) -> int:
+    """Count safe cells with at least three orthogonal mine neighbours.
+
+    Mines are excluded: H5 constrains the numbers a player could reveal, so only non-mine
+    cells matter.
+    """
+    count = 0
+    for coord in all_coords():
+        if coord in mines:
+            continue
+        if len(mines & _neighbors(coord)) >= _THREE_ADJACENT_THRESHOLD:
+            count += 1
+    return count
 
 
 def _straight_window_count(grid: list[list[bool]], run_length: int) -> int:
@@ -170,7 +188,9 @@ class BoardSummary(BaseModel):
     """Summary vector used to compare observed and simulated mine placements.
 
     The pattern fields are means per board, except ``four_run_rate`` which is the fraction of
-    boards with any orthogonal four-in-a-row mine run.
+    boards with any orthogonal four-in-a-row mine run. ``three_plus_safe_rate`` is the fraction
+    of safe (non-mine) cells with at least three orthogonal mine neighbours, averaged over
+    boards; H5 and the observed boards require it to be zero.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -182,6 +202,7 @@ class BoardSummary(BaseModel):
     three_run_rate: float = Field(ge=0.0)
     three_block_rate: float = Field(ge=0.0)
     four_run_rate: float = Field(ge=0.0, le=1.0)
+    three_plus_safe_rate: float = Field(ge=0.0, le=1.0)
     adjacency_rate: float = Field(ge=0.0)
     first_click_neighbor_rate: float | None = None
     first_click_rest_rate: float | None = None
@@ -219,6 +240,7 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
     three_runs = 0
     three_blocks = 0
     four_run_boards = 0
+    three_plus_safe_fraction_sum = 0.0
     adjacency_edges = 0
 
     for board in boards:
@@ -234,6 +256,10 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
         three_blocks += board_three_blocks
         four_run_boards += board_four_run
         adjacency_edges += board_adjacency
+        safe_cells = CELL_COUNT - board.mine_count
+        three_plus_safe_fraction_sum += (
+            _safe_cells_with_three_adjacent_mines(board.mines) / safe_cells
+        )
 
         if board.first_click is not None:
             first_click_boards += 1
@@ -267,6 +293,7 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
         three_run_rate=three_runs / board_count,
         three_block_rate=three_blocks / board_count,
         four_run_rate=four_run_boards / board_count,
+        three_plus_safe_rate=three_plus_safe_fraction_sum / board_count,
         adjacency_rate=adjacency_edges / board_count,
         first_click_neighbor_rate=neighbor_rate,
         first_click_rest_rate=rest_rate,
@@ -286,6 +313,7 @@ def summary_distance(left: BoardSummary, right: BoardSummary) -> float:
         (left.three_run_rate, right.three_run_rate),
         (left.three_block_rate, right.three_block_rate),
         (left.four_run_rate, right.four_run_rate),
+        (left.three_plus_safe_rate, right.three_plus_safe_rate),
         (left.adjacency_rate, right.adjacency_rate),
     ]
     if left.first_click_neighbor_rate is not None and right.first_click_neighbor_rate is not None:
@@ -312,13 +340,20 @@ class HypothesisFit(BaseModel):
 
 
 class GeneratorFitReport(BaseModel):
-    """Comparison of H1-H4 against observed boards."""
+    """Comparison of H1-H5 against observed boards.
+
+    ``best_hypothesis`` is the smallest summary distance. ``selected_hypothesis`` is the rule
+    used for simulation: H5 when available, because H5 is the confirmed current/recorded hard
+    rule and H4's lower distance can come from violating the no-3-adjacent constraint.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     observed_summary: BoardSummary
     candidates: list[HypothesisFit]
     best_hypothesis: GeneratorHypothesis | None = None
+    selected_hypothesis: GeneratorHypothesis | None = None
+    selection_reason: str = ""
     conclusion: str
     first_click_known: bool
     seed: int
@@ -385,14 +420,16 @@ def compare_generator_hypotheses(
     simulations_per_hypothesis: int = 200,
     seed: int = 0,
 ) -> GeneratorFitReport:
-    """Compare observed final boards against H1, H2, H3, and H4 by summary distance.
+    """Compare observed final boards against H1, H2, H3, H4, and H5 by summary distance.
 
     Every game whose final board exposes bombs is accepted, including wins. The observed
     mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4 reuses the
-    H1 clear set and rejects mine placements with an orthogonal four-in-a-row run. When
-    observed first clicks are known, simulations draw from that first-click pool and the
-    first-click neighbourhood statistics participate in the distance; otherwise a uniform
-    first click is used and those statistics are omitted with a warning.
+    H1 clear set and rejects mine placements with an orthogonal four-in-a-row run. H5 reuses
+    the same clear set and additionally rejects any safe cell with three or four adjacent
+    mines, matching the confirmed current/recorded rule. When observed first clicks are known,
+    simulations draw from that first-click pool and the first-click neighbourhood statistics
+    participate in the distance; otherwise a uniform first click is used and those statistics
+    are omitted with a warning.
 
     Raises:
         ValueError: If no observed boards are provided or the simulation count is not positive.
@@ -466,6 +503,33 @@ def compare_generator_hypotheses(
     else:
         conclusion = _INSUFFICIENT_EVIDENCE
 
+    selected = next(
+        (
+            candidate.hypothesis
+            for candidate in candidates
+            if candidate.hypothesis is GeneratorHypothesis.H5
+        ),
+        best.hypothesis,
+    )
+    if selected is GeneratorHypothesis.H5:
+        selection_reason = (
+            "H5 is the confirmed current/recorded hard rule (no safe cell with 3+ adjacent "
+            "mines and no four-in-a-row). It is selected for simulation even when H4 has a "
+            "smaller summary distance; H4 is only the no-four-run proxy."
+        )
+        warnings.append(
+            "H5 is enforced as the current/recorded hard rule; residual 3-run/adjacency "
+            "distance means the placement model is still approximate."
+        )
+    else:
+        selection_reason = "selected because it is the closest summary fit"
+    if selected is not best.hypothesis:
+        warnings.append(
+            f"H4-like summary closest is {best.hypothesis.value}, but "
+            f"{selected.value} is selected because it satisfies the confirmed no-3-adjacent "
+            "constraint."
+        )
+
     if any(abs(candidate.distance - best.distance) <= _TIE_EPSILON for candidate in others):
         warnings.append("at least two hypotheses have the same summary distance")
 
@@ -473,6 +537,8 @@ def compare_generator_hypotheses(
         observed_summary=observed_summary,
         candidates=candidates,
         best_hypothesis=best.hypothesis,
+        selected_hypothesis=selected,
+        selection_reason=selection_reason,
         conclusion=conclusion,
         first_click_known=first_click_known,
         seed=seed,

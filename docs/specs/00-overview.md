@@ -35,16 +35,23 @@ is profitable under optimal play.
   cash-out is still a net loss, just smaller than a bomb loss — this risk/reward trade-off is
   central to the game.
 - A perfect clear means every safe cell was opened; it earns the extra bonus.
-- Opening a cell whose number is 0 flood-fills orthogonally, like classic minesweeper: it opens
-  connected zero cells and their numbered border. All auto-opened cells add their rewards.
+- Opening a zero reveals **only that cell**: there is no flood fill; every other cell must be
+  opened separately by the player.
 - The bot shows the whole final board after every round end (loss, cash-out, or perfect clear):
   green cells were opened by the player, gray cells are the remaining safe cells, and red cells
   are mines. This makes mine count and perfect clear derivable from a complete board.
-- The first click is always safe; whether it opens one cell or an area is unresolved (Q13).
+- The first click opens all **3 guaranteed-clear cells**; the board is generated on that first
+  click. `SINGLE` is a legacy hypothesis only (Q13, Q19).
 - Cell rewards depend partly on the bet; the exact fixed/scaled split is fitted (Q14).
 - Across 131 reconstructed final boards there is **no orthogonal run of 4+ mines**, and
   3-runs/3-of-4 2x2 blocks are less frequent than a uniform placement; plain adjacency is normal.
-  H4 (no four-in-a-row) is the best-fitting generator, with residual anti-cluster (Q16).
+  H4 (no four-in-a-row) is a proxy for the stronger H5 constraint.
+- **The 131 recorded video boards and the current live version are the hardened version: both
+  forbid any safe cell with 3 or 4 adjacent mines** (hard H5) and have no four-in-a-row mine run.
+  Across 2539 safe cells the number distribution is only 0/1/2. A much older version, long before
+  the recording, could show number 3.
+- Live numbers are color-coded: 0 = no digit, 1 = blue, 2 = purple, 3 = red; 3 is unused in the
+  hardened version. Generator/solver rules must be version-aware.
 - The sample has 81 nine-mine and 50 eight-mine boards; the newest time bucket is all nine-mine.
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
   early, some mid-round, some at the end.
@@ -79,22 +86,25 @@ is profitable under optimal play.
 
 | ID | Question | Impact | Resolution |
 |----|----------|--------|------------|
-| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit H1-H4; H4 best but clear-set placement remains unidentifiable from final boards |
+| Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Fit H1-H5; H5 is the current hard rule; clear-set placement remains partly unidentifiable from final boards |
 | Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
 | Q3 | ~~Do gray post-loss cells show reward icons?~~ Resolved from the sample fixtures: yes. | Vision and reward stats | Confirmed |
 | Q4 | Is mine count independent of bet/size/era? | Generator, EV | Sample 81 nine / 50 eight; newest bucket all nine; era-confounded |
 | Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Observed: 9-mine wins pay about +0.34 bet more; perfect-clear coefficient is positive but not significant after reward counts; small sample |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
-| Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | Fit hypotheses |
+| Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | First click opens the 3 clear cells; confirmed |
 | Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
 | Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts; sample diagnostic is ~1.32, outside the developer band |
 | Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Per-bet coefficient ~0.26 in the sample; not significant after counts |
 | Q11 | ~~On a cash-out, does the final board show unopened safe cells?~~ Resolved: the bot shows the whole board after every round end. | Vision, end-reason detection | Confirmed |
 | Q12 | ~~Does cash-out pay accumulated only?~~ Resolved: yes, accumulated only. | Profitability | Confirmed |
-| Q13 | Does the first click open one cell or the 3-cell clear area? | Generator, EV | Fit on early boards |
+| Q13 | ~~Does the first click open one cell or the 3-cell clear area?~~ Resolved: it opens the 3 clear cells. | Generator, EV | Confirmed |
 | Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
-| Q15 | Are flood-filled cells colored/counted as player-opened, and do they award rewards? | Payout features, perfect clear, EV | Calibrate on frames and payouts |
-| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four-in-a-row is best; residual 3-run/2x2 suppression suggests a soft H5 |
+| Q15 | ~~Are flood-filled cells colored/counted as player-opened?~~ Resolved: there is no flood fill; opening a zero reveals only that cell. | Payout features, perfect clear, EV | Confirmed |
+| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four is a proxy; H5 no-3-adjacent is the current hard rule |
+| Q17 | Does the current/recorded version forbid any safe cell with 3+ adjacent mines? | Generator, EV | Confirmed on all 131 boards; H5 hard constraint; older version could show 3 |
+| Q18 | Are live number colors and rules version-dependent? | Solver, generator | 0 none, 1 blue, 2 purple, 3 red; 3 unused in current; older version allowed 3 |
+| Q19 | ~~Does the live first click open the 3 clear cells, and does live flood fill?~~ Resolved: first click opens 3; no flood fill. | Solver, generator, EV | Confirmed |
 
 Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised
 to the user.

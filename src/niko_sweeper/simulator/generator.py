@@ -16,7 +16,9 @@ from niko_sweeper.simulator.types import (
 _CORNER_DEGREE = 2
 _EDGE_DEGREE = 3
 _FOUR_RUN_LENGTH = 4
+_THREE_ADJACENT_THRESHOLD = 3
 _H4_MAX_ATTEMPTS = 1000
+_H5_MAX_ATTEMPTS = 100_000
 
 
 def _run_windows(run_length: int) -> tuple[int, ...]:
@@ -88,8 +90,55 @@ def _neighbors(coord: CellCoord) -> tuple[CellCoord, ...]:
     return tuple(sorted(result, key=lambda candidate: candidate.index))
 
 
+_NEIGHBOR_MASKS: tuple[int, ...] = tuple(
+    sum(1 << neighbor.index for neighbor in _neighbors(coord)) for coord in all_coords()
+)
+
+
 def _neighbor_count(coord: CellCoord) -> int:
     return len(_neighbors(coord))
+
+
+def _has_three_adjacent_safe_cell(mines: frozenset[CellCoord]) -> bool:
+    """Return whether any safe (non-mine) cell has at least three mine neighbours.
+
+    Mines themselves are ignored: a mine surrounded by other mines does not violate H5, only
+    a clickable cell would reveal a forbidden number.
+    """
+    mine_mask = _mines_mask(mines)
+    for index, neighbor_mask in enumerate(_NEIGHBOR_MASKS):
+        if mine_mask & (1 << index):
+            continue
+        if (mine_mask & neighbor_mask).bit_count() >= _THREE_ADJACENT_THRESHOLD:
+            return True
+    return False
+
+
+def _sample_mines_without_four_run_or_three_adjacent(
+    available: list[CellCoord],
+    mine_count: int,
+    rng: random.Random,
+) -> frozenset[CellCoord]:
+    """Rejection-sample a mine placement with no four-run and no safe 3+ cell.
+
+    Both constraints belong to H5: an orthogonal run of four mines and a safe cell with
+    three or four adjacent mines are each forbidden.
+
+    Raises:
+        RuntimeError: If no valid placement is found within the bounded attempt budget. The
+            generator never falls back to an invalid placement.
+    """
+    for _ in range(_H5_MAX_ATTEMPTS):
+        mines = frozenset(rng.sample(available, mine_count))
+        if _has_four_run(mines):
+            continue
+        if _has_three_adjacent_safe_cell(mines):
+            continue
+        return mines
+    raise RuntimeError(
+        f"could not sample an H5 board without a four-in-a-row mine run or a safe cell with "
+        f"three or more adjacent mines after {_H5_MAX_ATTEMPTS} attempts"
+    )
 
 
 def _cell_weight(coord: CellCoord, config: GeneratorConfig) -> float:
@@ -135,7 +184,11 @@ def _clear_set(
     coords = all_coords()
     others = [coord for coord in coords if coord != first_click]
 
-    if config.hypothesis in (GeneratorHypothesis.H1, GeneratorHypothesis.H4):
+    if config.hypothesis in (
+        GeneratorHypothesis.H1,
+        GeneratorHypothesis.H4,
+        GeneratorHypothesis.H5,
+    ):
         extra = rng.sample(others, 2)
     elif config.hypothesis is GeneratorHypothesis.H2:
         extra = rng.sample(list(_neighbors(first_click)), 2)
@@ -168,8 +221,8 @@ def generate_round(
 
     Raises:
         ValueError: If ``first_click`` is outside the board or the probability is invalid.
-        RuntimeError: If H4 cannot find a mine placement without a four-in-a-row run within
-            the bounded attempt budget.
+        RuntimeError: If H4 or H5 cannot find a valid mine placement within its bounded
+            attempt budget.
     """
     if not 0.0 <= diamond_probability <= 1.0:
         raise ValueError("diamond_probability must be in [0, 1]")
@@ -183,6 +236,8 @@ def generate_round(
     mine_count = _mine_count(config, rng)
     if config.hypothesis is GeneratorHypothesis.H4:
         mines = _sample_mines_without_four_run(available, mine_count, rng)
+    elif config.hypothesis is GeneratorHypothesis.H5:
+        mines = _sample_mines_without_four_run_or_three_adjacent(available, mine_count, rng)
     else:
         mines = frozenset(rng.sample(available, mine_count))
 
