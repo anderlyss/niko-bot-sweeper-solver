@@ -173,9 +173,10 @@ size and fit statistics.
   helper exists, but dynamic Kelly sizing is not yet integrated into the report (see
   `IMPROVEMENTS.md`).
 - On the 131-game sample with the modal 25,000 bet and 20 games/hour, observed play averages
-  -12,481/game (-249,626/hour). With no flood, the H2 3-clear first click, and selected H5, the
-  best of the three seeded strategies is EVGreedyCashOut at about -7,740/game (-154,802/hour);
-  all three remain negative. Treat this as a sample/model estimate, not a proof.
+  -12,481/game (-249,626/hour). After reward correction and manual verification, the best of the
+  three seeded strategies with no flood, H2 clear set, and H5 is EVGreedyCashOut at about
+  -7,619/game (-152,387/hour); all three remain negative. Treat this as a sample/model estimate,
+  not a proof.
 - Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
   premium within `[1.167, 1.20]`.
 

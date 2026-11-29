@@ -48,13 +48,12 @@ games, then helps a human decide whether and how to play.
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
 current H5 generator (no four-run, no safe cell with 3+ adjacent mines) are implemented. The
 confirmed sample crop was processed into 131 validated games; raw videos and exports stay local.
-The desktop shell, Import, Review, Games, live Solver, and Analytics screens are available;
-Settings and packaging remain.
+The desktop shell, Import, Review, Verify, Games, live Solver, and Analytics screens are
+available; Settings and packaging remain.
 
-On the sample, observed play loses about 12.5k per game; with the confirmed H2 clear set the
-best simulated H5 policy is still negative (about -7.7k per game at the modal 25k bet,
--155k/hour at 20 games/hour). The conclusion is that the game is not profitable at a normal pace
-under these assumptions; exact numbers remain sample- and model-dependent.
+On the verified sample, observed play loses about 12.5k per game; the best simulated H5 policy
+is EVGreedyCashOut at about -7.6k/game (-152k/hour at 20 games/hour), still negative. Exact
+numbers remain sample- and model-dependent.
 
 ## What it will do
 
@@ -86,8 +85,8 @@ uv run niko-sweeper
 uv run pytest
 ```
 
-The desktop shell, Import, Review, Games, Solver, and Analytics screens are available. Settings
-and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
+The desktop shell, Import, Review, Verify, Games, Solver, and Analytics screens are available.
+Settings and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
 
 ## Architecture
 

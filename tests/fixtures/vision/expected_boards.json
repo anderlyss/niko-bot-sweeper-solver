@@ -2,27 +2,49 @@
   "board_boom.png": {
     "header": "BOMB",
     "header_text": "BOOM!",
-    "wallet": [0, -25000],
-    "grid": ["XXXX", "XXXR", "RRXX", "RXXR", "GXXX", "GRRX", "GRRX"],
+    "wallet": [
+      0,
+      -25000
+    ],
+    "grid": [
+      "XXXX",
+      "XXXR",
+      "RRXX",
+      "RXXR",
+      "GXXX",
+      "GRRX",
+      "GRRX"
+    ],
     "red_count": 9,
     "rewards": {
       "0,0": "money_bag",
-      "3,0": "diamond",
+      "3,0": "money_bag",
       "3,2": "money_bag",
-      "0,4": "diamond"
+      "0,4": "money_bag"
     }
   },
   "board_perfect.png": {
     "header": "PERFECT_CLEAR",
     "header_text": "Perfect Clear!",
-    "wallet": [53718, 28718],
-    "grid": ["GGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GRGG", "RGGR"],
+    "wallet": [
+      53718,
+      28718
+    ],
+    "grid": [
+      "GGGG",
+      "RGRG",
+      "RGGR",
+      "GRGR",
+      "GGGG",
+      "GRGG",
+      "RGGR"
+    ],
     "red_count": 9,
     "rewards": {
-      "0,0": "diamond",
+      "0,0": "money_bag",
       "1,0": "money_bag",
       "3,0": "money_bag",
-      "3,4": "diamond"
+      "3,4": "money_bag"
     }
   }
 }

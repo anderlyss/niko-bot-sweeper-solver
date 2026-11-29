@@ -118,6 +118,46 @@ def test_green_cell_with_diamond_content() -> None:
     assert observation.reward_confidence > 0.5
 
 
+def test_blue_one_digit_does_not_turn_a_bag_into_a_diamond() -> None:
+    tile = solid_tile((30, 150, 70))
+    tile[10:22, 6:20] = BAG_PATCH
+    tile[8:24, 34:38] = (60, 140, 240)
+
+    observation = classify_cell(tile, CellCoord(col=0, row=0))
+
+    assert observation.state is DetectedState.OPENED
+    assert observation.reward is RewardType.MONEY_BAG
+    assert observation.reward_confidence > 0.5
+
+
+def test_cyan_diamond_slightly_right_of_centre_is_a_diamond() -> None:
+    tile = solid_tile((30, 150, 70))
+    tile[8:24, 34:46] = (40, 170, 220)
+
+    observation = classify_cell(tile, CellCoord(col=0, row=0))
+
+    assert observation.reward is RewardType.DIAMOND
+
+
+def test_purple_diamond_without_gold_is_a_diamond() -> None:
+    tile = solid_tile((30, 150, 70))
+    tile[10:22, 8:20] = (140, 70, 200)
+
+    observation = classify_cell(tile, CellCoord(col=0, row=0))
+
+    assert observation.reward is RewardType.DIAMOND
+
+
+def test_bag_with_purple_two_stays_a_bag() -> None:
+    tile = solid_tile((30, 150, 70))
+    tile[10:22, 6:20] = BAG_PATCH
+    tile[8:24, 34:38] = (140, 60, 200)
+
+    observation = classify_cell(tile, CellCoord(col=0, row=0))
+
+    assert observation.reward is RewardType.MONEY_BAG
+
+
 def test_gray_cell_with_bag_content() -> None:
     observation = classify_cell(
         tile_with_patch((80, 80, 90), BAG_PATCH, 12),

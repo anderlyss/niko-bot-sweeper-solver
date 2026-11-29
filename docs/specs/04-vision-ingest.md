@@ -24,8 +24,9 @@ analytics; cell numbers are intentionally not required.
 - Grid rows are found from thin vertical fill runs at `x+6`; a board is accepted only when all
   28 cells have a known fill, content is present in at least 27 cells, the red count is 8 or 9,
   and at least one opened cell exists.
-- Rewards are classified from icon-color pixels: cyan identifies a diamond, gold/purple
-  identifies a bag or a cell with a visible reward/number. Gray cells do show reward icons.
+- Rewards are classified from icon-color pixels in the **left** part of the cell: cyan is a
+  diamond, gold is a money bag. The number is on the right; a blue/cyan `1` must not be counted
+  as a diamond. Gray cells do show reward icons.
 - The geometry and thresholds are calibrated for this recording/resolution/crop. A different
   resolution or Discord layout needs recalibration before ingest.
 
@@ -40,10 +41,11 @@ analytics; cell numbers are intentionally not required.
    by ±2 px; invalid boards are rejected with a reason. Multiple boards in one frame are
    supported and sorted by top.
 4. **Cell parsing.** Each cell is classified as opened, post-loss (gray), or bomb by its modal
-   fill. Reward icons are classified as bag/diamond by color content. A cell without a confident
-   reward is flagged; the game is rejected rather than inventing a reward. Cell numbers are not
-   read in this stage, so `adjacent_mines=None`; final-board analytics do not need them. The live
-   Solver uses a separate screenshot/manual path.
+   fill. Reward icons are classified as bag/diamond by colour content in the left part of the
+   cell; the right side is reserved for the number, so a blue/cyan `1` cannot become a diamond.
+   A cell without a confident reward is flagged; the game is rejected rather than inventing a
+   reward. Cell numbers are not read in this stage, so `adjacent_mines=None`; final-board
+   analytics do not need them. The live Solver uses a separate screenshot/manual path.
 5. **Chat OCR.** RapidOCR reads bands relative to the board top: header above, Wallet below,
    player command line above the header. Parsers are conservative and keep raw text.
 6. **Outcome and money.** The test environment resets the balance to the bet before a round:

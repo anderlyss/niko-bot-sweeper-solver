@@ -433,7 +433,9 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
 
 
 def _read_reward(tile: np.ndarray) -> RewardType:
-    red, green, blue = tile[..., 0], tile[..., 1], tile[..., 2]
+    # Only the left side carries the bag/diamond; the colour-coded number is on the right.
+    reward_tile = tile[:, : tile.shape[1] // 2]
+    red, green, blue = reward_tile[..., 0], reward_tile[..., 1], reward_tile[..., 2]
     gold_pixels = int(
         np.count_nonzero(
             (red > GOLD_MIN_RED)
@@ -452,9 +454,16 @@ def _read_reward(tile: np.ndarray) -> RewardType:
             & (red < CYAN_MAX_RED)
         )
     )
-    if (
-        cyan_pixels >= DIAMOND_MIN_CYAN_PIXELS
-        and cyan_pixels >= gold_pixels * DIAMOND_MIN_CYAN_TO_GOLD_RATIO
-    ):
+    if gold_pixels >= DIAMOND_MIN_CYAN_PIXELS and gold_pixels >= cyan_pixels:
+        return RewardType.MONEY_BAG
+    purple_pixels = int(
+        np.count_nonzero(
+            (red > PURPLE_MIN_RED)
+            & (blue > PURPLE_MIN_BLUE)
+            & ((blue - green) > PURPLE_MIN_BLUE_OVER_GREEN)
+            & ((red - green) > PURPLE_MIN_RED_OVER_GREEN)
+        )
+    )
+    if max(cyan_pixels, purple_pixels) >= DIAMOND_MIN_CYAN_PIXELS:
         return RewardType.DIAMOND
     return RewardType.MONEY_BAG

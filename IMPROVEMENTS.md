@@ -44,6 +44,17 @@ prioritized by the user later.
   with the generator's prior; a separate belief prior would allow robustness analysis.
 - **H3 weights are a placeholder.** Corner/edge/interior weights are a hypothesis to fit, not an
   observed rule.
+- **Reward classifier counted digits as rewards.** The final-board detector counted cyan/purple
+  over the whole cell, so a bag with a blue/cyan 1 or a purple diamond with a 2 was wrong. It now
+  reads the bag/diamond icon on the left, uses full-cell cyan only when no gold is present, and
+  treats purple as a diamond when no gold is present. The 131 verified boards contain 2483 bags
+  and 56 diamonds; 15 manual corrections are audited. The corrected report gives best H5
+  EVGreedyCashOut -7,619/game (-152,387/hour), still negative. All pre-fix diamond/EV figures
+  are invalid; the live detector was fixed the same way.
+- **Auto-detection now matches all 2539 verified cell rewards.** The two apparent residual
+  mismatches in game `aaaaa7c3…` were cyan diamonds with a purple 2 that were missed during the
+  manual pass; the detector was right and the user confirmed both. The visual review/template
+  path is still required for a fresh ingest.
 - **H2 clear set is confirmed.** Four live screenshots, three with only the automatic 3 cells
   open, show the first click plus two orthogonal neighbours. H1 (arbitrary cells) is legacy. The
   131 final boards still cannot identify the clear set on their own; the live screenshots are the
@@ -109,9 +120,9 @@ prioritized by the user later.
 - **Per-bet fit is constrained and approximate.** The model uses a fixed 1.18 diamond multiplier;
   the sample diagnostic ratio is ~1.32. Small-sample warnings and the negative base are real and
   must be read before treating EV/hour as final.
-- **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; with
-  no-flood/H2-CLEAR_SET/H5 the best simulated EVGreedy policy is about -7.7k/game at a 25k bet
-  (-155k/hour at 20 games/hour), still negative. This is a sample estimate, not a proof about
+- **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet. On the
+  verified 131 boards, the best H5 EVGreedyCashOut is about -7.6k/game (-152k/hour at 20/h);
+  the payout fit still has a small-sample warning. This is a sample estimate, not a proof about
   future versions.
 - **Generator fitting is limited by final boards.** Generator fitting now uses all final boards
   with bombs (wins and losses), but the first click is still unknown on those boards, so the

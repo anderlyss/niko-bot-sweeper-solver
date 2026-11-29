@@ -128,9 +128,10 @@ Four live screenshots, three with only the automatic 3 open cells, show the clea
 first click plus two orthogonal neighbours. Replace the legacy H1 clear set with H2 in H4/H5,
 make the current H5 config the default, and rerun the generator fit, report, and EV.
 
-**Status:** implemented (uncommitted): H4/H5 use H2; H5 is closest (0.438) and selected; the
-best H5 EVGreedy is -7,740/game (-154,802/hour) at 25k/20 games/hour, still negative. Fast tests
-and mypy pass; the H2 evidence is in `docs/specs/04`.
+**Status:** committed in `a73d7a6`: H4/H5 use H2; H5 is closest (0.438) and selected. After the
+reward-classification fix and manual verification of all 131 boards, the best H5 policy is
+-7,619/game (-152,387/hour) at 25k/20 games/hour, still negative. Fast tests and mypy pass; the
+H2 evidence is in `docs/specs/04`.
 
 **Acceptance:** H4/H5 clear-set invariants; H2 screenshots reproduced as a rule; real report/EV
 rerun; no H1 left in current generator docs.
@@ -153,7 +154,8 @@ Sub-stages:
 
 - **6A — shell and Import.** PySide6 window, navigation, theme, AppContext/DB wiring, video/crop/cuts
   import form, preview overlay, background ingest with progress/cancel, job history.
-- **6B — Review and Games.** Low-confidence review queue, editable board/fields, corrections audit,
+- **6B — Review, Verify, and Games.** Low-confidence review queue, editable board/fields,
+  corrections audit, side-by-side source-frame/board Verify screen with verified marks, and a
   games table/filter/detail/export.
 - **6C — Solver and Analytics.** Live screenshot/clipboard import and manual-number solver with
   probabilities/EV; the live/current rules (no flood, 3-clear first click, 0/1/2 digits,
@@ -163,9 +165,10 @@ Sub-stages:
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
-audit trail, and a Games table with filters/detail/JSONL export. 6C implemented: live
-screenshot/clipboard detection, editable numbers, exact solver hints, and Analytics with the
-H5/per-bet model. Settings and the manual E2E/packaging pass remain for 6D/7.
+audit trail, Verify screen with side-by-side source/board comparison and verified marks, and a
+Games table with filters/detail/JSONL export. 6C implemented: live screenshot/clipboard
+detection, editable numbers, exact solver hints, and Analytics with the H5/per-bet model.
+Settings and the manual E2E/packaging pass remain for 6D/7.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

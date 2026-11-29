@@ -211,8 +211,14 @@ def classify_cell(cell_rgb: np.ndarray, coord: CellCoord) -> CellObservation:
     elif state is DetectedState.UNKNOWN:
         reward, reward_confidence = None, 0.0
     else:
-        gold, cyan, purple = _content_counts(cell_rgb)
-        reward, reward_confidence = _reward_from_content(gold, cyan, purple)
+        # The reward icon occupies the left part of the cell; the number sits to its right.
+        # Counting the whole tile lets a blue/cyan digit 1 masquerade as a cyan diamond.
+        reward_region = cell_rgb[:, : cell_rgb.shape[1] // 2]
+        gold, _, purple = _content_counts(reward_region)
+        # A cyan diamond icon can sit slightly right of centre; a cyan number 1 on a bag
+        # never wins because the left-side gold bag is checked first.
+        _, cyan_full, _ = _content_counts(cell_rgb)
+        reward, reward_confidence = _reward_from_content(gold, cyan_full, purple)
 
     return CellObservation(
         coord=coord,
@@ -386,13 +392,18 @@ def _reward_from_content(
     cyan: int,
     purple: int,
 ) -> tuple[RewardType | None, float]:
-    if cyan >= DIAMOND_CYAN_MIN:
-        confidence = min(1.0, 0.5 + (cyan - DIAMOND_CYAN_MIN) / (4 * DIAMOND_CYAN_MIN))
-        return RewardType.DIAMOND, confidence
-    combined = gold + purple
-    if combined >= BAG_GOLD_PURPLE_MIN:
-        confidence = min(1.0, 0.5 + (combined - BAG_GOLD_PURPLE_MIN) / (4 * BAG_GOLD_PURPLE_MIN))
+    # Gold is the bag icon. Diamonds are cyan or purple; a purple number 2 can bleed into
+    # the left half, but a bag with that number still has its gold icon, so gold wins.
+    if gold >= BAG_GOLD_PURPLE_MIN:
+        confidence = min(1.0, 0.5 + (gold - BAG_GOLD_PURPLE_MIN) / (4 * BAG_GOLD_PURPLE_MIN))
         return RewardType.MONEY_BAG, confidence
+    diamond_pixels = max(cyan, purple)
+    if diamond_pixels >= DIAMOND_CYAN_MIN:
+        confidence = min(
+            1.0,
+            0.5 + (diamond_pixels - DIAMOND_CYAN_MIN) / (4 * DIAMOND_CYAN_MIN),
+        )
+        return RewardType.DIAMOND, confidence
     return None, 0.0
 
 
