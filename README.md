@@ -46,14 +46,15 @@ games, then helps a human decide whether and how to play.
 ## Status
 
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
-current H5 generator (no four-run, no safe cell with 3+ adjacent mines) are implemented. The
-confirmed sample crop was processed into 131 validated games; raw videos and exports stay local.
+current H5 hard generator plus the H6 soft anti-cluster fit are implemented. The confirmed
+sample crop was processed into 131 manually verified games; raw videos and exports stay local.
 The desktop shell, Import, Review, Verify, Games, live Solver, and Analytics screens are
 available; Settings and packaging remain.
 
-On the verified sample, observed play loses about 12.5k per game; the best simulated H5 policy
-is EVGreedyCashOut at about -7.6k/game (-152k/hour at 20 games/hour), still negative. Exact
-numbers remain sample- and model-dependent.
+On the verified sample, observed play loses about 12.5k per game; with the H6 soft generator
+the best simulated policy is EVGreedyCashOut at about -8.9k/game (-178k/hour at 20 games/hour),
+still negative. H5 remains the hard rule; H6 is a statistical fit, not the confirmed original
+algorithm. Exact numbers remain sample- and model-dependent.
 
 ## What it will do
 

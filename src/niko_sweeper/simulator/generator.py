@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Callable, Iterable
 
@@ -19,6 +20,8 @@ _FOUR_RUN_LENGTH = 4
 _THREE_ADJACENT_THRESHOLD = 3
 _H4_MAX_ATTEMPTS = 1000
 _H5_MAX_ATTEMPTS = 100_000
+_H6_MAX_ATTEMPTS = 100_000
+_THREE_RUN_LENGTH = 3
 
 
 def _run_windows(run_length: int) -> tuple[int, ...]:
@@ -40,6 +43,7 @@ def _run_windows(run_length: int) -> tuple[int, ...]:
 
 
 _FOUR_RUN_WINDOWS = _run_windows(_FOUR_RUN_LENGTH)
+_THREE_RUN_WINDOWS = _run_windows(_THREE_RUN_LENGTH)
 
 
 def _mines_mask(mines: Iterable[CellCoord]) -> int:
@@ -57,6 +61,15 @@ def _has_four_run(mines: frozenset[CellCoord]) -> bool:
     """
     mask = _mines_mask(mines)
     return any(mask & window == window for window in _FOUR_RUN_WINDOWS)
+
+
+def _count_three_runs(mines: frozenset[CellCoord]) -> int:
+    """Return the number of orthogonal three-cell windows filled entirely with mines.
+
+    Windows may overlap, so a longer mine run contributes one window per three-cell slice.
+    """
+    mask = _mines_mask(mines)
+    return sum(mask & window == window for window in _THREE_RUN_WINDOWS)
 
 
 def _sample_mines_without_four_run(
@@ -141,6 +154,35 @@ def _sample_mines_without_four_run_or_three_adjacent(
     )
 
 
+def _sample_mines_h6(
+    available: list[CellCoord],
+    mine_count: int,
+    rng: random.Random,
+    soft_three_run_lambda: float,
+) -> frozenset[CellCoord]:
+    """Rejection-sample an H5-valid placement with a soft three-run penalty.
+
+    Each candidate is drawn from the H5 distribution and accepted with probability
+    ``exp(-lambda * n3)``, where ``n3`` is the number of orthogonal three-run mine windows. A
+    zero lambda accepts every H5 candidate and therefore reproduces the H5 distribution exactly.
+
+    Raises:
+        RuntimeError: If no candidate is accepted within the bounded attempt budget. The
+            generator never falls back to an unweighted or invalid placement.
+    """
+    for _ in range(_H6_MAX_ATTEMPTS):
+        mines = _sample_mines_without_four_run_or_three_adjacent(available, mine_count, rng)
+        if soft_three_run_lambda == 0.0:
+            return mines
+        three_runs = _count_three_runs(mines)
+        if rng.random() < math.exp(-soft_three_run_lambda * three_runs):
+            return mines
+    raise RuntimeError(
+        f"could not sample an H6 board after {_H6_MAX_ATTEMPTS} attempts with "
+        f"lambda={soft_three_run_lambda}"
+    )
+
+
 def _cell_weight(coord: CellCoord, config: GeneratorConfig) -> float:
     count = _neighbor_count(coord)
     if count == _CORNER_DEGREE:
@@ -190,6 +232,7 @@ def _clear_set(
         GeneratorHypothesis.H2,
         GeneratorHypothesis.H4,
         GeneratorHypothesis.H5,
+        GeneratorHypothesis.H6,
     ):
         extra = rng.sample(list(_neighbors(first_click)), 2)
     else:
@@ -221,7 +264,7 @@ def generate_round(
 
     Raises:
         ValueError: If ``first_click`` is outside the board or the probability is invalid.
-        RuntimeError: If H4 or H5 cannot find a valid mine placement within its bounded
+        RuntimeError: If H4, H5, or H6 cannot find a valid mine placement within its bounded
             attempt budget.
     """
     if not 0.0 <= diamond_probability <= 1.0:
@@ -238,6 +281,13 @@ def generate_round(
         mines = _sample_mines_without_four_run(available, mine_count, rng)
     elif config.hypothesis is GeneratorHypothesis.H5:
         mines = _sample_mines_without_four_run_or_three_adjacent(available, mine_count, rng)
+    elif config.hypothesis is GeneratorHypothesis.H6:
+        mines = _sample_mines_h6(
+            available,
+            mine_count,
+            rng,
+            config.soft_three_run_lambda,
+        )
     else:
         mines = frozenset(rng.sample(available, mine_count))
 

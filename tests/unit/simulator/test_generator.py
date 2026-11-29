@@ -30,6 +30,17 @@ def has_four_run(mines: frozenset[CellCoord]) -> bool:
     return False
 
 
+def count_three_runs(mines: frozenset[CellCoord]) -> int:
+    count = 0
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS - 2):
+            count += all(CellCoord(col=col + step, row=row) in mines for step in range(3))
+    for col in range(BOARD_COLS):
+        for row in range(BOARD_ROWS - 2):
+            count += all(CellCoord(col=col, row=row + step) in mines for step in range(3))
+    return count
+
+
 def has_three_adjacent_safe_cell(mines: frozenset[CellCoord]) -> bool:
     for coord in all_coords():
         if coord in mines:
@@ -77,7 +88,7 @@ def test_generator_invariants(
         }
         if hypothesis is GeneratorHypothesis.H4:
             assert not has_four_run(generated.mines)
-        if hypothesis is GeneratorHypothesis.H5:
+        if hypothesis in (GeneratorHypothesis.H5, GeneratorHypothesis.H6):
             assert not has_four_run(generated.mines)
             assert not has_three_adjacent_safe_cell(generated.mines)
 
@@ -113,6 +124,82 @@ def test_h5_reuses_the_h2_clear_set() -> None:
         assert h2.clear_cells == h5.clear_cells
         for coord in h5.clear_cells - {first_click}:
             assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
+
+
+@pytest.mark.parametrize("first_click", FIRST_CLICKS)
+def test_h6_never_has_four_run_or_three_adjacent_safe_cell(first_click: CellCoord) -> None:
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H6)
+    for seed in range(40):
+        generated = generate_round(config, first_click, random.Random(seed))
+
+        assert generated.mine_count in (8, 9)
+        assert len(generated.mines) == generated.mine_count
+        assert len(generated.clear_cells) == 3
+        assert generated.first_click == first_click
+        assert generated.clear_cells.isdisjoint(generated.mines)
+        assert not has_four_run(generated.mines)
+        assert not has_three_adjacent_safe_cell(generated.mines)
+
+
+def test_h6_reuses_the_h2_clear_set() -> None:
+    first_click = CellCoord(col=2, row=0)
+    for seed in range(20):
+        h2 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H2),
+            first_click,
+            random.Random(seed),
+        )
+        h6 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H6),
+            first_click,
+            random.Random(seed),
+        )
+        assert h2.clear_cells == h6.clear_cells
+        for coord in h6.clear_cells - {first_click}:
+            assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
+
+
+def test_h6_is_deterministic_for_a_fixed_seed() -> None:
+    first_click = CellCoord(col=1, row=3)
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H6)
+    for seed in range(20):
+        first = generate_round(config, first_click, random.Random(seed))
+        second = generate_round(config, first_click, random.Random(seed))
+
+        assert first == second
+
+
+@pytest.mark.parametrize("first_click", FIRST_CLICKS)
+def test_h6_lambda_zero_reproduces_h5(first_click: CellCoord) -> None:
+    h5 = GeneratorConfig(hypothesis=GeneratorHypothesis.H5)
+    h6 = GeneratorConfig(hypothesis=GeneratorHypothesis.H6, soft_three_run_lambda=0.0)
+    for seed in range(25):
+        expected = generate_round(h5, first_click, random.Random(seed), diamond_probability=0.2)
+        actual = generate_round(h6, first_click, random.Random(seed), diamond_probability=0.2)
+
+        assert actual == expected
+
+
+def test_h6_positive_lambda_reduces_average_three_runs() -> None:
+    first_click = CellCoord(col=1, row=3)
+    unweighted = GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H6,
+        soft_three_run_lambda=0.0,
+    )
+    weighted = GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H6,
+        soft_three_run_lambda=1.0,
+    )
+    unweighted_runs = [
+        count_three_runs(generate_round(unweighted, first_click, random.Random(seed)).mines)
+        for seed in range(400)
+    ]
+    weighted_runs = [
+        count_three_runs(generate_round(weighted, first_click, random.Random(seed)).mines)
+        for seed in range(400)
+    ]
+
+    assert sum(weighted_runs) / len(weighted_runs) < sum(unweighted_runs) / len(unweighted_runs)
 
 
 def test_h5_is_deterministic_for_a_fixed_seed() -> None:
@@ -192,6 +279,15 @@ def test_reward_probability_endpoints() -> None:
 
     assert set(bags.rewards.values()) == {RewardType.MONEY_BAG}
     assert set(diamonds.rewards.values()) == {RewardType.DIAMOND}
+
+
+def test_invalid_soft_three_run_lambda_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_three_run_lambda=-0.1)
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_three_run_lambda=float("inf"))
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_three_run_lambda=float("nan"))
 
 
 def test_invalid_prior_is_rejected() -> None:

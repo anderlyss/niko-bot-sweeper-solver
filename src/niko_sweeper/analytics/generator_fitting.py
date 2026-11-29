@@ -1,4 +1,4 @@
-"""Simulation-based comparison of the H1/H2/H3/H4/H5 board-generation hypotheses.
+"""Simulation-based comparison of the H1/H2/H3/H4/H5/H6 board-generation hypotheses.
 
 Observed final boards provide only the mine set and mine count. The comparison reduces each
 dataset to a small summary vector (mine-count prior, mine rate by cell degree, mine-degree
@@ -33,8 +33,9 @@ _MINE_COUNT_HIGH = 9
 _SEPARATION_ALPHA = 0.05
 _BOOTSTRAP_REPLICATES = 200
 _TIE_EPSILON = 1e-12
+_SELECTION_EPSILON = 1e-9
 _INSUFFICIENT_EVIDENCE = (
-    "insufficient evidence; final boards alone may not distinguish H1/H2/H3/H4/H5"
+    "insufficient evidence; final boards alone may not distinguish H1/H2/H3/H4/H5/H6"
 )
 _THREE_RUN_LENGTH = 3
 _FOUR_RUN_LENGTH = 4
@@ -78,7 +79,7 @@ def _mine_grid(mines: frozenset[CellCoord]) -> list[list[bool]]:
 def _safe_cells_with_three_adjacent_mines(mines: frozenset[CellCoord]) -> int:
     """Count safe cells with at least three orthogonal mine neighbours.
 
-    Mines are excluded: H5 constrains the numbers a player could reveal, so only non-mine
+    Mines are excluded: H5/H6 constrain the numbers a player could reveal, so only non-mine
     cells matter.
     """
     count = 0
@@ -340,12 +341,12 @@ class HypothesisFit(BaseModel):
 
 
 class GeneratorFitReport(BaseModel):
-    """Comparison of H1-H5 against observed boards.
+    """Comparison of H1-H6 against observed boards.
 
     ``best_hypothesis`` is the smallest summary distance. ``selected_hypothesis`` is the rule
-    used for simulation: H5 when available, because H5 is the confirmed current/recorded hard
-    rule. The closest summary fit is reported separately; it is not selected when it violates
-    the confirmed no-3-adjacent constraint.
+    used for simulation: H5, the confirmed current/recorded hard rule, unless H6 has a lower
+    summary distance. H6 is a soft statistical refinement of H5, not a confirmed rule; H5
+    remains the hard baseline. H1-H4 are proxy candidates and are never selected.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -421,39 +422,72 @@ def _select_hypothesis(
     candidates: Sequence[HypothesisFit],
     warnings: list[str],
 ) -> tuple[GeneratorHypothesis | None, str]:
-    """Pick the simulation rule: H5 when present, otherwise the closest summary fit."""
-    selected = next(
-        (
-            candidate.hypothesis
-            for candidate in candidates
-            if candidate.hypothesis is GeneratorHypothesis.H5
-        ),
-        best.hypothesis,
+    """Pick the simulation rule: H6 only when it improves on H5, otherwise H5.
+
+    H6 is a soft statistical refinement of the confirmed H5 hard rule. It is selected only when
+    its summary distance is lower than H5's by more than a small numerical tolerance. H1-H4 are
+    proxy candidates and are never selected, even when their summary distance is smallest.
+    """
+    by_hypothesis = {candidate.hypothesis: candidate for candidate in candidates}
+    h5 = by_hypothesis.get(GeneratorHypothesis.H5)
+    h6 = by_hypothesis.get(GeneratorHypothesis.H6)
+
+    if h5 is None:
+        if h6 is not None:
+            warnings.append(
+                "H5 was absent from the candidates; H6 is used as the closer soft refinement "
+                "of the H5 hard rule."
+            )
+            return (
+                GeneratorHypothesis.H6,
+                "H6 is selected because H5 was unavailable. H6 is a soft statistical refinement "
+                "of H5, not a confirmed hard rule.",
+            )
+        warnings.append("H5 was absent from the candidates and no valid rule was selected.")
+        return (
+            None,
+            "no valid candidate; H1-H4 are proxy hypotheses and cannot be selected",
+        )
+
+    if h6 is not None and h6.distance < h5.distance - _SELECTION_EPSILON:
+        warnings.append(
+            "H6 is a soft statistical refinement of H5, not a confirmed hard rule; H5 remains "
+            "the hard baseline."
+        )
+        return (
+            GeneratorHypothesis.H6,
+            f"H6 is selected because its summary distance ({h6.distance:.4f}) is lower than "
+            f"H5's ({h5.distance:.4f}). H6 keeps every H5 hard constraint and adds a soft "
+            "three-run penalty; it is a statistical refinement, not a confirmed rule, and H5 "
+            "remains the hard baseline.",
+        )
+
+    if h6 is None:
+        improvement = "H6 was not available as a candidate"
+    else:
+        improvement = (
+            f"H6 does not improve on H5 (H5 distance {h5.distance:.4f}, H6 distance "
+            f"{h6.distance:.4f})"
+        )
+
+    if best.hypothesis is GeneratorHypothesis.H5:
+        reason = (
+            f"H5 is selected. {improvement}. H5 is the confirmed current/recorded hard rule "
+            "(H2 clear set, no four-in-a-row, no safe cell with 3+ adjacent mines); H6 is a "
+            "soft statistical refinement, not a confirmed rule."
+        )
+    else:
+        reason = (
+            f"H5 is selected. {improvement}. H5 is the confirmed current/recorded hard rule "
+            "(H2 clear set, no four-in-a-row, no safe cell with 3+ adjacent mines). It is "
+            f"selected for simulation even though {best.hypothesis.value} has a smaller summary "
+            "distance; H1-H4 are proxy candidates and can violate a confirmed constraint."
+        )
+    warnings.append(
+        "H5 is enforced as the current/recorded hard rule; H6 is a soft refinement only, and "
+        "residual 3-run/adjacency distance means the placement model is still approximate."
     )
-    if selected is GeneratorHypothesis.H5:
-        if best.hypothesis is GeneratorHypothesis.H5:
-            reason = (
-                "H5 is both the closest summary fit and the confirmed current/recorded hard "
-                "rule (H2 clear set, no four-in-a-row, no safe cell with 3+ adjacent mines)."
-            )
-        else:
-            reason = (
-                "H5 is the confirmed current/recorded hard rule (H2 clear set, no four-in-a-row, "
-                "no safe cell with 3+ adjacent mines). It is selected for simulation even though "
-                f"{best.hypothesis.value} has a smaller summary distance; that model is only a "
-                "proxy and can violate a confirmed constraint."
-            )
-        warnings.append(
-            "H5 is enforced as the current/recorded hard rule; residual 3-run/adjacency "
-            "distance means the placement model is still approximate."
-        )
-        return selected, reason
-    if selected is not best.hypothesis:
-        warnings.append(
-            f"Summary-closest is {best.hypothesis.value}, but {selected} is selected because "
-            "it satisfies the confirmed no-3-adjacent constraint."
-        )
-    return selected, "selected because it is the closest summary fit"
+    return GeneratorHypothesis.H5, reason
 
 
 def compare_generator_hypotheses(
@@ -461,13 +495,14 @@ def compare_generator_hypotheses(
     simulations_per_hypothesis: int = 200,
     seed: int = 0,
 ) -> GeneratorFitReport:
-    """Compare observed final boards against H1, H2, H3, H4, and H5 by summary distance.
+    """Compare observed final boards against H1-H6 by summary distance.
 
     Every game whose final board exposes bombs is accepted, including wins. The observed
-    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4/H5 reuse the
-    H2 clear set (first click plus two orthogonal neighbours); H4 rejects an orthogonal
+    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4/H5/H6 reuse
+    the H2 clear set (first click plus two orthogonal neighbours); H4 rejects an orthogonal
     four-in-a-row mine run, and H5 also rejects any safe cell with three or four adjacent mines.
-    When observed first clicks are known,
+    H6 adds a soft three-run acceptance penalty on top of the H5 hard constraints; it is a
+    statistical refinement, not a confirmed rule. When observed first clicks are known,
     simulations draw from that first-click pool and the first-click neighbourhood statistics
     participate in the distance; otherwise a uniform first click is used and those statistics
     are omitted with a warning.

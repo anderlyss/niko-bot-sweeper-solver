@@ -3,7 +3,9 @@ import random
 import pytest
 from pydantic import ValidationError
 
+from niko_sweeper.analytics import generator_fitting
 from niko_sweeper.analytics.generator_fitting import (
+    HypothesisFit,
     ObservedBoard,
     compare_generator_hypotheses,
     laplace_mine_prior,
@@ -223,7 +225,7 @@ def test_h5_simulated_boards_have_zero_three_plus_and_four_run() -> None:
     assert summary.four_run_rate == 0.0
 
 
-def test_compare_includes_all_five_hypotheses_and_h5_summary() -> None:
+def test_compare_includes_all_six_hypotheses_and_current_summaries() -> None:
     rng = random.Random(303)
     boards = []
     for _ in range(12):
@@ -243,7 +245,7 @@ def test_compare_includes_all_five_hypotheses_and_h5_summary() -> None:
 
     report = compare_generator_hypotheses(boards, simulations_per_hypothesis=15, seed=5)
 
-    assert len(report.candidates) == 5
+    assert len(report.candidates) == 6
     assert {candidate.hypothesis for candidate in report.candidates} == set(GeneratorHypothesis)
     assert report.observed_summary.three_plus_safe_rate == 0.0
     h5_fit = next(
@@ -251,8 +253,101 @@ def test_compare_includes_all_five_hypotheses_and_h5_summary() -> None:
         for candidate in report.candidates
         if candidate.hypothesis is GeneratorHypothesis.H5
     )
-    assert h5_fit.summary.three_plus_safe_rate == 0.0
-    assert h5_fit.summary.four_run_rate == 0.0
+    h6_fit = next(
+        candidate
+        for candidate in report.candidates
+        if candidate.hypothesis is GeneratorHypothesis.H6
+    )
+    for fit in (h5_fit, h6_fit):
+        assert fit.summary.three_plus_safe_rate == 0.0
+        assert fit.summary.four_run_rate == 0.0
+
+
+def test_h6_is_selected_only_when_its_summary_distance_is_lower() -> None:
+    summary = summarize_boards([board_from_mines(set(list(all_coords())[:8]), None)])
+    warnings: list[str] = []
+    h6 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H6,
+        distance=0.30,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+    candidates = [
+        HypothesisFit(
+            hypothesis=hypothesis,
+            distance=distance,
+            posterior_predictive_p=0.5,
+            summary=summary,
+        )
+        for hypothesis, distance in (
+            (GeneratorHypothesis.H1, 0.90),
+            (GeneratorHypothesis.H2, 0.90),
+            (GeneratorHypothesis.H3, 0.90),
+            (GeneratorHypothesis.H4, 0.90),
+            (GeneratorHypothesis.H5, 0.40),
+            (GeneratorHypothesis.H6, 0.30),
+        )
+    ]
+
+    selected, reason = generator_fitting._select_hypothesis(h6, candidates, warnings)
+
+    assert selected is GeneratorHypothesis.H6
+    assert "lower than H5" in reason
+    assert "H5 remains the hard baseline" in reason
+    assert any("soft statistical refinement" in warning for warning in warnings)
+
+
+def test_h5_remains_selected_when_h6_is_worse_or_tied() -> None:
+    summary = summarize_boards([board_from_mines(set(list(all_coords())[:8]), None)])
+    for h6_distance in (0.40, 0.50):
+        warnings: list[str] = []
+        h5 = HypothesisFit(
+            hypothesis=GeneratorHypothesis.H5,
+            distance=0.40,
+            posterior_predictive_p=0.5,
+            summary=summary,
+        )
+        h6 = HypothesisFit(
+            hypothesis=GeneratorHypothesis.H6,
+            distance=h6_distance,
+            posterior_predictive_p=0.5,
+            summary=summary,
+        )
+
+        selected, reason = generator_fitting._select_hypothesis(h5, [h5, h6], warnings)
+
+        assert selected is GeneratorHypothesis.H5
+        assert "H6 does not improve on H5" in reason
+        assert any("H6 is a soft refinement" in warning for warning in warnings)
+
+
+def test_proxy_candidates_are_never_selected_over_h5() -> None:
+    summary = summarize_boards([board_from_mines(set(list(all_coords())[:8]), None)])
+    warnings: list[str] = []
+    proxy = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H1,
+        distance=0.05,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+    h5 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H5,
+        distance=0.40,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+    h6 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H6,
+        distance=0.50,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+
+    selected, reason = generator_fitting._select_hypothesis(proxy, [proxy, h5, h6], warnings)
+
+    assert selected is GeneratorHypothesis.H5
+    assert "H1" in reason
+    assert "proxy candidates" in reason
 
 
 @pytest.mark.slow
@@ -276,7 +371,7 @@ def test_h5_observed_boards_rank_h5_first() -> None:
 
     report = compare_generator_hypotheses(
         boards,
-        simulations_per_hypothesis=200,
+        simulations_per_hypothesis=1000,
         seed=31,
     )
 

@@ -59,13 +59,14 @@ prioritized by the user later.
   open, show the first click plus two orthogonal neighbours. H1 (arbitrary cells) is legacy. The
   131 final boards still cannot identify the clear set on their own; the live screenshots are the
   evidence.
-- **H5 is now closest and selected.** With H2, H5 has distance 0.438 (H4 0.661, H1 0.523, H3
-  0.716, H2 0.755). H4 violates no3; H5 is both closest and the confirmed current/recorded rule.
-  Its residual 3-run/adjacency distance is still high, so placement is approximate.
-- **Soft anti-cluster is the next generator candidate.** H5 overproduces 3-runs and 2x2
-  triple-mine blocks and produces fewer isolated pairs than the observed boards. A one-parameter
-  penalty (3-run/2x2) is the next refinement; if it does not generalise on held-out boards, keep
-  H5 and record the residual.
+- **H6 soft anti-cluster fits far better.** With H2 and the observed mine prior, H6 (H5 hard
+  constraints plus λ=1 soft 3-run penalty) has distance 0.067 and p≈0.89, versus H5 0.438. H6 is
+  selected for simulation, but it is a one-parameter statistical refinement, not a confirmed
+  rule; H5 remains the hard baseline. Best H6 EVGreedy is -8,906/game (-178,126/hour), still
+  negative.
+- **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
+  a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
+  Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
 - **H5 is the current hardened rule.** The 131 recorded video boards and the current live version
   are the hardened version and forbid any safe cell with 3+ adjacent mines and any four-run. A
   much older version, long before the recording, could show number 3. The generator prior needs

@@ -52,7 +52,9 @@ class GeneratorHypothesis(StrEnum):
     confirmed current/recorded clear set: the first click plus two orthogonal neighbours. H3
     keeps the legacy weighted clear set; H4 applies the H2 clear set and rejects four-in-a-row
     mine runs; H5 is the current/recorded hard rule: H2 plus no four-run and no safe cell with
-    three or four adjacent mines. A much older version could show a three.
+    three or four adjacent mines. H6 is a statistical refinement of H5: it keeps every H5 hard
+    constraint and softly penalises orthogonal three-in-a-row mine windows. H6 is not a
+    confirmed rule; H5 remains the hard baseline. A much older version could show a three.
     """
 
     H1 = "H1"
@@ -60,6 +62,7 @@ class GeneratorHypothesis(StrEnum):
     H3 = "H3"
     H4 = "H4"
     H5 = "H5"
+    H6 = "H6"
 
 
 def _reject_float_money(value: object) -> object:
@@ -84,6 +87,10 @@ class GeneratorConfig(BaseModel):
     ``first_click_mode`` is kept here because it is a rule hypothesis, but it never affects
     generation: it only decides how many guaranteed-clear cells the first click opens. The
     confirmed rule opens all three clear cells.
+
+    ``soft_three_run_lambda`` weights the H6 rejection acceptance probability
+    ``exp(-lambda * n3)``, where ``n3`` is the number of orthogonal three-in-a-row mine windows.
+    It applies only to H6; H1-H5 ignore it. A value of zero makes H6 reproduce H5 exactly.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -94,6 +101,7 @@ class GeneratorConfig(BaseModel):
     corner_weight: float = Field(default=1.5, gt=0.0)
     edge_weight: float = Field(default=1.2, gt=0.0)
     interior_weight: float = Field(default=1.0, gt=0.0)
+    soft_three_run_lambda: float = Field(default=1.0, ge=0.0)
 
     @field_validator("mine_prior")
     @classmethod
@@ -105,6 +113,13 @@ class GeneratorConfig(BaseModel):
     def _check_finite_weight(cls, value: float) -> float:
         if not math.isfinite(value):
             raise ValueError("cell weights must be finite")
+        return value
+
+    @field_validator("soft_three_run_lambda")
+    @classmethod
+    def _check_finite_lambda(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("soft_three_run_lambda must be finite")
         return value
 
 

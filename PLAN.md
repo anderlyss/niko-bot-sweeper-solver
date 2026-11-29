@@ -136,11 +136,20 @@ H2 evidence is in `docs/specs/04`.
 **Acceptance:** H4/H5 clear-set invariants; H2 screenshots reproduced as a rule; real report/EV
 rerun; no H1 left in current generator docs.
 
-## Stage 5.7.2 — Soft anti-cluster generator (planned)
+## Stage 5.7.2 — Soft anti-cluster generator
 
-H5 with H2 still produces too many 3-runs/2x2 triple-mine blocks and too few isolated pairs.
-Try a one-parameter soft penalty (3-run/2x2), fit with held-out boards, and use it only if it
-generalises. If not, keep H5 and record the residual.
+H5 with H2 still produced too many 3-runs/2x2 triple-mine blocks and too few isolated pairs.
+Add H6: every H5 hard constraint plus a soft acceptance penalty `exp(-lambda * n3)` for
+orthogonal three-run mine windows. H6 is a statistical refinement, not a confirmed rule; H5
+remains the hard baseline.
+
+**Status:** implemented. With λ=1.0 and the observed mine prior on the verified 131 boards, H6
+has summary distance **0.067** (p≈0.89) versus H5 **0.438**; H6 is selected for simulation.
+Best H6 EVGreedy is -8,906/game (-178,126/hour) at 25k/20 games/hour, still negative. H5 stays
+the hard rule; H6 is not claimed as the original algorithm.
+
+**Acceptance:** H6 invariants; H6 only selected when it improves H5; λ=0 reproduces H5; report
+and EV rerun; residual and data caveats visible.
 
 ## Stage 5.8 — Profitability under better play
 
@@ -167,7 +176,7 @@ Sub-stages:
 with preview/background ingest/job history, Review queue with source frame and editable board +
 audit trail, Verify screen with side-by-side source/board comparison and verified marks, and a
 Games table with filters/detail/JSONL export. 6C implemented: live screenshot/clipboard
-detection, editable numbers, exact solver hints, and Analytics with the H5/per-bet model.
+detection, editable numbers, exact solver hints, and Analytics with the H5/H6/per-bet model.
 Settings and the manual E2E/packaging pass remain for 6D/7.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist

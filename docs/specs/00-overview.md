@@ -102,7 +102,7 @@ is profitable under optimal play.
 | Q13 | ~~Does the first click open one cell or the 3-cell clear area?~~ Resolved: it opens the 3 clear cells: the click and two orthogonal neighbours (H2). | Generator, EV | Confirmed |
 | Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
 | Q15 | ~~Are flood-filled cells colored/counted as player-opened?~~ Resolved: there is no flood fill; opening a zero reveals only that cell. | Payout features, perfect clear, EV | Confirmed |
-| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four is a proxy; H5 no-3-adjacent is the current hard rule |
+| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four is a proxy; H5 no-3-adjacent/no-four is the hard rule; H6 adds a soft 3-run fit for simulation |
 | Q17 | Does the current/recorded version forbid any safe cell with 3+ adjacent mines? | Generator, EV | Confirmed on all 131 boards; H5 hard constraint; older version could show 3. H2 clear set is also confirmed. |
 | Q18 | Are live number colors and rules version-dependent? | Solver, generator | 0 none, 1 blue, 2 purple, 3 red; 3 unused in current; older version allowed 3 |
 | Q19 | ~~Does the live first click open the 3 clear cells, and does live flood fill?~~ Resolved: first click opens the click + 2 orthogonal neighbours; no flood fill. | Solver, generator, EV | Confirmed from 4 live screenshots |

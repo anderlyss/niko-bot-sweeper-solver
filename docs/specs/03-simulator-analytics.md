@@ -22,13 +22,18 @@ models, fit against observed final boards:
 - **H4 — no four-in-a-row.** H2 clear set, but uniform mine placement is rejection-sampled until
   no orthogonal run of four or more mines exists. This was added after the sample showed zero
   4+ runs in 131 final boards; 3-runs and 3-of-4 2x2 blocks are also less frequent than uniform.
-- **H5 — current hardened anti-cluster.** H2 clear set, then rejection-sample uniform mine
-  placements until both constraints hold: no orthogonal run of four mines, and no non-mine cell
-  with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the current live
-  version are the hardened version; both constraints are confirmed (2539 safe cells, only
+- **H5 — hardened anti-cluster (hard baseline).** H2 clear set, then rejection-sample uniform
+  mine placements until both constraints hold: no orthogonal run of four mines, and no non-mine
+  cell with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the current
+  live version are the hardened version; both constraints are confirmed (2539 safe cells, only
   numbers 0/1/2, zero four-runs). H4 is only the no-four-run proxy. A much older version, long
   before the recording, could show number 3; keep an explicit era switch instead of assuming H5
   for every historical board.
+- **H6 — soft three-run anti-cluster.** Every H5 hard constraint, with H5-valid placements
+  accepted with probability `exp(-lambda * n3)` where `n3` is the number of orthogonal
+  three-in-a-row mine windows (default λ=1.0). H6 is a statistical refinement, not a confirmed
+  rule; λ=0 reproduces H5. On the verified 131 boards H6 has distance 0.067 (p≈0.89) versus
+  H5 0.438, and is selected for simulation while H5 remains the hard baseline.
 
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
 with Laplace smoothing and stored with the fitted model. The sample has 81 nine-mine and 50
@@ -41,11 +46,11 @@ four-run rate, safe-cell number distribution / three-adjacent rate, adjacency ed
 first-click statistics when known. Generator fitting uses **all final boards with bomb cells**,
 wins and losses, because the bot shows the whole board. Report which hypotheses are rejected.
 
-With the H2 clear set, H5 is now the closest summary fit (0.438 vs 0.661 for H4, 0.523 for H1,
-0.755 for H2, 0.716 for H3), and H4 still violates the confirmed no-3-adjacent rule. H5 is both
-the closest fit and the selected current/recorded simulation rule. Its residual 3-run/adjacency
-distance is still high, so the placement model is approximate and a soft anti-cluster refinement
-is the next generator candidate.
+With H2, H5 has distance 0.438 (H4 0.661, H1 0.523, H2 0.755, H3 0.716) and H6 improves it to
+0.067 (p≈0.89). H4 remains invalid because it violates no3. H6 is selected for simulation as a
+soft statistical refinement; H5 remains the confirmed hard baseline. The H6 penalty is
+one-parameter and the first click stays unknown, so the exact original algorithm is still not
+identified.
 
 ## Round flow
 
@@ -173,9 +178,9 @@ size and fit statistics.
   helper exists, but dynamic Kelly sizing is not yet integrated into the report (see
   `IMPROVEMENTS.md`).
 - On the 131-game sample with the modal 25,000 bet and 20 games/hour, observed play averages
-  -12,481/game (-249,626/hour). After reward correction and manual verification, the best of the
-  three seeded strategies with no flood, H2 clear set, and H5 is EVGreedyCashOut at about
-  -7,619/game (-152,387/hour); all three remain negative. Treat this as a sample/model estimate,
+  -12,481/game (-249,626/hour). After reward correction, manual verification, and the H6 soft
+  generator, the best of the three seeded strategies is EVGreedyCashOut at about
+  -8,906/game (-178,126/hour); all three remain negative. Treat this as a sample/model estimate,
   not a proof.
 - Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
   premium within `[1.167, 1.20]`.

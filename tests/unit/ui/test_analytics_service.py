@@ -41,8 +41,9 @@ def test_service_resolves_bet_and_builds_full_snapshot(analytics_context: AppCon
 
     assert snapshot.generator_fit is not None
     assert snapshot.generator_fit.best_hypothesis is not None
-    assert snapshot.generator_fit.selected_hypothesis is GeneratorHypothesis.H5
-    assert len(snapshot.generator_fit.candidates) == 5
+    assert snapshot.generator_fit.selected_hypothesis is GeneratorHypothesis.H6
+    assert len(snapshot.generator_fit.candidates) == 6
+    assert "H5 remains the hard baseline" in snapshot.generator_fit.selection_reason
 
     assert snapshot.observed is not None
     assert snapshot.observed.games == 16

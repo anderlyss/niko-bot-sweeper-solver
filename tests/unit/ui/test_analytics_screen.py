@@ -95,9 +95,9 @@ def test_analytics_screen_run_populates_summary_tables_and_charts(
     assert screen.observed_net_card.value_label.text() != "—"
     assert screen.observed_hour_card.value_label.text() != "—"
     assert screen.best_strategy_card.value_label.text() != "—"
-    assert screen.best_generator_card.value_label.text() == "H5"
+    assert screen.best_generator_card.value_label.text() == "H6"
     assert screen.payout_table.rowCount() == 9
-    assert screen.generator_table.rowCount() == 5
+    assert screen.generator_table.rowCount() == 6
     assert screen.strategy_table.rowCount() == 3
     assert screen.net_chart.has_data is True
     assert screen.end_reason_chart.has_data is True

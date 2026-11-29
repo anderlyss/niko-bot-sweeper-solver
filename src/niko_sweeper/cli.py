@@ -150,8 +150,8 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         typer.Option(
             "--generator-hypothesis",
             help=(
-                "Generator hypothesis to simulate; default: selected current rule H5, "
-                "else best fitted hypothesis, else H1."
+                "Generator hypothesis to simulate; default: selected hypothesis (H6 soft "
+                "refinement or H5 hard rule), else best fitted hypothesis, else H1."
             ),
         ),
     ] = None,
