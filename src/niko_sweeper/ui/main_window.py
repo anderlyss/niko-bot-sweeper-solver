@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
+from uuid import UUID
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -25,12 +26,14 @@ from niko_sweeper.ui.screens.import_screen import ImportScreen
 from niko_sweeper.ui.screens.review import ReviewScreen
 from niko_sweeper.ui.screens.settings import SettingsScreen
 from niko_sweeper.ui.screens.solver import SolverScreen
+from niko_sweeper.ui.screens.verify import VerifyScreen
 
 NavigationEntry = tuple[str, str, Callable[[AppContext], QWidget]]
 
 NAVIGATION: tuple[NavigationEntry, ...] = (
     ("import", "Import", ImportScreen),
     ("review", "Review", ReviewScreen),
+    ("verify", "Verify", VerifyScreen),
     ("games", "Games", GamesScreen),
     ("solver", "Solver", SolverScreen),
     ("analytics", "Analytics", AnalyticsScreen),
@@ -68,6 +71,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.statusBar().showMessage("Ready")
         self.statusBar().setSizeGripEnabled(False)
+        verify = self.screens.get("verify")
+        if isinstance(verify, VerifyScreen):
+            verify.reviewRequested.connect(self.open_review)
         self.navigate("import")
 
     def _build_sidebar(self) -> QWidget:
@@ -122,3 +128,20 @@ class MainWindow(QMainWindow):
         key = self._keys[index]
         self.navigation_buttons[key].setChecked(True)
         self.statusBar().showMessage(f"{self.navigation_buttons[key].text()} ready")
+
+    def open_review(self, game_id: UUID) -> bool:
+        """Show every game in Review and select ``game_id``.
+
+        Args:
+            game_id: Game the user wants to fix.
+
+        Returns:
+            ``True`` when Review was available and navigated to, otherwise ``False``.
+        """
+        screen = self.screens.get("review")
+        if not isinstance(screen, ReviewScreen):
+            return False
+        screen.show_all_checkbox.setChecked(True)
+        screen.refresh(select_id=game_id)
+        self.navigate("review")
+        return True

@@ -4,9 +4,9 @@
 
 6A implemented: shell, sidebar navigation, dark/light tokens, AppContext/SQLite wiring, Import
 form with preview, background ingest, cooperative cancel, and job history. 6B implemented:
-low-confidence Review queue, source-frame preview, editable board/fields, corrections audit, and
-Games table/filter/detail/JSONL export. Solver, Analytics, and Settings remain for 6C–6D.
-Packaging is stage 7.
+low-confidence Review queue, source-frame preview, editable board/fields, corrections audit,
+side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C implemented: live
+Solver and Analytics. Settings remains for 6D; packaging is stage 7.
 
 ## Goals
 
@@ -26,21 +26,27 @@ and read analytics without touching a terminal. English UI. No network.
    - Confidence indicators; only low-confidence items are queued by default, with an option to
      review all.
    - Saves corrections to the audit log.
-3. **Games**
+3. **Verify**
+   - Source frame and detected 4×7 board side by side.
+   - Defaults to unverified boards; progress `verified / total`.
+   - Previous/next, keyboard left/right, `Matches — verify` (sets provenance reviewed), and
+     `Needs fix` (opens the same game in Review).
+   - Optional show-all view for re-checking already verified boards.
+4. **Games**
    - Sortable/filterable table: player, bet, payout, outcome, mines, confidence, date.
    - Row opens a detail panel with board and provenance.
    - Export to JSONL/Parquet.
-4. **Solver**
+5. **Solver**
    - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
      back to a manual editor.
    - Show safe cells, mine probabilities, best click, and expected reward.
    - Adjust mine count (8/9/auto) and see recomputed probabilities.
    - Clearly label `exact` vs `monte_carlo`.
-5. **Analytics**
+6. **Analytics**
    - Mine/reward distributions, payout fit, win rate and EV by strategy, profit/hour with CI.
    - Charts via pyqtgraph; numeric summaries with plain language.
    - Assumption panel: games/hour, bet policy, mine prior, dataset hash, seed.
-6. **Settings**
+7. **Settings**
    - Data directory, crop profiles, OCR thresholds, theme, games/hour, simulation size.
 
 ## Design system
@@ -79,6 +85,7 @@ Apply these design principles proportionally (the original prompt notes are loca
 ## Testing
 
 - Headless smoke tests with `QT_QPA_PLATFORM=offscreen`: window constructs, navigation switches,
-  board widget renders, solver screen updates from a fixture request.
+  board widget renders, solver screen updates from a fixture request, Verify navigation and
+  verification mark work.
 - Service-level tests cover behavior; do not test Qt internals.
 - Manual E2E checklist in stage 6: import → review → games → solver → analytics → export.
