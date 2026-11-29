@@ -1,5 +1,11 @@
 # 05 — Desktop application (PySide6)
 
+## Status
+
+6A implemented: shell, sidebar navigation, dark/light tokens, AppContext/SQLite wiring, Import
+form with preview, background ingest, cooperative cancel, and job history. Review, Games, Solver,
+Analytics, and Settings remain for 6B–6D. Packaging is stage 7.
+
 ## Goals
 
 A local Windows `.exe` where the user can import recordings, review parsed rounds, solve boards,

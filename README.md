@@ -40,7 +40,8 @@ games, then helps a human decide whether and how to play.
 
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the H4
 no-four-in-a-row generator are implemented. The confirmed sample crop was processed into 131
-validated games; raw videos and exports stay local. Next: the desktop UI and packaging.
+validated games; raw videos and exports stay local. The desktop shell and Import screen are
+available; Review/Games/Solver/Analytics/Settings and packaging follow.
 
 ## What it will do
 
@@ -68,10 +69,12 @@ uv run niko report --jsonl data/games.jsonl --out data/reports/latest --simulati
 uv run niko ingest run --video recording.mkv --left-px 360 --right-px 1245 \
   --top-px 290 --bottom-px 130 --start-sec 19 --end-sec 223 \
   --cut 38-39 --cut 140-149 --out data/games.jsonl
+uv run niko-sweeper
 uv run pytest
 ```
 
-GUI and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
+The desktop shell and Import screen are available. Remaining screens and packaging arrive in
+later stages. See `PLAN.md` and `docs/specs/`.
 
 ## Architecture
 
@@ -90,7 +93,7 @@ src/niko_sweeper/
 - [x] 5. Vision and ingest
 - [x] 5.5. Per-bet payout-model correction
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
-- [ ] 6. Desktop application
+- [ ] 6. Desktop application (shell/Import implemented)
 - [ ] 7. Packaging and release
 
 ## Limitations

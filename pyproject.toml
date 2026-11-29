@@ -60,6 +60,7 @@ build = [
 
 [project.scripts]
 niko = "niko_sweeper.cli:app"
+niko-sweeper = "niko_sweeper.ui.app:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]

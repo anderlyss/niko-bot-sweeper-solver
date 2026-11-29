@@ -125,6 +125,7 @@ class VideoMetadata:
 
 
 type ProgressCallback = Callable[[int], None]
+type CancelCheck = Callable[[], bool]
 
 
 def build_game(  # noqa: PLR0913, PLR0917 - board and OCR evidence are provenance inputs
@@ -299,6 +300,7 @@ def ingest_video(
     max_frames: int | None = None,
     debug_dir: Path | None = None,
     progress: ProgressCallback | None = None,
+    should_cancel: CancelCheck | None = None,
 ) -> IngestResult:
     """Run board detection and OCR over a video and return validated games.
 
@@ -308,6 +310,9 @@ def ingest_video(
         debug_dir: Optional directory for annotated frames and board crops.
         progress: Optional callback receiving the sampled-frame count every
             :data:`PROGRESS_EVERY_FRAMES` frames.
+        should_cancel: Optional cooperative cancellation check, consulted before each
+            sampled frame. When it becomes true the run stops and returns the games
+            collected so far with a warning instead of raising.
 
     Returns:
         The games and rejection evidence for the sampled window.
@@ -323,8 +328,12 @@ def ingest_video(
 
     frames_seen = 0
     boards_found = 0
+    cancelled = False
     for frame in iter_cropped_frames(config):
         if max_frames is not None and frames_seen >= max_frames:
+            break
+        if should_cancel is not None and should_cancel():
+            cancelled = True
             break
         frames_seen += 1
         boards = detect_boards(frame.image)
@@ -339,7 +348,12 @@ def ingest_video(
         ):
             progress(frames_seen)
 
-    return collector.result(frames_seen=frames_seen, boards_found=boards_found)
+    result = collector.result(frames_seen=frames_seen, boards_found=boards_found)
+    if cancelled:
+        result.warnings.append(
+            f"Cancelled after {frames_seen} frames; results are partial and may be incomplete."
+        )
+    return result
 
 
 def _ingest_board(

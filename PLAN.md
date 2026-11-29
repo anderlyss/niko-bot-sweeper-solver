@@ -104,12 +104,30 @@ uniform mine prior; an H4-aware solver is deferred.
 
 ## Stage 6 — Desktop application
 
-PySide6 app: Import, Review, Games, Solver (screenshot paste + editor), Analytics, Settings.
-Design system from `docs/specs/05-desktop-ui.md`. Background workers with progress and cancel;
-SQLite persistence; no UI freezes.
+Sub-stages:
+
+- **6A — shell and Import.** PySide6 window, navigation, theme, AppContext/DB wiring, video/crop/cuts
+  import form, preview overlay, background ingest with progress/cancel, job history.
+- **6B — Review and Games.** Low-confidence review queue, editable board/fields, corrections audit,
+  games table/filter/detail/export.
+- **6C — Solver and Analytics.** Screenshot/manual-number solver with probabilities/EV; analytics
+  charts and the H4/per-bet model.
+- **6D — Settings and polish.** Data paths, crop profiles, theme, games/hour, simulation size,
+  headless Qt tests.
+
+**Status:** 6A implemented: PySide6 shell, sidebar navigation, dark/light theme, AppContext/DB
+wiring, Import form with preview and background ingest (progress/cancel), and job history.
+Review/Games/Solver/Analytics/Settings are placeholders in 6B/6C/6D.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.
+
+## Backlog (after UI)
+
+- **H5 soft anti-cluster.** H4 no-four-in-a-row is best, but 3-run/2x2 suppression remains
+  (p≈0.03). Try a one-parameter penalty model after the UI.
+- **H4-aware solver prior.** The interactive solver currently enumerates uniform mine
+  assignments; condition on the no-four-run/anti-cluster prior later.
 
 ## Stage 7 — Packaging and release
 

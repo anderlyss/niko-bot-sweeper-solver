@@ -104,6 +104,21 @@ prioritized by the user later.
 - **No bankroll trajectory.** EV/hour uses a fixed bet and games/hour; no path-dependent
   bankroll, ruin probability, or stop-loss analysis yet.
 
+## Desktop UI
+
+- **Preview is synchronous.** One frame is decoded and annotated on the UI thread; a slow or
+  network-mounted video can briefly block. Move preview decoding to a worker if it hurts.
+- **No theme toggle/persistence yet.** `ThemeManager` supports dark/light, but the Settings screen
+  and persisted preference arrive in 6D.
+- **No review queue yet.** Low-confidence games are written, not isolated; 6B adds the review
+  editor and correction audit.
+- **No mid-frame cancel.** Ingest cancellation is cooperative between sampled frames; a single
+  frame's OCR/detection cannot be interrupted.
+- **No app icon/window branding.** Packaging/branding is part of 6D/7.
+- **Solver prior is uniform.** The future Solver screen will auto-detect colors/rewards and take
+  manual numbers, but probabilities still use a uniform mine prior; H4-aware solver prior is
+  backlog.
+
 ## Ideas (not scheduled)
 
 - Annotated ground-truth subset to measure OCR precision/recall per cell type.
