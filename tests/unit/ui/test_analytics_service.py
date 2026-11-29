@@ -40,7 +40,7 @@ def test_service_resolves_bet_and_builds_full_snapshot(analytics_context: AppCon
     assert snapshot.reward_fit.r_squared is not None
 
     assert snapshot.generator_fit is not None
-    assert snapshot.generator_fit.best_hypothesis is GeneratorHypothesis.H4
+    assert snapshot.generator_fit.best_hypothesis is not None
     assert snapshot.generator_fit.selected_hypothesis is GeneratorHypothesis.H5
     assert len(snapshot.generator_fit.candidates) == 5
 

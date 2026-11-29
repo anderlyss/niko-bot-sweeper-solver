@@ -40,15 +40,16 @@ solve under 200 ms; deterministic output.
 ## Stage 3 — Simulator
 
 Generator sampling hypotheses (clear-cell placement, mine prior, first-click reveal mode), round
-simulator with **single-cell reveals and no flood fill**, first click opening the 3 clear cells,
-safe clicks, cash-out at any time, bomb loss, and perfect-clear bonus. Strategy policies
+simulator with **single-cell reveals and no flood fill**, first click opening the 3 clear cells
+(the click plus two orthogonal neighbours, H2), safe clicks, cash-out at any time, bomb loss,
+and perfect-clear bonus. Strategy policies
 (corner-first baseline, optimal Bayesian, EV-greedy) composed with cash-out rules (never, after
 `n` safe cells, EV-based). Seeded Monte Carlo with end-reason rates, opened cells, net, and
 confidence intervals.
 
 **Acceptance:** reproducibility test with fixed seed; exact no-flood behavior on toy boards and
-exactly 3 clear cells on `CLEAR_SET`; corner-first baseline reproduced; cash-out, bomb, and
-perfect-clear paths all reachable and accounted correctly.
+exactly 3 clear cells on `CLEAR_SET` with the H2 local shape; corner-first baseline reproduced;
+cash-out, bomb, and perfect-clear paths all reachable and accounted correctly.
 
 ## Stage 4 — Generator fitting, analytics, and CLI reports
 
@@ -93,12 +94,12 @@ bet; observed/simulated EV/hour is reproducible and caveated.
 ## Stage 5.6 — Generator pattern H4
 
 Real-data finding: no final board has 4+ orthogonal consecutive mines; 3-run and 3-of-4 2x2
-patterns are less frequent than uniform. Add H4 (H1 clear set + no-four-in-a-row rejection
+patterns are less frequent than uniform. Add H4 (H2 clear set + no-four-in-a-row rejection
 sampling), extend generator fitting with line/block/adjacency statistics, use all final boards
-with bombs (wins and losses), and let the report/simulation use the best hypothesis.
+with bombs (wins and losses), and let the report/simulation use the closed hypothesis.
 
-**Status:** implemented. H4 was the best fit on 131 boards before H5 (distance 0.334, p≈0.03);
-residual 3-run/2x2 suppression pointed to the confirmed H5 no-3-adjacent rule.
+**Status:** implemented. H4 was the best fit before H5 in the old H1-clear model; after H2 it is
+0.661 and is not selected. Residual 3-run/2x2 suppression pointed to H5.
 
 **Acceptance:** H4 invariant tests; H4 best on the sample before H5; real report/EV rerun with H4.
 
@@ -106,19 +107,45 @@ residual 3-run/2x2 suppression pointed to the confirmed H5 no-3-adjacent rule.
 
 User-confirmed corrections:
 - No flood fill in any recorded/live round; opening a zero reveals only itself.
-- The first click opens all 3 guaranteed-clear cells.
+- The first click opens all 3 guaranteed-clear cells: the click plus two orthogonal neighbours
+  (H2), confirmed by four live screenshots.
 - The 131 recorded boards and current live version forbid any safe cell with 3+ adjacent mines
   (H5); an older version long before the recording could show 3. The no-4-run pattern (H4) is
   also present, so H5 is modeled as the H4 no-four-run rule plus no-3-adjacent.
 - Live and recorded numbers: 0 none, 1 blue, 2 purple, 3 red; 3 is unused in the current version.
 
 **Status:** implemented. No-flood and `CLEAR_SET` are in the simulator; H5 is implemented and
-selected for the real report/EV; live and Analytics screens use the current rules. H4 remains
-the summary-closest proxy but violates the confirmed no-3-adjacent rule. The H5 residual
-(3-run/adjacency overproduction) is documented, not hidden.
+selected for the real report/EV; live and Analytics screens use the current rules. H5 is also
+the closest summary fit after the H2 correction (0.438 vs H4 0.661); the residual
+3-run/adjacency overproduction is documented, not hidden.
 
 **Acceptance:** no-flood/CLEAR_SET/H5 invariant tests; H5 reproduces zero safe cells with 3+
 adjacent and zero four-runs; report/simulation rerun with the current rules; docs consistent.
+
+## Stage 5.7.1 — Clear-set H2 correction
+
+Four live screenshots, three with only the automatic 3 open cells, show the clear set is the
+first click plus two orthogonal neighbours. Replace the legacy H1 clear set with H2 in H4/H5,
+make the current H5 config the default, and rerun the generator fit, report, and EV.
+
+**Status:** implemented (uncommitted): H4/H5 use H2; H5 is closest (0.438) and selected; the
+best H5 EVGreedy is -7,740/game (-154,802/hour) at 25k/20 games/hour, still negative. Fast tests
+and mypy pass; the H2 evidence is in `docs/specs/04`.
+
+**Acceptance:** H4/H5 clear-set invariants; H2 screenshots reproduced as a rule; real report/EV
+rerun; no H1 left in current generator docs.
+
+## Stage 5.7.2 — Soft anti-cluster generator (planned)
+
+H5 with H2 still produces too many 3-runs/2x2 triple-mine blocks and too few isolated pairs.
+Try a one-parameter soft penalty (3-run/2x2), fit with held-out boards, and use it only if it
+generalises. If not, keep H5 and record the residual.
+
+## Stage 5.8 — Profitability under better play
+
+Find a better non-cheating strategy and bound it: H5-aware belief, cash-out/lookahead policy
+search, limited PIMC, full-information upper bound, and a clear positive/negative/inconclusive
+verdict. This is the next analysis stage after the generator is as good as the data supports.
 
 ## Stage 6 — Desktop application
 
@@ -150,8 +177,8 @@ passes.
   start with the exact visible-number constraints and add the pattern prior after H5.
 - **Old-era generator switch.** An older version allowed number 3; keep the version/era as an
   explicit config instead of assuming current H5 forever.
-- **Soft anti-cluster model.** If H5 still leaves residual pattern distance, try a one-parameter
-  penalty model after the UI.
+- **Soft anti-cluster model.** Promoted to Stage 5.7.2; see there.
+- **Compare/verification tool.** Add a fast side-by-side source-frame vs board verifier for the 131 records, with next/previous and a verified marker.
 
 ## Stage 7 — Packaging and release
 
@@ -166,7 +193,8 @@ version metadata, final docs and README screenshots.
   is used interactively and in simulation.
 - Payout semantics are confirmed for the test environment (balance reset to the bet; cash-out
   pays accumulated only; bomb pays 0). Production semantics may differ.
-- Whether the "3 clear cells" are random or fixed remains open; final boards alone may not
-  distinguish generator hypotheses. The first click opening all 3 is confirmed.
+- The clear set is H2 (first click + two orthogonal neighbours) from live screenshots; the
+  exact mine placement distribution remains approximate. The first click opening all 3 is
+  confirmed.
 - Gray cells show reward icons (confirmed). Cell numbers are not read by the ingest pipeline.
 - Current/live rules are no flood, first click opens 3, and H5; an older version allowed number 3.

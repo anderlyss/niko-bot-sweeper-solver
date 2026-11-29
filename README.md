@@ -24,7 +24,8 @@ estimates whether the game is profitable — and at what rate.
 - After every round the bot shows the whole board: green cells were opened, gray cells are the
   remaining safe cells, and red cells are mines.
 - Opening a zero reveals only that cell; there is no flood fill and every other cell must be
-  clicked separately. The first click opens the three guaranteed-clear cells.
+  clicked separately. The first click opens the three guaranteed-clear cells: the click and two
+  orthogonal neighbours.
 - The recorded videos and the current live version are the **hardened version**: no safe cell
   has 3+ adjacent mines (numbers are only 0/1/2) and there is no four-in-a-row mine run. A much
   older version, long before the recording, could show 3.
@@ -50,10 +51,10 @@ confirmed sample crop was processed into 131 validated games; raw videos and exp
 The desktop shell, Import, Review, Games, live Solver, and Analytics screens are available;
 Settings and packaging remain.
 
-On the sample, observed play loses about 12.5k per game; the best simulated H5 policy is still
-negative (about -1.6k per game at the modal 25k bet, -32k/hour at 20 games/hour). The conclusion
-is that the game is not profitable at a normal pace under these assumptions; exact numbers
-remain sample- and model-dependent.
+On the sample, observed play loses about 12.5k per game; with the confirmed H2 clear set the
+best simulated H5 policy is still negative (about -7.7k per game at the modal 25k bet,
+-155k/hour at 20 games/hour). The conclusion is that the game is not profitable at a normal pace
+under these assumptions; exact numbers remain sample- and model-dependent.
 
 ## What it will do
 
@@ -105,7 +106,9 @@ src/niko_sweeper/
 - [x] 5. Vision and ingest
 - [x] 5.5. Per-bet payout-model correction
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
-- [x] 5.7. No-flood/3-clear rules and H5 (current hardened generator)
+- [x] 5.7. No-flood/H2-clear rules and H5 (current hardened generator)
+- [ ] 5.7.1. Soft anti-cluster generator refinement
+- [ ] 5.8. Profitability under better play
 - [ ] 6. Desktop application (shell/Import/Review/Games/Solver/Analytics implemented)
 - [ ] 7. Packaging and release
 
@@ -113,8 +116,9 @@ src/niko_sweeper/
 
 - Source data is ~100 recorded rounds; estimates will have wide confidence intervals.
 - Only final boards are visible, so historical per-click decisions cannot be scored.
-- Some rules (payout semantics, clear-cell placement, gray-cell rewards) are inferred from data
-  and tracked as open questions in `docs/specs/00-overview.md`.
+- The clear set is confirmed as H2 (first click + two orthogonal neighbours); the exact mine
+  placement rule is still approximate. Payout semantics and gray-cell reward details remain
+  partly inferred.
 - The live Solver uses a uniform 8/9-mine prior; it does not yet condition on H4/H5. Live digit
   recognition is colour-based, so a cyan-tinted 1 can be mistaken for a zero; manual correction
   remains the fallback.

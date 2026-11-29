@@ -44,23 +44,28 @@ prioritized by the user later.
   with the generator's prior; a separate belief prior would allow robustness analysis.
 - **H3 weights are a placeholder.** Corner/edge/interior weights are a hypothesis to fit, not an
   observed rule.
-- **H4 residual anti-cluster.** H4 forbids 4+ orthogonal runs and has the smallest summary
-  distance, but it violates the confirmed no-3-adjacent rule. H5 (no-four-run plus no-3-adjacent)
-  is the selected current/recorded rule; its summary still overproduces 3-runs/adjacency, so the
-  generator placement model is approximate.
+- **H2 clear set is confirmed.** Four live screenshots, three with only the automatic 3 cells
+  open, show the first click plus two orthogonal neighbours. H1 (arbitrary cells) is legacy. The
+  131 final boards still cannot identify the clear set on their own; the live screenshots are the
+  evidence.
+- **H5 is now closest and selected.** With H2, H5 has distance 0.438 (H4 0.661, H1 0.523, H3
+  0.716, H2 0.755). H4 violates no3; H5 is both closest and the confirmed current/recorded rule.
+  Its residual 3-run/adjacency distance is still high, so placement is approximate.
+- **Soft anti-cluster is the next generator candidate.** H5 overproduces 3-runs and 2x2
+  triple-mine blocks and produces fewer isolated pairs than the observed boards. A one-parameter
+  penalty (3-run/2x2) is the next refinement; if it does not generalise on held-out boards, keep
+  H5 and record the residual.
 - **H5 is the current hardened rule.** The 131 recorded video boards and the current live version
   are the hardened version and forbid any safe cell with 3+ adjacent mines and any four-run. A
   much older version, long before the recording, could show number 3. The generator prior needs
   an explicit era switch; H5 is the default for recorded/live analysis, not a soft hypothesis.
-- **H5 selection is not the same as best summary distance.** H4 is closer on the summary vector
-  but invalid under the confirmed no3 constraint. Report/simulation select H5 and must keep the
-  residual warning visible; do not label H4 as the final generator.
 - **Live numbers are color-coded.** 0 = no digit, 1 = blue, 2 = purple, 3 = red; 3 is unused in
   the current version and 4 is unknown. Screenshot OCR/template matching must handle these
   colors; manual numbers remain the fallback.
-- **Live rules are resolved.** The live version matches the video: first click opens the 3 clear
-  cells, no flood fill, no number 3. The live screenshot shows three opened zeros plus one manual
-  zero. The solver must use these rules, not the old flood-fill model.
+- **Live rules are resolved.** The live version matches the video: the first click opens the
+  click plus two orthogonal neighbours (H2), no flood fill, no number 3. Four screenshots confirm
+  H2; three of them show only the automatic cells, including numbers 0 and 2. The solver must use
+  these rules, not the old flood-fill/H1 model.
 - **Solver uses a uniform mine prior.** The interactive solver enumerates uniform mine
   assignments; it does not condition on H4/H5 or residual anti-cluster. For current/live boards
   it should use the H5 prior (or an explicit H4/H5 choice) once the exact/approx solver supports
@@ -105,13 +110,13 @@ prioritized by the user later.
   the sample diagnostic ratio is ~1.32. Small-sample warnings and the negative base are real and
   must be read before treating EV/hour as final.
 - **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; with
-  no-flood/CLEAR_SET/H5 the best simulated EVGreedy policy is about -1.6k/game at a 25k bet
-  (-32k/hour at 20 games/hour), still negative. This is a sample estimate, not a proof about
+  no-flood/H2-CLEAR_SET/H5 the best simulated EVGreedy policy is about -7.7k/game at a 25k bet
+  (-155k/hour at 20 games/hour), still negative. This is a sample estimate, not a proof about
   future versions.
 - **Generator fitting is limited by final boards.** Generator fitting now uses all final boards
-  with bombs (wins and losses), but the first click is still unknown, so H1/H2/H3/H4/H5 clear-set
-  details are partly unidentifiable. H5 is the confirmed current/recorded rule; Q13/Q17 are
-  resolved, but clear-set placement remains partly unidentified.
+  with bombs (wins and losses), but the first click is still unknown on those boards, so the
+  clear set is taken from the live H2 evidence rather than fitted. H5 is the confirmed
+  current/recorded rule; Q13/Q17 are resolved.
 - **Generator pattern statistics are descriptive.** Three-run/block/adjacency rates are compared
   by summary distance, not a full likelihood; the posterior-predictive p is approximate.
 - **OLS diagnostics can be unstable.** The interaction model is the primary reward-fit diagnostic,

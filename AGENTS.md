@@ -20,7 +20,8 @@ network calls to Discord. This is analysis and decision support only.
 - Board is **4 columns × 7 rows = 28 cells**. Coordinates are `(col, row)`, both 0-based.
 - Adjacency is **orthogonal only** (up/down/left/right). A number is therefore `0..4`.
 - A round has exactly **8 or 9 mines**. **3 cells are guaranteed clear**; the board is
-  generated on the first click.
+  generated on the first click. The clear set is the first click plus **two orthogonal
+  neighbours** (H2), confirmed from live screenshots; H1 (arbitrary cells) is legacy.
 - **Version-aware generator rules.** The 131 recorded video boards and the current live version
   are the **hardened version**: both forbid any safe cell with 3 or 4 adjacent mines (numbers only
   0/1/2; hard H5 constraint) and have no four-in-a-row mine run. A much older version, long before
@@ -31,7 +32,8 @@ network calls to Discord. This is analysis and decision support only.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.
   A cash-out below the bet is still a net loss, but smaller than a bomb loss. A bomb loses the
   bet and accumulated rewards are not paid. **There is no flood fill**: opening a zero reveals
-  only that cell. The **first click opens the three guaranteed-clear cells**.
+  only that cell. The **first click opens the three guaranteed-clear cells** (the click and
+  two orthogonal neighbours).
 - The bot shows the **whole final board** after every round end. Green = opened by the player,
   gray = remaining safe cells auto-revealed by the bot, red = mines. `POST_LOSS` is the
   historical enum name for gray cells.

@@ -72,7 +72,11 @@ analytics; cell numbers are intentionally not required.
   Rewards are gold bags or cyan diamonds. Detection is colour/threshold based, not OCR.
 - The Solver screen supports file and clipboard screenshots, auto-detection, manual number/state
   correction, and the exact visible-number solver. No flood fill is assumed; the first click
-  opens the 3 clear cells.
+  opens the 3 clear cells (the click plus two orthogonal neighbours, H2).
+- Four live screenshots confirm H2: three show only the automatic 3 cells, all shaped as a click
+  plus two orthogonal neighbours. They include clear cells numbered 0 and 2, so the set is not
+  necessarily all zeroes; the detector reads 2 correctly. The fourth screenshot has one manual
+  click on top of the 3 automatic cells.
 - Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0; the solver uses a uniform
   8/9-mine prior and does not yet condition on H4/H5. Manual correction is the fallback.
 

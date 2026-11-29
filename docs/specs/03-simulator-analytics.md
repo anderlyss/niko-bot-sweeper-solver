@@ -10,18 +10,19 @@ profitability under explicit assumptions. Every output states its config and see
 The board is generated on the first click; 8 or 9 mines; 3 cells are guaranteed clear. Candidate
 models, fit against observed final boards:
 
-- **H1 — random clear set.** Pick the first click uniformly from 28; the clear set is that cell
-  plus 2 distinct cells chosen uniformly from the other 27; place `M` mines uniformly among the
-  remaining 25.
-- **H2 — local clear set.** The first click plus 2 of its orthogonal neighbours are clear
-  (corners have exactly 2; edges/interiors choose 2 of 3–4); place mines uniformly among the
-  rest.
+- **H1 — random clear set (legacy).** Pick the first click uniformly from 28; the clear set is
+  that cell plus 2 distinct cells chosen uniformly from the other 27; place `M` mines uniformly
+  among the remaining 25.
+- **H2 — local clear set (confirmed current/recorded).** The first click plus 2 of its
+  orthogonal neighbours are clear (corners have exactly 2; edges/interiors choose 2 of 3–4);
+  place mines uniformly among the rest. Four live screenshots, including three with only the
+  automatic 3 cells open, all show this L-shaped set.
 - **H3 — mixed / weighted.** Clear cells and mines follow a non-uniform distribution (e.g.,
   corners favored); estimated from data.
-- **H4 — no four-in-a-row.** H1 clear set, but uniform mine placement is rejection-sampled until
+- **H4 — no four-in-a-row.** H2 clear set, but uniform mine placement is rejection-sampled until
   no orthogonal run of four or more mines exists. This was added after the sample showed zero
   4+ runs in 131 final boards; 3-runs and 3-of-4 2x2 blocks are also less frequent than uniform.
-- **H5 — current hardened anti-cluster.** H1 clear set, then rejection-sample uniform mine
+- **H5 — current hardened anti-cluster.** H2 clear set, then rejection-sample uniform mine
   placements until both constraints hold: no orthogonal run of four mines, and no non-mine cell
   with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the current live
   version are the hardened version; both constraints are confirmed (2539 safe cells, only
@@ -40,17 +41,18 @@ four-run rate, safe-cell number distribution / three-adjacent rate, adjacency ed
 first-click statistics when known. Generator fitting uses **all final boards with bomb cells**,
 wins and losses, because the bot shows the whole board. Report which hypotheses are rejected.
 
-On the 131 final boards H4 has the lowest summary distance (0.341 vs 0.389 for H5, 0.523 for H1,
-0.755 for H2, 0.716 for H3) but H4 violates the confirmed no-3-adjacent rule. H5 is therefore the
-selected simulation rule even though its summary residual (3-run/adjacency) is still high. The
-fit is evidence that the current generator is an anti-cluster process stronger than uniform H5;
-it is not a reason to fall back to H4.
+With the H2 clear set, H5 is now the closest summary fit (0.438 vs 0.661 for H4, 0.523 for H1,
+0.755 for H2, 0.716 for H3), and H4 still violates the confirmed no-3-adjacent rule. H5 is both
+the closest fit and the selected current/recorded simulation rule. Its residual 3-run/adjacency
+distance is still high, so the placement model is approximate and a soft anti-cluster refinement
+is the next generator candidate.
 
 ## Round flow
 
 1. The player places a bet in `[100, 30000]` and makes the first click; the board is generated
-   then and is always safe. The first click opens all **3 guaranteed-clear cells**; `SINGLE` is a
-   legacy hypothesis only. Neither mode opens neighbours.
+   then and is always safe. The first click opens all **3 guaranteed-clear cells**: the click and
+   two orthogonal neighbours (H2); `SINGLE` is a legacy hypothesis only. Neither mode opens
+   neighbours beyond the confirmed clear set.
 2. A safe click reveals **only that cell** and adds its reward. There is no flood fill: a zero
    does not open connected zeroes or their border; every other cell must be clicked separately.
    After every click the player may cash out or continue.
@@ -171,9 +173,9 @@ size and fit statistics.
   helper exists, but dynamic Kelly sizing is not yet integrated into the report (see
   `IMPROVEMENTS.md`).
 - On the 131-game sample with the modal 25,000 bet and 20 games/hour, observed play averages
-  -12,481/game (-249,626/hour). With no flood, the 3-clear first click, and selected H5, the best
-  of the three seeded strategies is EVGreedyCashOut at about -1,598/game (-31,954/hour); all
-  three remain negative. Treat this as a sample/model estimate, not a proof.
+  -12,481/game (-249,626/hour). With no flood, the H2 3-clear first click, and selected H5, the
+  best of the three seeded strategies is EVGreedyCashOut at about -7,740/game (-154,802/hour);
+  all three remain negative. Treat this as a sample/model estimate, not a proof.
 - Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
   premium within `[1.167, 1.20]`.
 

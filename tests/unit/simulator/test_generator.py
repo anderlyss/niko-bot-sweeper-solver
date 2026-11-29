@@ -97,11 +97,11 @@ def test_h5_never_has_four_run_or_three_adjacent_safe_cell(first_click: CellCoor
         assert not has_three_adjacent_safe_cell(generated.mines)
 
 
-def test_h5_reuses_the_h1_clear_set() -> None:
+def test_h5_reuses_the_h2_clear_set() -> None:
     first_click = CellCoord(col=2, row=0)
     for seed in range(20):
-        h1 = generate_round(
-            GeneratorConfig(hypothesis=GeneratorHypothesis.H1),
+        h2 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H2),
             first_click,
             random.Random(seed),
         )
@@ -110,7 +110,9 @@ def test_h5_reuses_the_h1_clear_set() -> None:
             first_click,
             random.Random(seed),
         )
-        assert h1.clear_cells == h5.clear_cells
+        assert h2.clear_cells == h5.clear_cells
+        for coord in h5.clear_cells - {first_click}:
+            assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
 
 
 def test_h5_is_deterministic_for_a_fixed_seed() -> None:
@@ -136,11 +138,11 @@ def test_h4_never_has_a_four_run_from_any_first_click(first_click: CellCoord) ->
         assert not has_four_run(generated.mines)
 
 
-def test_h4_reuses_the_h1_clear_set() -> None:
+def test_h4_reuses_the_h2_clear_set() -> None:
     first_click = CellCoord(col=2, row=0)
     for seed in range(20):
-        h1 = generate_round(
-            GeneratorConfig(hypothesis=GeneratorHypothesis.H1),
+        h2 = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H2),
             first_click,
             random.Random(seed),
         )
@@ -149,7 +151,9 @@ def test_h4_reuses_the_h1_clear_set() -> None:
             first_click,
             random.Random(seed),
         )
-        assert h1.clear_cells == h4.clear_cells
+        assert h2.clear_cells == h4.clear_cells
+        for coord in h4.clear_cells - {first_click}:
+            assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
 
 
 def test_h1_can_still_produce_a_four_run() -> None:

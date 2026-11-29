@@ -46,15 +46,13 @@ class FirstClickMode(StrEnum):
 
 
 class GeneratorHypothesis(StrEnum):
-    """Candidate rule for where the three guaranteed-clear cells are placed.
+    """Candidate rule for clear-set placement and mine constraints.
 
-    H4 reuses the H1 clear set but additionally rejects mine placements that create any
-    orthogonal run of four or more mines, matching the observed final boards. H4 is the
-    no-four-run-only proxy.
-
-    H5 is the confirmed current/recorded hard rule: the H1 clear set plus no orthogonal run
-    of four or more mines plus no safe (non-mine) cell with three or four adjacent mines. A
-    much older version, long before the recording, could show a three.
+    H1 is the legacy random clear set: the first click plus two arbitrary cells. H2 is the
+    confirmed current/recorded clear set: the first click plus two orthogonal neighbours. H3
+    keeps the legacy weighted clear set; H4 applies the H2 clear set and rejects four-in-a-row
+    mine runs; H5 is the current/recorded hard rule: H2 plus no four-run and no safe cell with
+    three or four adjacent mines. A much older version could show a three.
     """
 
     H1 = "H1"
@@ -90,7 +88,7 @@ class GeneratorConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    hypothesis: GeneratorHypothesis = GeneratorHypothesis.H1
+    hypothesis: GeneratorHypothesis = GeneratorHypothesis.H5
     mine_prior: tuple[float, float] = (0.5, 0.5)
     first_click_mode: FirstClickMode = FirstClickMode.CLEAR_SET
     corner_weight: float = Field(default=1.5, gt=0.0)

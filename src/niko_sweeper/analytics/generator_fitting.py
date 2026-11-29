@@ -344,7 +344,8 @@ class GeneratorFitReport(BaseModel):
 
     ``best_hypothesis`` is the smallest summary distance. ``selected_hypothesis`` is the rule
     used for simulation: H5 when available, because H5 is the confirmed current/recorded hard
-    rule and H4's lower distance can come from violating the no-3-adjacent constraint.
+    rule. The closest summary fit is reported separately; it is not selected when it violates
+    the confirmed no-3-adjacent constraint.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -415,6 +416,46 @@ def _posterior_predictive_p(
     return observed_distance, at_least_as_extreme / _BOOTSTRAP_REPLICATES
 
 
+def _select_hypothesis(
+    best: HypothesisFit,
+    candidates: Sequence[HypothesisFit],
+    warnings: list[str],
+) -> tuple[GeneratorHypothesis | None, str]:
+    """Pick the simulation rule: H5 when present, otherwise the closest summary fit."""
+    selected = next(
+        (
+            candidate.hypothesis
+            for candidate in candidates
+            if candidate.hypothesis is GeneratorHypothesis.H5
+        ),
+        best.hypothesis,
+    )
+    if selected is GeneratorHypothesis.H5:
+        if best.hypothesis is GeneratorHypothesis.H5:
+            reason = (
+                "H5 is both the closest summary fit and the confirmed current/recorded hard "
+                "rule (H2 clear set, no four-in-a-row, no safe cell with 3+ adjacent mines)."
+            )
+        else:
+            reason = (
+                "H5 is the confirmed current/recorded hard rule (H2 clear set, no four-in-a-row, "
+                "no safe cell with 3+ adjacent mines). It is selected for simulation even though "
+                f"{best.hypothesis.value} has a smaller summary distance; that model is only a "
+                "proxy and can violate a confirmed constraint."
+            )
+        warnings.append(
+            "H5 is enforced as the current/recorded hard rule; residual 3-run/adjacency "
+            "distance means the placement model is still approximate."
+        )
+        return selected, reason
+    if selected is not best.hypothesis:
+        warnings.append(
+            f"Summary-closest is {best.hypothesis.value}, but {selected} is selected because "
+            "it satisfies the confirmed no-3-adjacent constraint."
+        )
+    return selected, "selected because it is the closest summary fit"
+
+
 def compare_generator_hypotheses(
     observed: ObservedBoard | Sequence[ObservedBoard],
     simulations_per_hypothesis: int = 200,
@@ -423,10 +464,10 @@ def compare_generator_hypotheses(
     """Compare observed final boards against H1, H2, H3, H4, and H5 by summary distance.
 
     Every game whose final board exposes bombs is accepted, including wins. The observed
-    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4 reuses the
-    H1 clear set and rejects mine placements with an orthogonal four-in-a-row run. H5 reuses
-    the same clear set and additionally rejects any safe cell with three or four adjacent
-    mines, matching the confirmed current/recorded rule. When observed first clicks are known,
+    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4/H5 reuse the
+    H2 clear set (first click plus two orthogonal neighbours); H4 rejects an orthogonal
+    four-in-a-row mine run, and H5 also rejects any safe cell with three or four adjacent mines.
+    When observed first clicks are known,
     simulations draw from that first-click pool and the first-click neighbourhood statistics
     participate in the distance; otherwise a uniform first click is used and those statistics
     are omitted with a warning.
@@ -503,32 +544,7 @@ def compare_generator_hypotheses(
     else:
         conclusion = _INSUFFICIENT_EVIDENCE
 
-    selected = next(
-        (
-            candidate.hypothesis
-            for candidate in candidates
-            if candidate.hypothesis is GeneratorHypothesis.H5
-        ),
-        best.hypothesis,
-    )
-    if selected is GeneratorHypothesis.H5:
-        selection_reason = (
-            "H5 is the confirmed current/recorded hard rule (no safe cell with 3+ adjacent "
-            "mines and no four-in-a-row). It is selected for simulation even when H4 has a "
-            "smaller summary distance; H4 is only the no-four-run proxy."
-        )
-        warnings.append(
-            "H5 is enforced as the current/recorded hard rule; residual 3-run/adjacency "
-            "distance means the placement model is still approximate."
-        )
-    else:
-        selection_reason = "selected because it is the closest summary fit"
-    if selected is not best.hypothesis:
-        warnings.append(
-            f"H4-like summary closest is {best.hypothesis.value}, but "
-            f"{selected.value} is selected because it satisfies the confirmed no-3-adjacent "
-            "constraint."
-        )
+    selected, selection_reason = _select_hypothesis(best, candidates, warnings)
 
     if any(abs(candidate.distance - best.distance) <= _TIE_EPSILON for candidate in others):
         warnings.append("at least two hypotheses have the same summary distance")

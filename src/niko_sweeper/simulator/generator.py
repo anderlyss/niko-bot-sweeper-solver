@@ -184,13 +184,13 @@ def _clear_set(
     coords = all_coords()
     others = [coord for coord in coords if coord != first_click]
 
-    if config.hypothesis in (
-        GeneratorHypothesis.H1,
+    if config.hypothesis is GeneratorHypothesis.H1:
+        extra = rng.sample(others, 2)
+    elif config.hypothesis in (
+        GeneratorHypothesis.H2,
         GeneratorHypothesis.H4,
         GeneratorHypothesis.H5,
     ):
-        extra = rng.sample(others, 2)
-    elif config.hypothesis is GeneratorHypothesis.H2:
         extra = rng.sample(list(_neighbors(first_click)), 2)
     else:
         extra = _weighted_sample_without_replacement(
