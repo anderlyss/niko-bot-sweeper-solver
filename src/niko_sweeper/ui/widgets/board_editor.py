@@ -56,6 +56,11 @@ class BoardEditor(QWidget):
         """Return the selected coordinate, if any."""
         return self._selected
 
+    @property
+    def theme_tokens(self) -> ThemeTokens:
+        """Return the palette currently used to paint the board."""
+        return self._tokens
+
     def board(self) -> Board | None:
         """Return the board currently displayed."""
         return self._board

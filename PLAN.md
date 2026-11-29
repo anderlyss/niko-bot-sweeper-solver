@@ -206,7 +206,10 @@ with preview/background ingest/job history, Review queue with source frame and e
 audit trail, Verify screen with side-by-side source/board comparison and verified marks, and a
 Games table with filters/detail/JSONL export. 6C implemented: live screenshot/clipboard
 detection, editable numbers, exact solver hints, and Analytics with the H5/H6/per-bet model.
-Settings and the manual E2E/packaging pass remain for 6D/7.
+6D implemented: local JSON preferences (atomic, tolerant of corruption), live theme
+application to QSS and custom-painted boards, configurable Analytics/Review defaults, a
+read-only Settings screen for data paths and crop profiles, and headless Qt tests. The manual
+E2E/packaging pass remains for stage 7.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

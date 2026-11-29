@@ -35,7 +35,6 @@ from niko_sweeper.domain.game import MAX_BET, MIN_BET, Game
 from niko_sweeper.storage import CorrectionRecord, CropProfileRecord, RecordNotFoundError
 from niko_sweeper.ui.app_context import AppContext
 from niko_sweeper.ui.game_services import (
-    DEFAULT_REVIEW_THRESHOLD,
     GameFrameService,
     apply_review,
     board_mine_count,
@@ -143,13 +142,15 @@ class ReviewScreen(QWidget):
         self,
         context: AppContext,
         *,
-        threshold: float = DEFAULT_REVIEW_THRESHOLD,
+        threshold: float | None = None,
         frame_service: GameFrameService | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.context = context
-        self._threshold = threshold
+        self._threshold = (
+            threshold if threshold is not None else context.preferences.review_threshold
+        )
         self._games: list[Game] = []
         self._visible_games: list[Game] = []
         self._games_by_id: dict[UUID, Game] = {}

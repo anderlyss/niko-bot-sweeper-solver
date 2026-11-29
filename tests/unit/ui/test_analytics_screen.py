@@ -10,6 +10,7 @@ from niko_sweeper.ui.analytics_service import (
     ProgressCallback,
 )
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.screens.analytics import AnalyticsScreen
 from niko_sweeper.ui.theme import Theme, stylesheet
 
@@ -178,3 +179,13 @@ def test_analytics_screen_renders_screenshot(
     assert saved is True
     assert SCREENSHOT_PATH.is_file()
     assert SCREENSHOT_PATH.stat().st_size > 0
+
+
+def test_analytics_defaults_follow_preferences(app_context: AppContext, qtbot: QtBot) -> None:
+    app_context.save_preferences(UserPreferences(games_per_hour=7, simulations=42))
+
+    screen = AnalyticsScreen(app_context)
+    qtbot.addWidget(screen)
+
+    assert screen.games_per_hour_spin.value() == 7
+    assert screen.simulations_spin.value() == 42

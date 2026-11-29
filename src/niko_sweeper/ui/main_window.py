@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.screens.analytics import AnalyticsScreen
 from niko_sweeper.ui.screens.games import GamesScreen
 from niko_sweeper.ui.screens.import_screen import ImportScreen
@@ -69,6 +70,9 @@ class MainWindow(QMainWindow):
         root.addWidget(self.stack, 1)
 
         self.setCentralWidget(central)
+        settings = self.screens.get("settings")
+        if isinstance(settings, SettingsScreen):
+            settings.preferencesSaved.connect(self._on_preferences_saved)
         self.statusBar().showMessage("Ready")
         self.statusBar().setSizeGripEnabled(False)
         verify = self.screens.get("verify")
@@ -128,6 +132,11 @@ class MainWindow(QMainWindow):
         key = self._keys[index]
         self.navigation_buttons[key].setChecked(True)
         self.statusBar().showMessage(f"{self.navigation_buttons[key].text()} ready")
+
+    def _on_preferences_saved(self, preferences: UserPreferences) -> None:
+        analytics = self.screens.get("analytics")
+        if isinstance(analytics, AnalyticsScreen):
+            analytics.apply_preferences(preferences)
 
     def open_review(self, game_id: UUID) -> bool:
         """Show every game in Review and select ``game_id``.

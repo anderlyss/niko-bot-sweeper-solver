@@ -301,6 +301,22 @@ def apply(app: QApplication, theme: Theme = Theme.DARK) -> None:
     app.setStyleSheet(stylesheet(theme))
 
 
+def apply_theme_to_app(app: QApplication, theme: Theme) -> None:
+    """Apply ``theme`` and refresh custom-painted widgets that do not use QSS.
+
+    Qt style sheets recolor normal controls automatically, but :class:`BoardEditor` paints from
+    :class:`ThemeTokens`. The import is deliberately local: the board widget imports this module
+    for its default tokens, and a module-level import here would create a cycle.
+    """
+    apply(app, theme)
+    palette = tokens(theme)
+    from niko_sweeper.ui.widgets.board_editor import BoardEditor  # noqa: PLC0415
+
+    for widget in app.allWidgets():
+        if isinstance(widget, BoardEditor):
+            widget.set_tokens(palette)
+
+
 class ThemeManager:
     """Remember the active theme and apply new ones on request."""
 

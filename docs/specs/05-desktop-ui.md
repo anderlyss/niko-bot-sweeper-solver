@@ -6,7 +6,9 @@
 form with preview, background ingest, cooperative cancel, and job history. 6B implemented:
 low-confidence Review queue, source-frame preview, editable board/fields, corrections audit,
 side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C implemented: live
-Solver and Analytics. Settings remains for 6D; packaging is stage 7.
+Solver and Analytics. 6D implemented: persisted local preferences, live theme application
+(including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
+inspection, and headless Qt tests. Packaging is stage 7.
 
 ## Goals
 
@@ -47,7 +49,13 @@ and read analytics without touching a terminal. English UI. No network.
    - Charts via pyqtgraph; numeric summaries with plain language.
    - Assumption panel: games/hour, bet policy, mine prior, dataset hash, seed.
 7. **Settings**
-   - Data directory, crop profiles, OCR thresholds, theme, games/hour, simulation size.
+   - Persisted to `data/preferences.json` (atomic writes; missing/corrupt files fall back to
+     defaults without touching the verified database).
+   - Theme (dark/light) with live preview; analysis defaults for games/hour, simulations, and
+     the Review confidence threshold.
+   - Read-only data directory, database path/state/size, stored game count, and saved crop
+     profiles. "Open data folder" uses the desktop file manager. Environment-variable changes
+     require a restart; the screen never edits or moves the verified DB.
 
 ## Design system
 

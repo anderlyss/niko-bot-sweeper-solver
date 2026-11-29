@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from niko_sweeper.ui.app_context import AppContext
 from niko_sweeper.ui.main_window import MainWindow
-from niko_sweeper.ui.theme import ThemeManager
+from niko_sweeper.ui.theme import ThemeManager, apply_theme_to_app
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -28,11 +28,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setOrganizationName("Niko Sweeper")
     app.setOrganizationDomain("niko-sweeper.local")
 
-    ThemeManager().apply(app)
     context = AppContext()
+    theme = context.preferences.theme
+    ThemeManager().apply(app, theme)
     app.aboutToQuit.connect(context.dispose)
 
     window = MainWindow(context)
+    apply_theme_to_app(app, theme)
     window.show()
     return app.exec()
 

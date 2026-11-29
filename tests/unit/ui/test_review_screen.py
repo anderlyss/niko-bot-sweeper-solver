@@ -15,6 +15,7 @@ from niko_sweeper.storage.repository import CropProfileRecord
 from niko_sweeper.ui.app_context import AppContext
 from niko_sweeper.ui.game_services import GameFrameService
 from niko_sweeper.ui.main_window import MainWindow
+from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.screens.review import ReviewScreen
 from niko_sweeper.ui.theme import Theme, ThemeManager
 
@@ -253,3 +254,18 @@ def test_save_action_stays_visible_in_window(
     while ancestor is not None and ancestor is not screen:
         assert not isinstance(ancestor, QScrollArea)
         ancestor = ancestor.parentWidget()
+
+
+def test_review_threshold_uses_preferences_and_explicit_override(
+    seeded_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    seeded_context.save_preferences(UserPreferences(review_threshold=0.99))
+
+    from_preferences = ReviewScreen(seeded_context)
+    qtbot.addWidget(from_preferences)
+    explicit = ReviewScreen(seeded_context, threshold=0.5)
+    qtbot.addWidget(explicit)
+
+    assert from_preferences.queue_table.rowCount() == 2
+    assert explicit.queue_table.rowCount() == 1

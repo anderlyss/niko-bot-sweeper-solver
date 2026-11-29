@@ -19,6 +19,7 @@ from niko_sweeper.storage import (
     init_db,
 )
 from niko_sweeper.storage import session_scope as _session_scope
+from niko_sweeper.ui.preferences import PreferencesStore, UserPreferences
 
 
 class AppContext:
@@ -34,6 +35,8 @@ class AppContext:
         self._settings.data_dir.mkdir(parents=True, exist_ok=True)
         self._engine: Engine | None = None
         self._session_factory: SessionFactory | None = None
+        self._preferences_store = PreferencesStore(self.preferences_path)
+        self._preferences: UserPreferences | None = None
         self._lock = RLock()
 
     @property
@@ -50,6 +53,33 @@ class AppContext:
     def database_url(self) -> str:
         """Return the configured SQLAlchemy database URL."""
         return self._settings.database_url
+
+    @property
+    def preferences_path(self) -> Path:
+        """Return the local JSON file used for user preferences."""
+        return self.data_dir / "preferences.json"
+
+    @property
+    def preferences(self) -> UserPreferences:
+        """Return the persisted user preferences, loading them on first access."""
+        with self._lock:
+            if self._preferences is None:
+                self._preferences = self._preferences_store.load()
+            return self._preferences
+
+    def save_preferences(self, preferences: UserPreferences) -> Path:
+        """Persist ``preferences`` atomically and cache them for this context.
+
+        Returns:
+            The path of the written JSON file.
+
+        Raises:
+            OSError: If the preferences file cannot be written.
+        """
+        with self._lock:
+            path = self._preferences_store.save(preferences)
+            self._preferences = preferences
+            return path
 
     @property
     def database_path(self) -> Path | None:

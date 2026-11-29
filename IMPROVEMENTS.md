@@ -183,11 +183,17 @@ prioritized by the user later.
 
 - **Preview is synchronous.** One frame is decoded and annotated on the UI thread; a slow or
   network-mounted video can briefly block. Move preview decoding to a worker if it hurts.
-- **Review queue threshold is fixed.** Games below 0.85 confidence are queued; the Settings
-  screen (6D) should expose the threshold and player/source filters.
+- **Review threshold changes need a refresh.** Settings persists the threshold and new Review
+  screens use it, but an already open Review selection is not reloaded to avoid discarding
+  unsaved edits. Apply it on the next refresh. Player/source filters are still absent.
 - **JSONL export only.** Parquet needs `pyarrow` (not installed); JSONL is the current export.
-- **Board editor uses dark tokens.** Theme switching is applied to screens, but the board editor
-  needs explicit theme-token injection in 6D.
+- **Charts keep their construction palette.** `apply_theme_to_app` recolors QSS and
+  `BoardEditor` widgets, but pyqtgraph charts and the analytics bandwidth cache dark tokens until
+  the screen is rebuilt. Rebuild or recolor chart items on theme change if a full live switch is
+  needed.
+- **Preferences update only live analytics defaults.** Saving Settings updates the running
+  Analytics spin values and the theme; the Review queue threshold takes effect on its next
+  refresh. Other screens read preferences at construction.
 - **Source frame is a separate preview.** The Review screen shows the frame and the editable board
   side by side vertically, not an overlay; a future overlay could speed comparisons.
 - **No bulk review/undo UI.** Corrections are audited, but bulk accept and undo actions are not

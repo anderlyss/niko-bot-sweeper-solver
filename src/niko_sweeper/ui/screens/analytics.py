@@ -34,6 +34,7 @@ from niko_sweeper.ui.analytics_service import (
     AnalyticsSnapshot,
 )
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.theme import Theme, tokens
 from niko_sweeper.ui.workers import AnalyticsWorker
 
@@ -284,13 +285,14 @@ class AnalyticsScreen(QWidget):
         card, layout = _card()
         row = QHBoxLayout()
         row.setSpacing(8)
+        preferences = self.context.preferences
 
         row.addWidget(QLabel("Games/hour"))
-        self.games_per_hour_spin = _make_spin(1, 1000, 20)
+        self.games_per_hour_spin = _make_spin(1, 1000, preferences.games_per_hour)
         row.addWidget(self.games_per_hour_spin)
 
         row.addWidget(QLabel("Simulations"))
-        self.simulations_spin = _make_spin(10, 5000, 300)
+        self.simulations_spin = _make_spin(10, 5000, preferences.simulations)
         row.addWidget(self.simulations_spin)
 
         row.addWidget(QLabel("Seed"))
@@ -455,6 +457,13 @@ class AnalyticsScreen(QWidget):
         self.strategy_table.setMinimumHeight(170)
         layout.addWidget(self.strategy_table)
         return card
+
+    def apply_preferences(self, preferences: UserPreferences) -> None:
+        """Adopt saved analysis defaults when no analysis is running."""
+        if self._worker is not None:
+            return
+        self.games_per_hour_spin.setValue(preferences.games_per_hour)
+        self.simulations_spin.setValue(preferences.simulations)
 
     def refresh(self) -> None:
         """Reload the database and rerun the analysis with the current settings."""
