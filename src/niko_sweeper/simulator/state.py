@@ -90,6 +90,21 @@ class RoundState:
         return self._accumulated
 
     @property
+    def cash_out_value(self) -> Decimal:
+        """Return what cashing out right now would pay.
+
+        This includes the per-bet base and the nine-mine bonus and is clamped at zero, since a
+        cash-out never returns a negative amount. Unlike :attr:`payout`, it is defined while the
+        round is still running.
+        """
+        gross = (
+            self.reward_config.base_value(self.bet)
+            + self.reward_config.mine_count_bonus(self.bet, self.generated.mine_count)
+            + self._accumulated
+        )
+        return max(Decimal(0), gross)
+
+    @property
     def opened_cells(self) -> int:
         """Return the number of opened cells, including flood-filled cells."""
         return len(self._opened)
@@ -130,9 +145,13 @@ class RoundState:
             raise RuntimeError("payout is only defined after the round ends")
         if self._end_reason is EndReason.BOMB:
             return Decimal(0)
+        base = self.reward_config.base_value(self.bet) + self.reward_config.mine_count_bonus(
+            self.bet, self.generated.mine_count
+        )
         if self._end_reason is EndReason.PERFECT_CLEAR:
-            return self._accumulated + self.reward_config.perfect_clear_bonus(self.bet)
-        return self._accumulated
+            gross = base + self._accumulated + self.reward_config.perfect_clear_bonus(self.bet)
+            return max(Decimal(0), gross)
+        return self.cash_out_value
 
     @property
     def net(self) -> Decimal:

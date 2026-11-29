@@ -26,12 +26,16 @@ from niko_sweeper.simulator import (
 )
 
 KNOWN_REWARDS = RewardPayoutConfig(
-    bag_fixed=Decimal("5"),
-    bag_bet_fraction=Decimal("0.05"),
+    base_fixed=Decimal("0"),
+    base_bet_fraction=Decimal("-0.2"),
+    bag_fixed=Decimal("0"),
+    bag_bet_fraction=Decimal("0.1"),
     diamond_multiplier=Decimal("1.18"),
     diamond_probability=0.1,
-    perfect_clear_bonus_fixed=Decimal("10"),
-    perfect_clear_bonus_bet_fraction=Decimal("0.5"),
+    perfect_clear_bonus_fixed=Decimal("0"),
+    perfect_clear_bonus_bet_fraction=Decimal("0.3"),
+    mine_count_9_bonus_fixed=Decimal("0"),
+    mine_count_9_bonus_bet_fraction=Decimal("0.35"),
 )
 
 
@@ -90,6 +94,27 @@ def make_bomb_features(*, payout: Decimal | None, payout_known: bool) -> GameFea
     )
 
 
+def expected_payout(  # noqa: PLR0913 - test helper mirrors the reward config fields
+    config: RewardPayoutConfig,
+    *,
+    bet: Decimal,
+    mine_count: int,
+    perfect_clear: bool,
+    opened_safe: int,
+    diamonds: int,
+) -> Decimal:
+    bags = opened_safe - diamonds
+    payout = (
+        config.base_value(bet)
+        + config.mine_count_bonus(bet, mine_count)
+        + bags * config.bag_value(bet)
+        + diamonds * config.diamond_value(bet)
+    )
+    if perfect_clear:
+        payout += config.perfect_clear_bonus(bet)
+    return max(Decimal(0), payout)
+
+
 def config_rows(count: int, config: RewardPayoutConfig, seed: int = 42) -> list[GameFeatures]:
     rng = random.Random(seed)
     rows: list[GameFeatures] = []
@@ -98,12 +123,16 @@ def config_rows(count: int, config: RewardPayoutConfig, seed: int = 42) -> list[
         mine_count = 8 if index % 2 == 0 else 9
         total_safe = CELL_COUNT - mine_count
         perfect_clear = index % 3 == 0
-        opened_safe = total_safe if perfect_clear else rng.randint(0, total_safe - 1)
+        opened_safe = total_safe if perfect_clear else rng.randint(4, total_safe - 1)
         diamonds = rng.randint(0, opened_safe)
-        bags = opened_safe - diamonds
-        payout = bags * config.bag_value(bet) + diamonds * config.diamond_value(bet)
-        if perfect_clear:
-            payout += config.perfect_clear_bonus(bet)
+        payout = expected_payout(
+            config,
+            bet=bet,
+            mine_count=mine_count,
+            perfect_clear=perfect_clear,
+            opened_safe=opened_safe,
+            diamonds=diamonds,
+        )
         rows.append(
             make_win_features(
                 bet=bet,
@@ -118,20 +147,24 @@ def config_rows(count: int, config: RewardPayoutConfig, seed: int = 42) -> list[
 
 
 def test_fit_reward_config_recovers_known_parameters() -> None:
-    rows = config_rows(90, KNOWN_REWARDS)
+    rows = config_rows(120, KNOWN_REWARDS)
     result = fit_reward_config(FeatureDataset(games=tuple(rows)))
 
     assert result.config is not None
     assert result.n_obs == len(rows)
-    assert float(result.config.bag_fixed) == pytest.approx(5.0, abs=1e-3)
-    assert float(result.config.bag_bet_fraction) == pytest.approx(0.05, abs=1e-3)
-    assert float(result.config.diamond_multiplier) == pytest.approx(1.18, abs=1e-3)
-    assert float(result.config.perfect_clear_bonus_fixed) == pytest.approx(10.0, abs=1e-3)
-    assert float(result.config.perfect_clear_bonus_bet_fraction) == pytest.approx(0.5, abs=1e-3)
+    assert result.config.base_fixed == Decimal("0")
+    assert float(result.config.base_bet_fraction) == pytest.approx(-0.2, abs=1e-9)
+    assert result.config.bag_fixed == Decimal("0")
+    assert float(result.config.bag_bet_fraction) == pytest.approx(0.1, abs=1e-9)
+    assert result.config.diamond_multiplier == Decimal("1.18")
+    assert result.config.perfect_clear_bonus_fixed == Decimal("0")
+    assert float(result.config.perfect_clear_bonus_bet_fraction) == pytest.approx(0.3, abs=1e-9)
+    assert result.config.mine_count_9_bonus_fixed == Decimal("0")
+    assert float(result.config.mine_count_9_bonus_bet_fraction) == pytest.approx(0.35, abs=1e-9)
     assert result.r_squared is not None
     assert result.r_squared > 0.999
     assert result.rmse is not None
-    assert result.rmse < 1e-3
+    assert result.rmse < 1e-6
 
 
 def test_fit_reward_config_estimates_diamond_probability() -> None:
@@ -144,10 +177,14 @@ def test_fit_reward_config_estimates_diamond_probability() -> None:
         perfect_clear = index % 4 == 0
         opened_safe = total_safe if perfect_clear else rng.randint(6, total_safe - 1)
         diamonds = sum(rng.random() < 0.25 for _ in range(opened_safe))
-        bags = opened_safe - diamonds
-        payout = bags * KNOWN_REWARDS.bag_value(bet) + diamonds * KNOWN_REWARDS.diamond_value(bet)
-        if perfect_clear:
-            payout += KNOWN_REWARDS.perfect_clear_bonus(bet)
+        payout = expected_payout(
+            KNOWN_REWARDS,
+            bet=bet,
+            mine_count=mine_count,
+            perfect_clear=perfect_clear,
+            opened_safe=opened_safe,
+            diamonds=diamonds,
+        )
         rows.append(
             make_win_features(
                 bet=bet,
@@ -167,7 +204,7 @@ def test_fit_reward_config_estimates_diamond_probability() -> None:
     assert observed_rate == pytest.approx(0.25, abs=0.03)
 
 
-def test_no_opened_safe_cells_keeps_default_diamond_probability() -> None:
+def test_no_opened_safe_cells_warns_and_returns_no_config() -> None:
     rows = [
         make_win_features(
             bet=Decimal("100"),
@@ -179,9 +216,9 @@ def test_no_opened_safe_cells_keeps_default_diamond_probability() -> None:
     ]
     result = fit_reward_config(FeatureDataset(games=tuple(rows)))
 
-    assert result.config is not None
-    assert float(result.config.diamond_probability) == pytest.approx(0.1)
+    assert result.config is None
     assert any("no opened safe cells" in warning for warning in result.warnings)
+    assert any("degenerate" in warning for warning in result.warnings)
 
 
 def test_insufficient_rows_returns_no_config() -> None:

@@ -82,6 +82,10 @@ mine9_bonus`, derived from the 31 non-bomb wins, and use the observed modal bet 
 Update the simulator/report/CLI and add synthetic recovery tests. Do this before the desktop UI so
 the Analytics screen does not present a known-wrong EV.
 
+**Status:** implemented. The simulator supports per-bet base/mine9/perfect payouts; the report
+fits the constrained per-bet model and uses the observed modal bet. On the sample, even the best
+simulated cash-out policy remains negative.
+
 **Acceptance:** per-bet model recovers a known synthetic config; real report uses the observed
 bet; observed/simulated EV/hour is reproducible and caveated.
 

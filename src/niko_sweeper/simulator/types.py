@@ -19,6 +19,7 @@ from niko_sweeper.solver.types import RewardModel
 
 _PRIOR_LENGTH = 2
 _MINE_COUNTS = frozenset({8, 9})
+_MINE_COUNT_WITH_BONUS = 9
 _CLEAR_CELL_COUNT = 3
 _DIAMOND_MULTIPLIER_MIN = Decimal("1.167")
 _DIAMOND_MULTIPLIER_MAX = Decimal("1.20")
@@ -97,6 +98,9 @@ class RewardPayoutConfig(BaseModel):
 
     The fixed-plus-bet-fraction split is configurable because Q14 is unresolved. Diamond
     premiums are constrained to the observed 16.7%-20% band.
+
+    The per-bet base and nine-mine bonus are paid on a cash-out or a perfect clear, never on a
+    bomb. Their bet fractions may be negative: cashing out early can pay less than the bet.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -107,6 +111,10 @@ class RewardPayoutConfig(BaseModel):
     diamond_probability: float = Field(default=0.1, ge=0.0, le=1.0)
     perfect_clear_bonus_fixed: Decimal = Decimal("0")
     perfect_clear_bonus_bet_fraction: Decimal = Decimal("0.5")
+    base_fixed: Decimal = Decimal("0")
+    base_bet_fraction: Decimal = Decimal("0")
+    mine_count_9_bonus_fixed: Decimal = Decimal("0")
+    mine_count_9_bonus_bet_fraction: Decimal = Decimal("0")
 
     @field_validator(
         "bag_fixed",
@@ -114,6 +122,10 @@ class RewardPayoutConfig(BaseModel):
         "diamond_multiplier",
         "perfect_clear_bonus_fixed",
         "perfect_clear_bonus_bet_fraction",
+        "base_fixed",
+        "base_bet_fraction",
+        "mine_count_9_bonus_fixed",
+        "mine_count_9_bonus_bet_fraction",
         mode="before",
     )
     @classmethod
@@ -126,6 +138,10 @@ class RewardPayoutConfig(BaseModel):
         "diamond_multiplier",
         "perfect_clear_bonus_fixed",
         "perfect_clear_bonus_bet_fraction",
+        "base_fixed",
+        "base_bet_fraction",
+        "mine_count_9_bonus_fixed",
+        "mine_count_9_bonus_bet_fraction",
     )
     @classmethod
     def _check_finite(cls, value: Decimal) -> Decimal:
@@ -174,6 +190,24 @@ class RewardPayoutConfig(BaseModel):
     def perfect_clear_bonus(self, bet: Decimal) -> Decimal:
         """Return the extra perfect-clear bonus for the given bet."""
         return self.perfect_clear_bonus_fixed + self.perfect_clear_bonus_bet_fraction * bet
+
+    def base_value(self, bet: Decimal) -> Decimal:
+        """Return the per-bet base paid on a cash-out or perfect clear.
+
+        The result may be negative, reflecting that an early cash-out can pay less than the
+        bet. It is not paid on a bomb.
+        """
+        return self.base_fixed + self.base_bet_fraction * bet
+
+    def mine_count_bonus(self, bet: Decimal, mine_count: int) -> Decimal:
+        """Return the nine-mine bonus paid on a cash-out or perfect clear.
+
+        A round with any mine count other than nine pays no bonus. Like the base, the bonus
+        is not paid on a bomb.
+        """
+        if mine_count == _MINE_COUNT_WITH_BONUS:
+            return self.mine_count_9_bonus_fixed + self.mine_count_9_bonus_bet_fraction * bet
+        return Decimal(0)
 
     def to_reward_model(self, bet: Decimal) -> RewardModel:
         """Build the solver reward model implied by this config and bet."""

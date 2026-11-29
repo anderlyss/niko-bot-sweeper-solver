@@ -221,8 +221,10 @@ class CashOutAt:
 class EVGreedyCashOut:
     """One-step heuristic: stop when the banked payout beats continuing once.
 
-    Continuing is valued as ``P(safe) * (accumulated + mean safe reward)``: a bomb forfeits
-    everything, while a safe click adds one reward. Future information is deliberately ignored.
+    Continuing is valued as ``P(safe) * (cash_out_value + mean safe reward)``: a bomb forfeits
+    everything, while a safe click adds one reward. ``cash_out_value`` includes the per-bet base
+    and nine-mine bonus, so those are part of the banked amount. Future information is
+    deliberately ignored.
     """
 
     @property
@@ -239,8 +241,9 @@ class EVGreedyCashOut:
             return True
         survival = Decimal(str(result.best_click_survival))
         mean_reward = state.reward_config.to_reward_model(state.bet).mean_safe_reward
-        continue_value = survival * (state.accumulated + mean_reward)
-        return state.accumulated >= continue_value
+        current = state.cash_out_value
+        continue_value = survival * (current + mean_reward)
+        return current >= continue_value
 
 
 @dataclass(frozen=True)

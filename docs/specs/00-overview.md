@@ -79,12 +79,12 @@ is profitable under optimal play.
 | Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
 | Q3 | Do gray post-loss cells show reward icons? | Vision and reward stats | Calibrate on frames |
 | Q4 | Is mine count independent of bet/size? | Generator, EV | Test on parsed games |
-| Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Regression with `mine_count` and `perfect_clear` features |
+| Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Observed: 9-mine wins pay about +0.34 bet more; perfect-clear coefficient is positive but not significant after reward counts; small sample |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
 | Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | Fit hypotheses |
 | Q8 | Do the recordings contain enough wins to estimate win-condition payouts? | Statistics | Count after parse |
-| Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts |
-| Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Compare wins with and without full clear |
+| Q9 | What is the exact diamond coin bonus in the observed 16.7%–20% range? | Reward model, EV | Fit from payouts and reward counts; sample diagnostic is ~1.32, outside the developer band |
+| Q10 | What is the perfect-clear bonus formula? | Payout model, EV | Per-bet coefficient ~0.26 in the sample; not significant after counts |
 | Q11 | ~~On a cash-out, does the final board show unopened safe cells?~~ Resolved: the bot shows the whole board after every round end. | Vision, end-reason detection | Confirmed |
 | Q12 | ~~Does cash-out pay accumulated only?~~ Resolved: yes, accumulated only. | Profitability | Confirmed |
 | Q13 | Does the first click open one cell or the 3-cell clear area? | Generator, EV | Fit on early boards |

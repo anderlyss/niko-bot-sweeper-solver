@@ -101,11 +101,24 @@ Candidate models, compared by fit and residual structure:
 5. **Per-bet.** `payout/bet ~ bags + diamonds + perfect_clear`; reported as a diagnostic because
    its response variable is not comparable by BIC with payout models.
 
-The **fitted reward config** from `fit_reward_config` is the model used for simulation: bag and
-diamond values as fixed + bet-fraction terms, a shared diamond multiplier in `[1.167, 1.20]`, a
-perfect-clear bonus, and an estimated diamond probability. OLS candidates are exploratory
-diagnostics. Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a
-cell-reward formula; they are counted in `excluded_bomb_rows`.
+The **fitted per-bet model** from `fit_reward_config` is the model used for simulation:
+
+```
+payout = bet * max(0, base + bag_fraction * (bags + 1.18 * diamonds)
+                      + perfect_bonus * perfect_clear
+                      + mine9_bonus * [mine_count == 9])
+```
+
+`base` may be negative because an early cash-out can pay less than the bet; it is paid on a
+cash-out or perfect clear, never on a bomb. The nine-mine bonus is paid on a cash-out or perfect
+clear; a bomb pays 0. The diamond multiplier is constrained to the developer's 1.18 middle
+(within `[1.167, 1.20]`); the unconstrained per-bet bags/diamonds diagnostic is reported and
+warned when it falls outside that band. The config also stores the observed diamond probability.
+
+Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a cell-reward
+formula; they are counted in `excluded_bomb_rows`. OLS candidates below are exploratory
+diagnostics, not the simulation model. The report uses the observed modal bet when `--bet` is not
+provided; the resolved bet is written to the manifest.
 
 Constraints and checks:
 
@@ -132,8 +145,10 @@ size and fit statistics.
 - Profitability: `EV_game = E[payout] - bet` under the fitted reward config; `EV_hour = EV_game
   * games_per_hour`. Observed profitability includes bomb rows; the fitted payout formula does
   not. If payout semantics remain unknown, present both gross and net scenarios.
-- Fixed-bet simulation is the primary scenario. A continuous-Kelly helper exists, but dynamic
-  Kelly sizing is not yet integrated into the report (see `IMPROVEMENTS.md`).
+- Fixed-bet simulation is the primary scenario. If no bet is supplied, the report uses the
+  observed modal bet (ties use the median) and records it in the manifest. A continuous-Kelly
+  helper exists, but dynamic Kelly sizing is not yet integrated into the report (see
+  `IMPROVEMENTS.md`).
 - Sensitivity: results across games/hour, mine priors, generator hypotheses, and the diamond
   premium within `[1.167, 1.20]`.
 

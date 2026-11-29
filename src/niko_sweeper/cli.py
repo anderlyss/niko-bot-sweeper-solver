@@ -136,9 +136,10 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         Path,
         typer.Option("--out", help="Output directory for report files.", dir_okay=True),
     ] = Path("data/reports/latest"),
-    bet: Annotated[Decimal, typer.Option("--bet", help="Fixed bet used in simulation.")] = (
-        Decimal("100")
-    ),
+    bet: Annotated[
+        Decimal | None,
+        typer.Option("--bet", help="Fixed bet used in simulation; default: observed modal bet."),
+    ] = None,
     games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
     simulations: Annotated[
         int, typer.Option("--simulations", min=1, help="Monte Carlo games per strategy.")

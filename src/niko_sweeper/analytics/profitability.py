@@ -1,8 +1,8 @@
 """Profitability estimation from observed payouts and seeded simulation.
 
-Observed rows are fitted to the simulator's per-cell reward model so that the same model can
-drive Monte Carlo profitability estimates. Money stays :class:`~decimal.Decimal` outside the
-optimizer; floats appear only inside the least-squares calculation and the bootstrap CI.
+Observed non-bomb wins are fitted to the simulator's per-bet reward model so that the same model
+can drive Monte Carlo profitability estimates. Money stays :class:`~decimal.Decimal` outside the
+regression; floats appear only inside the least-squares calculation and the bootstrap CI.
 """
 
 from __future__ import annotations
@@ -10,15 +10,12 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from scipy import optimize as scipy_optimize  # type: ignore[import-untyped]
 
 from niko_sweeper.analytics.features import FeatureDataset, GameEndReason
-from niko_sweeper.analytics.payout import fit_payout_models
 from niko_sweeper.analytics.stats import bootstrap_ci
 from niko_sweeper.domain.game import MAX_BET, MIN_BET
 from niko_sweeper.simulator.montecarlo import run_monte_carlo
@@ -32,16 +29,27 @@ from niko_sweeper.simulator.types import (
 _MIN_FIT_ROWS = 5
 _MIN_SPREAD_SAMPLES = 2
 _RESIDUAL_WARNING_SHARE = 0.10
-_BASELINE_WARNING_SHARE = 0.25
+_SMALL_SAMPLE_PARAMETER_FACTOR = 10
+_NEAR_ZERO_COEFFICIENT = 1e-9
+_PER_BET_PARAMETER_COUNT = 4
+_MINE_COUNT_WITH_BONUS = 9
+_DIAMOND_MULTIPLIER = Decimal("1.18")
+_DIAMOND_DIAGNOSTIC_MIN = 1.167
+_DIAMOND_DIAGNOSTIC_MAX = 1.20
 FloatArray = NDArray[np.float64]
 
-_PARAMETER_NAMES = (
-    "bag_fixed",
-    "bag_bet_fraction",
-    "diamond_multiplier",
-    "perfect_clear_bonus_fixed",
-    "perfect_clear_bonus_bet_fraction",
-)
+
+class RewardConfigFit(BaseModel):
+    """Result of fitting the simulator's per-bet reward model to observed payouts."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    config: RewardPayoutConfig | None = None
+    n_obs: int = Field(ge=0)
+    rmse: float | None = None
+    mae: float | None = None
+    r_squared: float | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 def _reject_float_money(value: object) -> object:
@@ -70,69 +78,54 @@ def _decimal_stderr(values: Sequence[Decimal], mean: Decimal) -> Decimal:
     return (variance / Decimal(count)).sqrt()
 
 
-def _predict(
-    params: FloatArray,
+def _least_squares(design: FloatArray, target: FloatArray) -> FloatArray | None:
+    """Return OLS coefficients, or ``None`` for a singular or underdetermined design."""
+    if design.shape[0] <= design.shape[1]:
+        return None
+    if not np.isfinite(design).all() or not np.isfinite(target).all():
+        return None
+    if int(np.linalg.matrix_rank(design)) < design.shape[1]:
+        return None
+    coefficients, *_ = np.linalg.lstsq(design, target, rcond=None)
+    result = np.asarray(coefficients, dtype=np.float64)
+    return result if bool(np.isfinite(result).all()) else None
+
+
+def _payout_fit_statistics(
     bet: FloatArray,
+    ratio: FloatArray,
+    payouts: FloatArray,
+) -> tuple[float, float, float | None, float]:
+    """Return RMSE, MAE, R-squared, and mean payout in payout space."""
+    predicted = np.maximum(0.0, bet * ratio)
+    residuals = predicted - payouts
+    rmse = float(np.sqrt(np.mean(residuals**2)))
+    mae = float(np.mean(np.abs(residuals)))
+    mean_payout = float(np.mean(payouts))
+    total_variance = float(np.sum((payouts - mean_payout) ** 2))
+    r_squared = (
+        None if total_variance <= 0.0 else 1.0 - float(np.sum(residuals**2)) / total_variance
+    )
+    return rmse, mae, r_squared, mean_payout
+
+
+def _diamond_diagnostic_ratio(
     bags: FloatArray,
     diamonds: FloatArray,
-    perfect_clear: FloatArray,
-) -> FloatArray:
-    bag_fixed, bag_fraction, multiplier, bonus_fixed, bonus_fraction = params
-    bag_value = bag_fixed + bag_fraction * bet
-    return np.asarray(
-        bags * bag_value
-        + diamonds * bag_value * multiplier
-        + perfect_clear * (bonus_fixed + bonus_fraction * bet),
-        dtype=np.float64,
-    )
-
-
-class RewardConfigFit(BaseModel):
-    """Result of fitting the simulator's per-cell reward model to observed payouts."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    config: RewardPayoutConfig | None = None
-    n_obs: int = Field(ge=0)
-    rmse: float | None = None
-    mae: float | None = None
-    r_squared: float | None = None
-    warnings: list[str] = Field(default_factory=list)
-
-
-def _bound_hits(fitted: FloatArray, lower: FloatArray, upper: FloatArray) -> list[str]:
-    hits: list[str] = []
-    for index, name in enumerate(_PARAMETER_NAMES):
-        low_hit = math.isclose(fitted[index], lower[index], abs_tol=1e-6)
-        high_hit = bool(np.isfinite(upper[index])) and math.isclose(
-            fitted[index], upper[index], abs_tol=1e-6
-        )
-        if low_hit or high_hit:
-            hits.append(name)
-    return hits
-
-
-def _payout_baseline_warning(
-    dataset: FeatureDataset,
-    mean_payout: float,
-) -> str | None:
-    known = dataset.with_known_payout()
-    if len(known.games) < _MIN_FIT_ROWS or mean_payout <= 0.0:
+    perfect: FloatArray,
+    mine_nine: FloatArray,
+    target: FloatArray,
+) -> float | None:
+    """Return the unconstrained per-bet diamond/bag coefficient ratio, if estimable."""
+    design = np.column_stack([np.ones_like(bags), bags, diamonds, perfect, mine_nine])
+    coefficients = _least_squares(design, target)
+    if coefficients is None:
         return None
-    report = fit_payout_models(known)
-    if report.best_model is None:
+    bag_coefficient = float(coefficients[1])
+    diamond_coefficient = float(coefficients[2])
+    if bag_coefficient <= 0.0 or not math.isfinite(diamond_coefficient):
         return None
-    best = next(candidate for candidate in report.candidates if candidate.name == report.best_model)
-    mean_bet = sum(float(game.bet) for game in known.games) / len(known.games)
-    bet_baseline = abs(best.coefficients.get("bet", 0.0)) * mean_bet
-    baseline = max(abs(best.intercept), bet_baseline)
-    if baseline <= _BASELINE_WARNING_SHARE * mean_payout:
-        return None
-    return (
-        f"stage 4A best payout model ({best.name}) has a large intercept/bet baseline "
-        f"({baseline:.2f}) relative to mean payout ({mean_payout:.2f}); the per-cell reward "
-        "config has no round-level base term"
-    )
+    return diamond_coefficient / bag_coefficient
 
 
 def _estimate_diamond_probability(
@@ -149,16 +142,20 @@ def _estimate_diamond_probability(
     return min(1.0, max(0.0, diamond_count / opened_cells)), []
 
 
-def fit_reward_config(dataset: FeatureDataset) -> RewardConfigFit:
-    """Fit bag, diamond, and perfect-clear reward parameters to observed payouts.
+def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit diagnostics
+    dataset: FeatureDataset,
+) -> RewardConfigFit:
+    """Fit the per-bet cash-out reward model to observed non-bomb wins.
 
-    Bomb rows are excluded because a bomb payout is defined as zero and carries no cell-value
-    information. Rows with unknown payout semantics are excluded as well. Fewer than five
-    usable rows returns ``config=None`` with a warning instead of raising.
+    The regression is ``payout / bet ~ base + bag_fraction * (bags + 1.18 * diamonds)
+    + perfect_bonus * perfect_clear + mine9_bonus * [mine_count == 9]``. Bomb rows are excluded
+    because a bomb pays zero by rule and carries no cell-value information. Rows with unknown
+    payout semantics are excluded as well. Fewer than five usable rows, a non-positive bag
+    coefficient, or a singular design returns ``config=None`` with warnings instead of raising.
 
-    The optimizer bounds keep every fixed/fraction/bonus term non-negative and restrict the
-    diamond multiplier to the observed ``[1.167, 1.20]`` band. Money is converted to ``float``
-    only for the least-squares call and converted back to ``Decimal`` in the returned config.
+    The fixed/fraction split is resolved directly in per-bet terms, so the returned config has
+    zero fixed components and a possibly negative base bet fraction. Money is converted to
+    ``float`` only for the least-squares call and converted back to ``Decimal`` in the config.
     """
     usable = [
         game
@@ -191,69 +188,109 @@ def fit_reward_config(dataset: FeatureDataset) -> RewardConfigFit:
         )
         return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
 
+    unknown_mine_rows = sum(game.mine_count is None for game in usable)
+    if unknown_mine_rows:
+        noun = "row" if unknown_mine_rows == 1 else "rows"
+        warnings.append(
+            f"{unknown_mine_rows} usable {noun} have an unknown mine count; treating them as "
+            "non-nine-mine rows"
+        )
+
     bets = np.asarray([float(game.bet) for game in usable], dtype=np.float64)
     bags = np.asarray([float(game.bags) for game in usable], dtype=np.float64)
     diamonds = np.asarray([float(game.diamonds) for game in usable], dtype=np.float64)
     perfect = np.asarray([float(game.perfect_clear) for game in usable], dtype=np.float64)
+    mine_nine = np.asarray(
+        [float(game.mine_count == _MINE_COUNT_WITH_BONUS) for game in usable],
+        dtype=np.float64,
+    )
     payout_values: list[float] = []
     for game in usable:
         if game.payout is None:
             raise ValueError("usable rows must have a known payout")
         payout_values.append(float(game.payout))
     payouts = np.asarray(payout_values, dtype=np.float64)
+    ratios = payouts / bets
 
-    start = np.asarray(
-        [
-            float(defaults.bag_fixed),
-            float(defaults.bag_bet_fraction),
-            float(defaults.diamond_multiplier),
-            float(defaults.perfect_clear_bonus_fixed),
-            float(defaults.perfect_clear_bonus_bet_fraction),
-        ],
-        dtype=np.float64,
+    bag_equivalent = bags + float(_DIAMOND_MULTIPLIER) * diamonds
+    design = np.column_stack([np.ones_like(bag_equivalent), bag_equivalent, perfect, mine_nine])
+    coefficients = _least_squares(design, ratios)
+    if coefficients is None:
+        warnings.append(
+            "reward fit is degenerate: the per-bet design matrix is singular, underdetermined, "
+            "or produced non-finite coefficients"
+        )
+        return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
+
+    base_coefficient = float(coefficients[0])
+    bag_coefficient = float(coefficients[1])
+    perfect_coefficient = float(coefficients[2])
+    mine_nine_coefficient = float(coefficients[3])
+
+    if not math.isfinite(bag_coefficient) or bag_coefficient <= 0.0:
+        warnings.append(
+            f"fitted bag bet fraction is {bag_coefficient:.6g}; a non-positive value cannot "
+            "describe observed payouts"
+        )
+        return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
+
+    rmse, mae, r_squared, mean_payout = _payout_fit_statistics(
+        bets,
+        design @ coefficients,
+        payouts,
     )
-    lower = np.asarray([0.0, 0.0, 1.167, 0.0, 0.0], dtype=np.float64)
-    upper = np.asarray([np.inf, np.inf, 1.20, np.inf, np.inf], dtype=np.float64)
 
-    result = scipy_optimize.least_squares(
-        lambda params: _predict(params, bets, bags, diamonds, perfect) - payouts,
-        start,
-        bounds=(lower, upper),
-    )
-    fitted = cast(FloatArray, np.clip(np.asarray(result.x, dtype=np.float64), lower, upper))
-
-    predicted = _predict(fitted, bets, bags, diamonds, perfect)
-    residuals = predicted - payouts
-    rmse = float(np.sqrt(np.mean(residuals**2)))
-    mae = float(np.mean(np.abs(residuals)))
-    mean_payout = float(np.mean(payouts))
-    total_variance = float(np.sum((payouts - mean_payout) ** 2))
-    r_squared = (
-        None if total_variance <= 0.0 else 1.0 - float(np.sum(residuals**2)) / total_variance
-    )
-
-    if not bool(result.success):
-        warnings.append("least-squares optimizer reported failure; treat the fit as unreliable")
-    hits = _bound_hits(fitted, lower, upper)
-    if hits:
-        warnings.append("fit reached parameter bounds: " + ", ".join(hits))
+    if len(usable) < _SMALL_SAMPLE_PARAMETER_FACTOR * _PER_BET_PARAMETER_COUNT:
+        warnings.append(
+            f"small sample: {len(usable)} usable rows for {_PER_BET_PARAMETER_COUNT} estimated "
+            "coefficients; estimates may be unstable"
+        )
     if r_squared is None:
         warnings.append("payout variance is zero; R-squared is undefined")
     if mean_payout != 0.0 and rmse > _RESIDUAL_WARNING_SHARE * abs(mean_payout):
         warnings.append(
             f"residual RMSE ({rmse:.2f}) is large relative to mean payout ({mean_payout:.2f})"
         )
-    baseline_warning = _payout_baseline_warning(dataset, mean_payout)
-    if baseline_warning is not None:
-        warnings.append(baseline_warning)
+    if bag_coefficient < _NEAR_ZERO_COEFFICIENT:
+        warnings.append(
+            f"fitted bag bet fraction is near zero ({bag_coefficient:.6g}); reward estimates are "
+            "unstable"
+        )
+    if perfect_coefficient < 0.0:
+        warnings.append(
+            "fitted perfect-clear bet fraction is negative "
+            f"({perfect_coefficient:.6g}); it was clipped to zero in the config"
+        )
+    elif abs(perfect_coefficient) < _NEAR_ZERO_COEFFICIENT:
+        warnings.append(
+            f"fitted perfect-clear bet fraction is near zero ({perfect_coefficient:.6g})"
+        )
+    if mine_nine_coefficient < 0.0:
+        warnings.append(f"fitted nine-mine bet fraction is negative ({mine_nine_coefficient:.6g})")
+    elif abs(mine_nine_coefficient) < _NEAR_ZERO_COEFFICIENT:
+        warnings.append(f"fitted nine-mine bet fraction is near zero ({mine_nine_coefficient:.6g})")
+
+    diagnostic_ratio = _diamond_diagnostic_ratio(bags, diamonds, perfect, mine_nine, ratios)
+    if diagnostic_ratio is not None and not (
+        _DIAMOND_DIAGNOSTIC_MIN <= diagnostic_ratio <= _DIAMOND_DIAGNOSTIC_MAX
+    ):
+        warnings.append(
+            f"unconstrained per-bet diamond/bag coefficient ratio {diagnostic_ratio:.4f} is "
+            f"outside [{_DIAMOND_DIAGNOSTIC_MIN}, {_DIAMOND_DIAGNOSTIC_MAX}]; the constrained "
+            "1.18 diamond multiplier is an approximation"
+        )
 
     config = RewardPayoutConfig(
-        bag_fixed=Decimal(str(float(fitted[0]))),
-        bag_bet_fraction=Decimal(str(float(fitted[1]))),
-        diamond_multiplier=Decimal(str(float(fitted[2]))),
+        base_fixed=Decimal("0"),
+        base_bet_fraction=Decimal(str(base_coefficient)),
+        bag_fixed=Decimal("0"),
+        bag_bet_fraction=Decimal(str(bag_coefficient)),
+        diamond_multiplier=_DIAMOND_MULTIPLIER,
         diamond_probability=diamond_probability,
-        perfect_clear_bonus_fixed=Decimal(str(float(fitted[3]))),
-        perfect_clear_bonus_bet_fraction=Decimal(str(float(fitted[4]))),
+        perfect_clear_bonus_fixed=Decimal("0"),
+        perfect_clear_bonus_bet_fraction=Decimal(str(max(0.0, perfect_coefficient))),
+        mine_count_9_bonus_fixed=Decimal("0"),
+        mine_count_9_bonus_bet_fraction=Decimal(str(mine_nine_coefficient)),
     )
     return RewardConfigFit(
         config=config,
@@ -405,11 +442,17 @@ def simulate_profitability(
         f"generator hypothesis {generator_config.hypothesis.value}",
         (
             "reward config: "
+            f"base_fixed={reward_config.base_fixed}, "
+            f"base_bet_fraction={reward_config.base_bet_fraction}, "
             f"bag_fixed={reward_config.bag_fixed}, "
             f"bag_bet_fraction={reward_config.bag_bet_fraction}, "
             f"diamond_multiplier={reward_config.diamond_multiplier}, "
+            f"diamond_probability={reward_config.diamond_probability}, "
             f"perfect_clear_bonus_fixed={reward_config.perfect_clear_bonus_fixed}, "
-            f"perfect_clear_bonus_bet_fraction={reward_config.perfect_clear_bonus_bet_fraction}"
+            f"perfect_clear_bonus_bet_fraction={reward_config.perfect_clear_bonus_bet_fraction}, "
+            f"mine_count_9_bonus_fixed={reward_config.mine_count_9_bonus_fixed}, "
+            f"mine_count_9_bonus_bet_fraction="
+            f"{reward_config.mine_count_9_bonus_bet_fraction}"
         ),
         f"{config.simulations} seeded simulations with seed {config.seed}",
     ]

@@ -32,12 +32,16 @@ from niko_sweeper.simulator import (
 from niko_sweeper.storage import Repository, create_engine, init_db, session_scope
 
 KNOWN_REWARDS = RewardPayoutConfig(
-    bag_fixed=Decimal("5"),
-    bag_bet_fraction=Decimal("0.05"),
+    base_fixed=Decimal("0"),
+    base_bet_fraction=Decimal("-0.2"),
+    bag_fixed=Decimal("0"),
+    bag_bet_fraction=Decimal("0.1"),
     diamond_multiplier=Decimal("1.18"),
     diamond_probability=0.1,
-    perfect_clear_bonus_fixed=Decimal("10"),
-    perfect_clear_bonus_bet_fraction=Decimal("0.5"),
+    perfect_clear_bonus_fixed=Decimal("0"),
+    perfect_clear_bonus_bet_fraction=Decimal("0.3"),
+    mine_count_9_bonus_fixed=Decimal("0"),
+    mine_count_9_bonus_bet_fraction=Decimal("0.35"),
 )
 START = datetime(2024, 1, 1, tzinfo=UTC)
 
@@ -85,25 +89,38 @@ def build_board(
     return Board(cells=tuple(cells))
 
 
-def make_win_game(index: int, *, with_payout: bool = True) -> Game:
+def make_win_game(
+    index: int,
+    *,
+    with_payout: bool = True,
+    bet: Decimal | None = None,
+) -> Game:
+    mine_count = 8 if index % 2 == 0 else 9
+    total_safe = CELL_COUNT - mine_count
     perfect = index % 3 == 0
-    opened_safe = 20 if perfect else min(6 + 2 * index, 18)
-    diamonds = 1 + index % 4
+    opened_safe = total_safe if perfect else min(6 + 2 * index, total_safe - 1)
+    diamonds = min(1 + index % 4, opened_safe)
     bags = opened_safe - diamonds
-    bet = Decimal(100 + 50 * index)
+    bet_value = Decimal(100 + 50 * index) if bet is None else bet
     payout: Decimal | None = None
     payout_kind = PayoutKind.UNKNOWN
     if with_payout:
-        payout = bags * KNOWN_REWARDS.bag_value(bet) + diamonds * KNOWN_REWARDS.diamond_value(bet)
+        payout = (
+            KNOWN_REWARDS.base_value(bet_value)
+            + KNOWN_REWARDS.mine_count_bonus(bet_value, mine_count)
+            + bags * KNOWN_REWARDS.bag_value(bet_value)
+            + diamonds * KNOWN_REWARDS.diamond_value(bet_value)
+        )
         if perfect:
-            payout += KNOWN_REWARDS.perfect_clear_bonus(bet)
+            payout += KNOWN_REWARDS.perfect_clear_bonus(bet_value)
+        payout = max(Decimal(0), payout)
         payout_kind = PayoutKind.GROSS
     return Game(
-        bet=bet,
+        bet=bet_value,
         payout=payout,
         payout_kind=payout_kind,
         outcome=GameOutcome.WIN,
-        mine_count=8,
+        mine_count=mine_count,
         board=build_board(revealed_bags=bags, revealed_diamonds=diamonds),
         created_at=START + timedelta(minutes=index),
     )
@@ -161,6 +178,16 @@ def test_build_report_writes_markdown_charts_and_manifest(tmp_path: Path) -> Non
     assert "### Reward config (used for simulation)" in markdown
     assert "### OLS diagnostics (exploratory)" in markdown
     assert "Best payout model" not in markdown
+    for parameter in (
+        "base_bet_fraction",
+        "bag_bet_fraction",
+        "diamond_multiplier",
+        "diamond_probability",
+        "perfect_clear_bonus_bet_fraction",
+        "mine_count_9_bonus_bet_fraction",
+        "MAE (payout space)",
+    ):
+        assert parameter in markdown
 
     assert any("excluded 2 bomb rows" in warning for warning in result.warnings)
     manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
@@ -170,6 +197,7 @@ def test_build_report_writes_markdown_charts_and_manifest(tmp_path: Path) -> Non
     assert manifest["dataset_fingerprint"] == dataset_fingerprint(games)
     assert manifest["seed"] == 3
     assert manifest["config"]["games_per_hour"] == 20
+    assert manifest["config"]["bet"] == "100"
     assert set(manifest["files"]) == {
         str(result.markdown_path),
         *(str(chart) for chart in result.chart_paths),
@@ -335,3 +363,61 @@ def test_report_explicit_hypothesis_overrides_fitted_best(
 
     assert not any("best-fitting hypothesis" in warning for warning in result.warnings)
     assert "generator hypothesis H1" in markdown
+
+
+def test_report_default_bet_is_observed_mode(tmp_path: Path) -> None:
+    games = [make_win_game(index, bet=Decimal("25000")) for index in range(6)]
+    games += [
+        make_win_game(6, bet=Decimal("1000")),
+        make_win_game(7, bet=Decimal("30000")),
+    ]
+    config = ReportConfig(
+        out_dir=tmp_path / "default-bet",
+        simulations=5,
+        generator_simulations=5,
+    )
+
+    result = build_report(games, config)
+    markdown = result.markdown_path.read_text(encoding="utf-8")
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+
+    assert any(
+        "bet not provided; using observed modal bet 25000" in warning for warning in result.warnings
+    )
+    assert "Bet: 25000" in markdown
+    assert manifest["config"]["bet"] == "25000"
+    assert config.bet is None
+
+
+def test_report_explicit_bet_overrides_observed_mode(tmp_path: Path) -> None:
+    games = [make_win_game(index, bet=Decimal("25000")) for index in range(6)]
+    config = ReportConfig(
+        out_dir=tmp_path / "explicit-bet",
+        bet=Decimal("1000"),
+        simulations=5,
+        generator_simulations=5,
+    )
+
+    result = build_report(games, config)
+    markdown = result.markdown_path.read_text(encoding="utf-8")
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+
+    assert not any("bet not provided" in warning for warning in result.warnings)
+    assert "Bet: 1000" in markdown
+    assert manifest["config"]["bet"] == "1000"
+
+
+def test_report_default_bet_tie_uses_median(tmp_path: Path) -> None:
+    bets = (Decimal("1000"), Decimal("1000"), Decimal("5000"), Decimal("5000"))
+    games = [make_win_game(index, bet=bet) for index, bet in enumerate(bets)]
+    config = ReportConfig(
+        out_dir=tmp_path / "tied-bet",
+        simulations=5,
+        generator_simulations=5,
+    )
+
+    result = build_report(games, config)
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+
+    assert any("using observed modal bet 3000" in warning for warning in result.warnings)
+    assert manifest["config"]["bet"] == "3000"

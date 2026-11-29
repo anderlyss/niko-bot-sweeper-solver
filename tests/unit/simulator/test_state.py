@@ -78,6 +78,31 @@ def _flood_round() -> GeneratedRound:
     )
 
 
+PER_BET_REWARDS = RewardPayoutConfig(
+    bag_fixed=Decimal("10"),
+    bag_bet_fraction=Decimal("0"),
+    diamond_multiplier=Decimal("1.2"),
+    diamond_probability=0.0,
+    perfect_clear_bonus_fixed=Decimal("0"),
+    perfect_clear_bonus_bet_fraction=Decimal("0.5"),
+    base_bet_fraction=Decimal("-0.25"),
+    mine_count_9_bonus_bet_fraction=Decimal("0.1"),
+)
+
+
+def _nine_mine_round() -> GeneratedRound:
+    return _generated(
+        FLOOD_MINES | {CellCoord(col=3, row=0)},
+        FLOOD_CLEAR,
+        FLOOD_FIRST,
+        rewards={
+            CellCoord(col=0, row=0): RewardType.MONEY_BAG,
+            CellCoord(col=1, row=0): RewardType.DIAMOND,
+            CellCoord(col=0, row=1): RewardType.MONEY_BAG,
+        },
+    )
+
+
 def test_flood_fill_opens_zero_region_and_numbered_border() -> None:
     state = RoundState(_flood_round(), REWARDS, BET, FirstClickMode.SINGLE)
 
@@ -238,3 +263,92 @@ def test_bet_must_be_decimal_and_within_limits() -> None:
         RoundState(generated, REWARDS, Decimal("99"))
     with pytest.raises(ValueError):
         RoundState(generated, REWARDS, Decimal("30001"))
+
+
+def test_cash_out_includes_base_and_nine_mine_bonus() -> None:
+    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+
+    assert state.generated.mine_count == 9
+    assert state.accumulated == Decimal("32")
+    expected = max(
+        Decimal(0),
+        PER_BET_REWARDS.base_value(BET)
+        + PER_BET_REWARDS.mine_count_bonus(BET, 9)
+        + state.accumulated,
+    )
+    assert expected == Decimal("17")
+    assert state.cash_out_value == expected
+
+    state.cash_out()
+
+    assert state.end_reason is EndReason.CASH_OUT
+    assert state.payout == expected
+    assert state.net == expected - BET
+    assert state.net == Decimal("-83")
+
+
+def test_nine_mine_bonus_does_not_apply_to_eight_mine_rounds() -> None:
+    state = RoundState(_flood_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+
+    assert state.generated.mine_count == 8
+    assert state.accumulated == Decimal("32")
+    expected = max(
+        Decimal(0),
+        PER_BET_REWARDS.base_value(BET)
+        + PER_BET_REWARDS.mine_count_bonus(BET, 8)
+        + state.accumulated,
+    )
+    assert expected == Decimal("7")
+    assert state.cash_out_value == expected
+
+
+def test_cash_out_clamps_a_negative_base_to_zero() -> None:
+    config = PER_BET_REWARDS.model_copy(update={"base_bet_fraction": Decimal("-1.5")})
+    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.SINGLE)
+
+    gross = config.base_value(BET) + config.mine_count_bonus(BET, 9) + state.accumulated
+    assert gross < 0
+    assert state.cash_out_value == Decimal(0)
+
+    state.cash_out()
+
+    assert state.payout == Decimal(0)
+    assert state.net == -BET
+
+
+def test_perfect_clear_adds_bonus_before_clamping() -> None:
+    # The pre-bonus total is negative here, so clamping before the bonus would overpay by
+    # exactly the size of that deficit.
+    config = PER_BET_REWARDS.model_copy(update={"base_bet_fraction": Decimal("-2.05")})
+    state = RoundState(_nine_mine_round(), config, BET, FirstClickMode.SINGLE)
+
+    for coord in all_coords():
+        if state.is_over:
+            break
+        if coord in state.generated.mines or coord not in state.hidden_cells:
+            continue
+        state.reveal(coord)
+
+    assert state.end_reason is EndReason.PERFECT_CLEAR
+    assert state.accumulated == Decimal("192")
+    expected = max(
+        Decimal(0),
+        config.base_value(BET)
+        + config.mine_count_bonus(BET, 9)
+        + state.accumulated
+        + config.perfect_clear_bonus(BET),
+    )
+    assert expected == Decimal("47")
+    assert state.payout == expected
+    assert state.net == expected - BET
+
+
+def test_bomb_does_not_pay_base_or_nine_mine_bonus() -> None:
+    state = RoundState(_nine_mine_round(), PER_BET_REWARDS, BET, FirstClickMode.SINGLE)
+
+    state.reveal(CellCoord(col=2, row=0))
+
+    assert state.end_reason is EndReason.BOMB
+    assert state.accumulated == Decimal("32")
+    assert state.payout == Decimal("0")
+    assert state.net == -BET

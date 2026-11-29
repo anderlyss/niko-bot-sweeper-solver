@@ -68,7 +68,7 @@ class ReportConfig(BaseModel):
 
     title: str = "Niko Sweeper Analytics Report"
     out_dir: Path
-    bet: Decimal = Decimal("100")
+    bet: Decimal | None = None
     games_per_hour: int = Field(default=20, ge=1)
     simulations: int = Field(default=500, ge=1)
     seed: int = 0
@@ -78,11 +78,15 @@ class ReportConfig(BaseModel):
     @field_validator("bet", mode="before")
     @classmethod
     def _validate_bet_type(cls, value: object) -> object:
+        if value is None:
+            return None
         return _reject_float_money(value)
 
     @field_validator("bet")
     @classmethod
-    def _validate_bet_range(cls, value: Decimal) -> Decimal:
+    def _validate_bet_range(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
         if not value.is_finite() or value < MIN_BET or value > MAX_BET:
             raise ValueError(f"bet must be between {MIN_BET} and {MAX_BET}")
         return value
@@ -113,6 +117,32 @@ class _ReportContext:
     mine_prior: tuple[float, float]
     simulations: list[SimulatedProfitability]
     warnings: list[str]
+
+
+def _decimal_median(values: Sequence[Decimal]) -> Decimal:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2 == 1:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / Decimal(2)
+
+
+def _resolve_bet(dataset: FeatureDataset) -> Decimal:
+    """Return the observed modal bet, breaking ties by the median modal value.
+
+    Falls back to the minimum legal bet when no game has a known payout.
+    """
+    bets = [game.bet for game in dataset.games if game.payout_known]
+    if not bets:
+        return MIN_BET
+    counts: dict[Decimal, int] = {}
+    for bet in bets:
+        counts[bet] = counts.get(bet, 0) + 1
+    highest = max(counts.values())
+    modes = [bet for bet, count in counts.items() if count == highest]
+    if len(modes) == 1:
+        return modes[0]
+    return _decimal_median(modes)
 
 
 def _best_candidate(payout: PayoutFitReport) -> PayoutCandidate | None:
@@ -197,6 +227,8 @@ def _simulation_section(
         hypothesis=hypothesis,
         mine_prior=mine_prior,
     )
+    if config.bet is None:
+        raise ValueError("build_report must resolve the bet before simulating")
     simulations: list[SimulatedProfitability] = []
     for strategy in _strategy_list():
         try:
@@ -358,17 +390,25 @@ def _section_payout(ctx: _ReportContext) -> str:
         lines.extend(
             [
                 f"- Fit observations: {ctx.reward.n_obs}",
-                f"- RMSE: {ctx.reward.rmse}",
+                f"- RMSE (payout space): {ctx.reward.rmse}",
+                f"- MAE (payout space): {ctx.reward.mae}",
                 f"- R-squared: {ctx.reward.r_squared}",
+                "",
+                "Per-bet model: `payout / bet ~ base + bag_fraction * (bags + 1.18 * diamonds) "
+                "+ perfect_bonus * perfect_clear + mine9_bonus * [mine_count == 9]`",
                 "",
                 "| Parameter | Value |",
                 "|---|---:|",
+                f"| base_fixed | {config.base_fixed} |",
+                f"| base_bet_fraction | {config.base_bet_fraction} |",
                 f"| bag_fixed | {config.bag_fixed} |",
                 f"| bag_bet_fraction | {config.bag_bet_fraction} |",
                 f"| diamond_multiplier | {config.diamond_multiplier} |",
                 f"| diamond_probability | {config.diamond_probability} |",
                 f"| perfect_clear_bonus_fixed | {config.perfect_clear_bonus_fixed} |",
                 f"| perfect_clear_bonus_bet_fraction | {config.perfect_clear_bonus_bet_fraction} |",
+                f"| mine_count_9_bonus_fixed | {config.mine_count_9_bonus_fixed} |",
+                f"| mine_count_9_bonus_bet_fraction | {config.mine_count_9_bonus_bet_fraction} |",
             ]
         )
         if ctx.reward.warnings:
@@ -560,6 +600,12 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
     dataset = FeatureDataset.from_games(games)
     fingerprint = dataset_fingerprint(games)
 
+    effective_config = config
+    if config.bet is None:
+        resolved_bet = _resolve_bet(dataset)
+        effective_config = config.model_copy(update={"bet": resolved_bet})
+        warnings.append(f"bet not provided; using observed modal bet {resolved_bet}")
+
     payout_report = fit_payout_models(dataset)
     warnings.extend(payout_report.warnings)
     reward_fit = fit_reward_config(dataset)
@@ -570,20 +616,20 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
         try:
             observed = compute_observed_profitability(
                 dataset,
-                games_per_hour=config.games_per_hour,
-                seed=config.seed,
+                games_per_hour=effective_config.games_per_hour,
+                seed=effective_config.seed,
             )
         except Exception as exc:
             warnings.append(f"observed profitability failed: {exc}")
     else:
         warnings.append("no payout-known games; observed profitability was skipped")
 
-    generator_report, mine_prior = _generator_section(games, config, warnings)
+    generator_report, mine_prior = _generator_section(games, effective_config, warnings)
     simulations = _simulation_section(
         reward_fit.config,
         mine_prior,
         generator_report,
-        config,
+        effective_config,
         warnings,
     )
 
@@ -591,7 +637,7 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
         games=games,
         dataset=dataset,
         fingerprint=fingerprint,
-        config=config,
+        config=effective_config,
         payout=payout_report,
         reward=reward_fit,
         observed=observed,
@@ -610,8 +656,8 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
         "version": __version__,
         "generated_at": generated_at,
         "dataset_fingerprint": fingerprint,
-        "config": config.model_dump(mode="json"),
-        "seed": config.seed,
+        "config": effective_config.model_dump(mode="json"),
+        "seed": effective_config.seed,
         "warnings": warnings,
         "files": [str(path) for path in [markdown_path, *chart_paths]],
     }

@@ -38,9 +38,9 @@ games, then helps a human decide whether and how to play.
 
 ## Status
 
-Core engine, analytics, reports, CLI, and vision/ingest are implemented. The confirmed sample
-crop was processed into 131 validated games; raw videos and exports stay local. Next: the per-bet
-payout-model correction, then the desktop UI and packaging.
+Core engine, analytics, reports, CLI, vision/ingest, and the per-bet payout correction are
+implemented. The confirmed sample crop was processed into 131 validated games; raw videos and
+exports stay local. Next: the desktop UI and packaging.
 
 ## What it will do
 
@@ -88,7 +88,7 @@ src/niko_sweeper/
 - [x] 3. Simulator
 - [x] 4. Generator fitting, analytics, and reports
 - [x] 5. Vision and ingest
-- [ ] 5.5. Per-bet payout-model correction
+- [x] 5.5. Per-bet payout-model correction
 - [ ] 6. Desktop application
 - [ ] 7. Packaging and release
 

@@ -33,9 +33,9 @@ prioritized by the user later.
 
 ## Simulator
 
-- **Fixed+fraction payout model is misspecified.** Real data fits much better as
-  `payout/bet ~ base + bag_frac*(bags+1.18*diamonds) + perfect_bonus + mine9_bonus`. The current
-  simulator config lacks base/mine terms, so its EV is not final until Stage 5.5.
+- **Per-bet model is constrained.** The simulator now supports base/mine9/perfect per-bet terms,
+  and the fit uses the developer's 1.18 diamond multiplier. The unconstrained sample diagnostic
+  ratio is ~1.32, so the constrained model is an approximation; residuals are reported.
 - **Monte Carlo throughput.** 500 games take a few seconds; 20,000 games take minutes because
   the exact solver runs on every decision. Parallelize across processes or cache solver results
   before large reports. `EVGreedyCashOut` also solves twice per move when paired with a solver
@@ -73,9 +73,12 @@ prioritized by the user later.
 
 - **Real data is local, not in the repo.** Payout/generator fits are unstable on 31 non-bomb
   wins; the report warnings matter. The public repo has no dataset.
-- **Per-bet payout model needed.** The current `fit_reward_config` fixed+fraction fit is
-  misspecified; the exploratory per-bet model gives R²≈0.915 and a 9-mine bonus. Promote it to
-  the simulator/report (Stage 5.5) before treating EV/hour as final.
+- **Per-bet fit is constrained and approximate.** The model uses a fixed 1.18 diamond multiplier;
+  the sample diagnostic ratio is ~1.32. Small-sample warnings and the negative base are real and
+  must be read before treating EV/hour as final.
+- **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; the
+  best simulated cash-out policy is still negative. This is a sample estimate, not a proof about
+  future versions.
 - **Generator fitting is limited by final boards.** Loss boards reveal mines, but the first click
   is unknown, so H1/H2/H3 may be indistinguishable. The report says so explicitly; Q13 remains
   open.

@@ -106,14 +106,24 @@ def _forced_hidden_mine_board() -> Board:
 class _StaticRoundState:
     """Minimal state double for cash-out policies that only need the solver board."""
 
-    def __init__(self, board: Board, accumulated: Decimal) -> None:
+    def __init__(
+        self,
+        board: Board,
+        accumulated: Decimal,
+        cash_out_value: Decimal | None = None,
+    ) -> None:
         self._board = board
         self.reward_config = REWARDS
         self.bet = BET
         self.accumulated = accumulated
+        self._cash_out_value = accumulated if cash_out_value is None else cash_out_value
 
     def to_solver_board(self) -> Board:
         return self._board
+
+    @property
+    def cash_out_value(self) -> Decimal:
+        return max(Decimal(0), self._cash_out_value)
 
 
 class _RecordingCashOut:
@@ -208,6 +218,29 @@ def test_ev_cash_out_stops_when_all_hidden_cells_are_forced_mines() -> None:
     policy = EVGreedyCashOut()
 
     assert policy.should_cash_out(cast(RoundState, fake_state), PRIOR) is True
+
+
+def test_ev_cash_out_uses_base_and_mine_inclusive_value() -> None:
+    board = _constrained_state().to_solver_board()
+    result = solve(SolveRequest(board=board, mine_prior=PRIOR))
+    assert result.best_click_survival is not None
+    survival = Decimal(str(result.best_click_survival))
+    assert Decimal(0) < survival < Decimal(1)
+
+    mean_reward = REWARDS.to_reward_model(BET).mean_safe_reward
+    break_even = survival * mean_reward / (Decimal(1) - survival)
+
+    accumulated = break_even / Decimal(2)
+    banked = break_even * Decimal(2)
+    assert accumulated < survival * (accumulated + mean_reward)
+    assert banked >= survival * (banked + mean_reward)
+
+    policy = EVGreedyCashOut()
+    accumulated_only = _StaticRoundState(board, accumulated)
+    base_inclusive = _StaticRoundState(board, accumulated, banked)
+
+    assert policy.should_cash_out(cast(RoundState, accumulated_only), PRIOR) is False
+    assert policy.should_cash_out(cast(RoundState, base_inclusive), PRIOR) is True
 
 
 def test_ev_greedy_picks_maximum_expected_reward() -> None:
