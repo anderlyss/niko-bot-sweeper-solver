@@ -40,14 +40,15 @@ solve under 200 ms; deterministic output.
 ## Stage 3 — Simulator
 
 Generator sampling hypotheses (clear-cell placement, mine prior, first-click reveal mode), round
-simulator with flood fill, safe clicks, cash-out at any time, bomb loss, and perfect-clear bonus.
-Strategy policies (corner-first baseline, optimal Bayesian, EV-greedy) composed with cash-out
-rules (never, after `n` safe cells, EV-based). Seeded Monte Carlo with end-reason rates, opened
-cells, net, and confidence intervals.
+simulator with **single-cell reveals and no flood fill**, first click opening the 3 clear cells,
+safe clicks, cash-out at any time, bomb loss, and perfect-clear bonus. Strategy policies
+(corner-first baseline, optimal Bayesian, EV-greedy) composed with cash-out rules (never, after
+`n` safe cells, EV-based). Seeded Monte Carlo with end-reason rates, opened cells, net, and
+confidence intervals.
 
-**Acceptance:** reproducibility test with fixed seed; exact flood-fill behavior on toy boards;
-corner-first baseline reproduced; cash-out, bomb, and perfect-clear paths all reachable and
-accounted correctly.
+**Acceptance:** reproducibility test with fixed seed; exact no-flood behavior on toy boards and
+exactly 3 clear cells on `CLEAR_SET`; corner-first baseline reproduced; cash-out, bomb, and
+perfect-clear paths all reachable and accounted correctly.
 
 ## Stage 4 — Generator fitting, analytics, and CLI reports
 
@@ -96,11 +97,28 @@ patterns are less frequent than uniform. Add H4 (H1 clear set + no-four-in-a-row
 sampling), extend generator fitting with line/block/adjacency statistics, use all final boards
 with bombs (wins and losses), and let the report/simulation use the best hypothesis.
 
-**Status:** implemented. H4 is the best fit on 131 boards (distance 0.334, p≈0.03); residual
-3-run/2x2 suppression suggests a soft anti-cluster H5 later. The interactive solver still uses a
-uniform mine prior; an H4-aware solver is deferred.
+**Status:** implemented. H4 was the best fit on 131 boards before H5 (distance 0.334, p≈0.03);
+residual 3-run/2x2 suppression pointed to the confirmed H5 no-3-adjacent rule.
 
-**Acceptance:** H4 invariant tests; H4 best on the sample; real report/EV rerun with H4.
+**Acceptance:** H4 invariant tests; H4 best on the sample before H5; real report/EV rerun with H4.
+
+## Stage 5.7 — Current game rules correction and H5
+
+User-confirmed corrections:
+- No flood fill in any recorded/live round; opening a zero reveals only itself.
+- The first click opens all 3 guaranteed-clear cells.
+- The 131 recorded boards and current live version forbid any safe cell with 3+ adjacent mines
+  (H5); an older version long before the recording could show 3. The no-4-run pattern (H4) is
+  also present, so H5 is modeled as the H4 no-four-run rule plus no-3-adjacent.
+- Live and recorded numbers: 0 none, 1 blue, 2 purple, 3 red; 3 is unused in the current version.
+
+**Status:** implemented. No-flood and `CLEAR_SET` are in the simulator; H5 is implemented and
+selected for the real report/EV; live and Analytics screens use the current rules. H4 remains
+the summary-closest proxy but violates the confirmed no-3-adjacent rule. The H5 residual
+(3-run/adjacency overproduction) is documented, not hidden.
+
+**Acceptance:** no-flood/CLEAR_SET/H5 invariant tests; H5 reproduces zero safe cells with 3+
+adjacent and zero four-runs; report/simulation rerun with the current rules; docs consistent.
 
 ## Stage 6 — Desktop application
 
@@ -110,25 +128,30 @@ Sub-stages:
   import form, preview overlay, background ingest with progress/cancel, job history.
 - **6B — Review and Games.** Low-confidence review queue, editable board/fields, corrections audit,
   games table/filter/detail/export.
-- **6C — Solver and Analytics.** Screenshot/manual-number solver with probabilities/EV; analytics
-  charts and the H4/per-bet model.
+- **6C — Solver and Analytics.** Live screenshot/clipboard import and manual-number solver with
+  probabilities/EV; the live/current rules (no flood, 3-clear first click, 0/1/2 digits,
+  1 blue / 2 purple / 3 red for the old version); analytics charts with the H5/per-bet model.
 - **6D — Settings and polish.** Data paths, crop profiles, theme, games/hour, simulation size,
   headless Qt tests.
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
-audit trail, and a Games table with filters/detail/JSONL export. Solver/Analytics/Settings remain
-for 6C/6D.
+audit trail, and a Games table with filters/detail/JSONL export. 6C implemented: live
+screenshot/clipboard detection, editable numbers, exact solver hints, and Analytics with the
+H5/per-bet model. Settings and the manual E2E/packaging pass remain for 6D/7.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.
 
 ## Backlog (after UI)
 
-- **H5 soft anti-cluster.** H4 no-four-in-a-row is best, but 3-run/2x2 suppression remains
-  (p≈0.03). Try a one-parameter penalty model after the UI.
-- **H4-aware solver prior.** The interactive solver currently enumerates uniform mine
-  assignments; condition on the no-four-run/anti-cluster prior later.
+- **H4/H5-aware solver prior.** The interactive solver currently enumerates uniform mine
+  assignments; condition on the current no-four-run/no-3-adjacent prior later. The live solver can
+  start with the exact visible-number constraints and add the pattern prior after H5.
+- **Old-era generator switch.** An older version allowed number 3; keep the version/era as an
+  explicit config instead of assuming current H5 forever.
+- **Soft anti-cluster model.** If H5 still leaves residual pattern distance, try a one-parameter
+  penalty model after the UI.
 
 ## Stage 7 — Packaging and release
 
@@ -144,6 +167,6 @@ version metadata, final docs and README screenshots.
 - Payout semantics are confirmed for the test environment (balance reset to the bet; cash-out
   pays accumulated only; bomb pays 0). Production semantics may differ.
 - Whether the "3 clear cells" are random or fixed remains open; final boards alone may not
-  distinguish generator hypotheses.
+  distinguish generator hypotheses. The first click opening all 3 is confirmed.
 - Gray cells show reward icons (confirmed). Cell numbers are not read by the ingest pipeline.
-- The payout model still needs the Stage 5.5 per-bet correction before profitability is final.
+- Current/live rules are no flood, first click opens 3, and H5; an older version allowed number 3.

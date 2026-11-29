@@ -44,36 +44,56 @@ prioritized by the user later.
   with the generator's prior; a separate belief prior would allow robustness analysis.
 - **H3 weights are a placeholder.** Corner/edge/interior weights are a hypothesis to fit, not an
   observed rule.
-- **H4 residual anti-cluster.** H4 forbids 4+ orthogonal runs and is the best fit on the sample,
-  but 3-run and 3-of-4 2x2 rates remain lower than H4 predicts (p≈0.03). A soft anti-cluster
-  model (H5) or a weighted sampler is the next refinement.
+- **H4 residual anti-cluster.** H4 forbids 4+ orthogonal runs and has the smallest summary
+  distance, but it violates the confirmed no-3-adjacent rule. H5 (no-four-run plus no-3-adjacent)
+  is the selected current/recorded rule; its summary still overproduces 3-runs/adjacency, so the
+  generator placement model is approximate.
+- **H5 is the current hardened rule.** The 131 recorded video boards and the current live version
+  are the hardened version and forbid any safe cell with 3+ adjacent mines and any four-run. A
+  much older version, long before the recording, could show number 3. The generator prior needs
+  an explicit era switch; H5 is the default for recorded/live analysis, not a soft hypothesis.
+- **H5 selection is not the same as best summary distance.** H4 is closer on the summary vector
+  but invalid under the confirmed no3 constraint. Report/simulation select H5 and must keep the
+  residual warning visible; do not label H4 as the final generator.
+- **Live numbers are color-coded.** 0 = no digit, 1 = blue, 2 = purple, 3 = red; 3 is unused in
+  the current version and 4 is unknown. Screenshot OCR/template matching must handle these
+  colors; manual numbers remain the fallback.
+- **Live rules are resolved.** The live version matches the video: first click opens the 3 clear
+  cells, no flood fill, no number 3. The live screenshot shows three opened zeros plus one manual
+  zero. The solver must use these rules, not the old flood-fill model.
 - **Solver uses a uniform mine prior.** The interactive solver enumerates uniform mine
-  assignments; it does not condition on the H4 no-four-run rule or residual anti-cluster. Live
-  probabilities are therefore an approximation until a pattern-aware prior is added.
+  assignments; it does not condition on H4/H5 or residual anti-cluster. For current/live boards
+  it should use the H5 prior (or an explicit H4/H5 choice) once the exact/approx solver supports
+  it; live probabilities remain approximate until then.
 - **Nine-mine prior is era-confounded.** The newest time bucket is all nine-mine; the prior may
   reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
   one-step heuristics; a dynamic program or MCTS could improve the strategy comparison.
-- **Flood-fill reward assumption.** The simulator assumes flood-filled cells award their
-  rewards and count as opened; Q15 must be validated from frames and payouts.
+- **Flood fill is not part of the game.** The old simulator assumption was wrong; opening a zero
+  reveals only that cell. Any remaining flood-fill language in code/docs is stale and must be
+  removed. The first click opens the 3 clear cells.
 
 ## Vision and ingest
 
-- **Detector geometry is calibrated to one resolution/crop.** Cell origins, pitch, and color
-  thresholds target the 1920x1080 sample with `left=360, right=1245, top=290, bottom=130`.
-  Other resolutions/layouts need a versioned calibration profile.
+- **Final-board detector geometry is calibrated to one resolution/crop.** Cell origins, pitch,
+  and color thresholds target the 1920x1080 sample with `left=360, right=1245, top=290,
+  bottom=130`. Other resolutions/layouts need a versioned calibration profile.
+- **Live detector is calibrated to one UI scale.** It finds 60x32 cells at 68x40 pitch and
+  requires all 28 cells; different UI scale/theme needs a calibration profile. It rejects a
+  post-bomb red board instead of guessing.
 - **1 s sampling, no stable-scroll detector.** The fixed stride plus grid/wallet dedup worked on
   the sample; fast scrolling could miss boards. Add frame-difference/scroll-stop selection later.
-- **Cell numbers are not OCR'd.** Final-board analytics do not need them, but the interactive
-  solver needs a screenshot/manual path (`adjacent_mines=None` is allowed in the domain).
+- **Cell numbers are not OCR'd in final-board ingest.** The live solver uses colour-coded digit
+  detection (blue 1, purple 2, red 3; no digit = 0) with manual correction. A cyan-tinted 1 can
+  be read as 0, so template/OCR refinement is still needed; manual input is the fallback.
 - **Player OCR is noisy on the calibrated crop.** Names are extracted only when evidence exists,
   but badge fragments and OCR substitutions still leak into some records. Treat `player` as
   low-trust until a review queue or a wider player crop is calibrated.
 - **Out-of-range OCR bets are reported as missing wallets.** `parse_wallet` returns `None` for an
   implausible bet, so the pipeline cannot distinguish "no wallet text" from "wallet text with a
   bad number"; injected `WalletInfo` values still produce an explicit `invalid bet` rejection.
-- **No confidence threshold or review queue yet.** Every structurally valid game is written with
-  its confidence; low-confidence records are not isolated until the Stage 6 review UI.
+- **Review confidence calibration is manual.** The Review queue exists, but the threshold is a
+  fixed default rather than calibrated against reviewed outcomes.
 - **DB idempotency has an edge.** A completed `(video_sha256, profile_id)` job is skipped, but a
   failed/running job can be re-added; no atomic replacement of partially written games yet.
 
@@ -84,12 +104,14 @@ prioritized by the user later.
 - **Per-bet fit is constrained and approximate.** The model uses a fixed 1.18 diamond multiplier;
   the sample diagnostic ratio is ~1.32. Small-sample warnings and the negative base are real and
   must be read before treating EV/hour as final.
-- **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; the
-  best simulated cash-out policy is still negative. This is a sample estimate, not a proof about
+- **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet; with
+  no-flood/CLEAR_SET/H5 the best simulated EVGreedy policy is about -1.6k/game at a 25k bet
+  (-32k/hour at 20 games/hour), still negative. This is a sample estimate, not a proof about
   future versions.
 - **Generator fitting is limited by final boards.** Generator fitting now uses all final boards
-  with bombs (wins and losses), but the first click is still unknown, so H1/H2/H3/H4 clear-set
-  details are partly unidentifiable. H4 is best but not fully consistent; Q13 remains open.
+  with bombs (wins and losses), but the first click is still unknown, so H1/H2/H3/H4/H5 clear-set
+  details are partly unidentifiable. H5 is the confirmed current/recorded rule; Q13/Q17 are
+  resolved, but clear-set placement remains partly unidentified.
 - **Generator pattern statistics are descriptive.** Three-run/block/adjacency rates are compared
   by summary distance, not a full likelihood; the posterior-predictive p is approximate.
 - **OLS diagnostics can be unstable.** The interaction model is the primary reward-fit diagnostic,

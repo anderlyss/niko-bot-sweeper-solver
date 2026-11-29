@@ -23,7 +23,13 @@ estimates whether the game is profitable — and at what rate.
   so cashing out early can still be a net loss — just a smaller one than hitting a bomb.
 - After every round the bot shows the whole board: green cells were opened, gray cells are the
   remaining safe cells, and red cells are mines.
-- Opening a zero cell floods connected zeroes and their border, like classic minesweeper.
+- Opening a zero reveals only that cell; there is no flood fill and every other cell must be
+  clicked separately. The first click opens the three guaranteed-clear cells.
+- The recorded videos and the current live version are the **hardened version**: no safe cell
+  has 3+ adjacent mines (numbers are only 0/1/2) and there is no four-in-a-row mine run. A much
+  older version, long before the recording, could show 3.
+- Live number colours: 0 has no digit, 1 is blue, 2 is purple, and 3 is red (unused in the
+  hardened version).
 - Bets are limited to 100–30,000, so all-in is impossible even with a large balance.
 
 The project starts from about 100 recorded rounds. It is not a bot: it reconstructs and analyzes
@@ -38,10 +44,16 @@ games, then helps a human decide whether and how to play.
 
 ## Status
 
-Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the H4
-no-four-in-a-row generator are implemented. The confirmed sample crop was processed into 131
-validated games; raw videos and exports stay local. The desktop shell, Import, Review, and Games
-screens are available; Solver/Analytics/Settings and packaging follow.
+Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
+current H5 generator (no four-run, no safe cell with 3+ adjacent mines) are implemented. The
+confirmed sample crop was processed into 131 validated games; raw videos and exports stay local.
+The desktop shell, Import, Review, Games, live Solver, and Analytics screens are available;
+Settings and packaging remain.
+
+On the sample, observed play loses about 12.5k per game; the best simulated H5 policy is still
+negative (about -1.6k per game at the modal 25k bet, -32k/hour at 20 games/hour). The conclusion
+is that the game is not profitable at a normal pace under these assumptions; exact numbers
+remain sample- and model-dependent.
 
 ## What it will do
 
@@ -73,8 +85,8 @@ uv run niko-sweeper
 uv run pytest
 ```
 
-The desktop shell and Import screen are available. Remaining screens and packaging arrive in
-later stages. See `PLAN.md` and `docs/specs/`.
+The desktop shell, Import, Review, Games, Solver, and Analytics screens are available. Settings
+and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
 
 ## Architecture
 
@@ -93,7 +105,8 @@ src/niko_sweeper/
 - [x] 5. Vision and ingest
 - [x] 5.5. Per-bet payout-model correction
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
-- [ ] 6. Desktop application (shell/Import/Review/Games implemented)
+- [x] 5.7. No-flood/3-clear rules and H5 (current hardened generator)
+- [ ] 6. Desktop application (shell/Import/Review/Games/Solver/Analytics implemented)
 - [ ] 7. Packaging and release
 
 ## Limitations
@@ -102,6 +115,9 @@ src/niko_sweeper/
 - Only final boards are visible, so historical per-click decisions cannot be scored.
 - Some rules (payout semantics, clear-cell placement, gray-cell rewards) are inferred from data
   and tracked as open questions in `docs/specs/00-overview.md`.
+- The live Solver uses a uniform 8/9-mine prior; it does not yet condition on H4/H5. Live digit
+  recognition is colour-based, so a cyan-tinted 1 can be mistaken for a zero; manual correction
+  remains the fallback.
 
 ## License
 

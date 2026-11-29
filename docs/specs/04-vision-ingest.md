@@ -6,7 +6,8 @@ Calibrated and implemented for the sample recording. The confirmed profile is
 `left=360, right=1245, top=290, bottom=130`, kept segments `[19,38)`, `(39,140)`, `(149,223)`.
 The full sample was processed into 131 validated games; the formal pipeline reproduced the
 exploratory dataset exactly on `(grid, bet, payout, outcome)` keys. Do not process another video
-without confirming its crop profile first.
+without confirming its crop profile first. A separate live-screenshot detector and editable
+Solver screen are implemented for in-game hints; they are not used by the video ingest.
 
 ## Goal
 
@@ -41,8 +42,8 @@ analytics; cell numbers are intentionally not required.
 4. **Cell parsing.** Each cell is classified as opened, post-loss (gray), or bomb by its modal
    fill. Reward icons are classified as bag/diamond by color content. A cell without a confident
    reward is flagged; the game is rejected rather than inventing a reward. Cell numbers are not
-   read in this stage, so `adjacent_mines=None`; final-board analytics do not need them, and the
-   interactive solver will use a screenshot/manual path.
+   read in this stage, so `adjacent_mines=None`; final-board analytics do not need them. The live
+   Solver uses a separate screenshot/manual path.
 5. **Chat OCR.** RapidOCR reads bands relative to the board top: header above, Wallet below,
    player command line above the header. Parsers are conservative and keep raw text.
 6. **Outcome and money.** The test environment resets the balance to the bet before a round:
@@ -58,8 +59,22 @@ analytics; cell numbers are intentionally not required.
    count comes from red cells; bet is 100..30000; `payout - bet` must equal the Wallet net.
    Rejections are recorded with a machine-readable reason (missing wallet, unknown end, missing
    reward, invalid bet, net mismatch, validation error).
-10. **Review.** Low-confidence records are written with confidence and warnings; a dedicated
-    review queue/editor arrives with the desktop UI (Stage 6).
+10. **Review.** Low-confidence records are written with confidence and warnings; the desktop
+    Review queue/editor filters and corrects them with an audit trail.
+
+## Live board and solver
+
+- `ingest/live_board.py` detects a complete 4x7 live board from a full screenshot. It expects
+  60x32 cells at 68x40 pitch (the sample UI), requires exactly 28 cell-sized components, and
+  rejects partial boards, post-bomb red boards, and extra button/border components.
+- Hidden cells are neutral dark; opened cells are green. Zero has no digit; 1 is blue, 2 is
+  purple, 3 is red (3 only in a much older version; the current/live hardened version has no 3).
+  Rewards are gold bags or cyan diamonds. Detection is colour/threshold based, not OCR.
+- The Solver screen supports file and clipboard screenshots, auto-detection, manual number/state
+  correction, and the exact visible-number solver. No flood fill is assumed; the first click
+  opens the 3 clear cells.
+- Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0; the solver uses a uniform
+  8/9-mine prior and does not yet condition on H4/H5. Manual correction is the fallback.
 
 ## Crop profile
 
@@ -106,8 +121,8 @@ ingest-job repository. A completed `(video_sha256, profile_id)` job is skipped o
 
 - PyAV for decode/crop; OpenCV for detection/annotation; RapidOCR ONNX for text; Pillow for
   debug images. All live in the `vision` extra and are imported lazily.
-- Decoding and OCR stream over sampled frames; the sample runs at 1 fps. There is no worker pool
-  or cancel button yet; the desktop UI will provide progress/cancel.
+- Decoding and OCR stream over sampled frames; the sample runs at 1 fps. The Import screen runs
+  ingest in a worker with progress/cancel; large-video parallelism remains future work.
 
 ## Testing
 
@@ -121,11 +136,12 @@ ingest-job repository. A completed `(video_sha256, profile_id)` job is skipped o
 
 ## Open items
 
-- Numbers are not OCR'd; add a screenshot/manual solver path instead of relying on final-board
-  numbers.
+- Final-board numbers are not OCR'd; the live Solver uses colour-coded digits plus manual
+  correction instead. Cyan/blue separation and multi-scale UI support remain rough.
 - Player OCR needs a wider crop/review queue.
-- The detector geometry is calibrated for this resolution/crop; add a versioned calibration
-  profile for other recordings.
+- The final-board detector geometry is calibrated for this resolution/crop; add a versioned
+  calibration profile for other recordings. The live detector is likewise calibrated to one UI
+  scale.
 - Stable-scroll detection and a perceptual-hash deduplicator are future improvements; the current
   1 s stride plus grid/wallet dedup worked for the sample.
 - Gray-cell reward icons are confirmed; the diamond rate in the sample (~56%) is higher than the
