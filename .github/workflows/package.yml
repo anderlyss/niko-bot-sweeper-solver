@@ -1,0 +1,63 @@
+name: Package Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --all-extras --frozen
+
+      - name: Build one-dir executable
+        run: >
+          uv run pyinstaller packaging/NikoSweeper.spec
+          --noconfirm --clean --distpath dist --workpath build/pyinstaller
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist\NikoSweeper\NikoSweeper.exe"
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+
+          $version = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -PassThru
+          if ($version.ExitCode -ne 0) { throw "--version exited $($version.ExitCode)" }
+
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $smoke = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "--smoke exited $($smoke.ExitCode)" }
+
+      - name: Zip artifact
+        shell: pwsh
+        run: >
+          Compress-Archive -Path "dist\NikoSweeper\*"
+          -DestinationPath "NikoSweeper-windows-x64.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NikoSweeper-windows-x64
+          path: NikoSweeper-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Attach to tagged release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: NikoSweeper-windows-x64.zip

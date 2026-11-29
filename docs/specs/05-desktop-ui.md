@@ -83,12 +83,14 @@ Apply these design principles proportionally (the original prompt notes are loca
 
 ## Packaging
 
-- Entry point `niko_sweeper.ui.app:main`.
-- PyInstaller spec under `packaging/`; hidden imports for PySide6 plugins, OpenCV, ONNX runtime,
-  and OCR models. Include only needed Qt modules to control size.
-- GitHub Actions `windows-latest` builds `NikoSweeper.exe` and uploads an artifact; tag builds
-  can attach it to a release.
-- The app is offline; no auto-update.
+- Entry point `niko_sweeper.ui.app:main`; `--version` exits without Qt and `--smoke` constructs the
+  window with `QT_QPA_PLATFORM=offscreen`.
+- One-dir PyInstaller spec `packaging/NikoSweeper.spec`; collects PySide6, pyqtgraph, SciPy,
+  matplotlib, PyAV/OpenCV, RapidOCR and ONNX Runtime; excludes tests and unused OpenGL/numba.
+- GitHub Actions `windows-latest` (`.github/workflows/package.yml`) builds `NikoSweeper.exe`,
+  runs both smoke flags, uploads `NikoSweeper-windows-x64.zip`, and attaches it to tag releases.
+- Packaged runtime data lives under `%LOCALAPPDATA%\NikoSweeper` unless environment overrides
+  are supplied. The app is offline; no auto-update or code signing.
 
 ## Testing
 

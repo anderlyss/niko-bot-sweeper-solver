@@ -48,8 +48,9 @@ games, then helps a human decide whether and how to play.
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
 current H5 hard generator plus the H6 soft anti-cluster fit are implemented. The confirmed
 sample crop was processed into 131 manually verified games; raw videos and exports stay local.
-The desktop shell, Import, Review, Verify, Games, live Solver, and Analytics screens are
-available; Settings and packaging remain.
+The desktop shell, Import, Review, Verify, Games, live Solver, Analytics, and Settings screens
+are available. A Windows one-dir package workflow is defined; it still needs a clean-machine
+run before release.
 
 On the verified sample, observed play loses about 12.5k per game; with the H6 soft generator
 the best simulated policy is EVGreedyCashOut at about -8.9k/game (-178k/hour at 20 games/hour),
@@ -86,8 +87,8 @@ uv run niko-sweeper
 uv run pytest
 ```
 
-The desktop shell, Import, Review, Verify, Games, Solver, and Analytics screens are available.
-Settings and packaging arrive in later stages. See `PLAN.md` and `docs/specs/`.
+The desktop shell, Import, Review, Verify, Games, Solver, Analytics, and Settings screens are
+available. See `PLAN.md` and `docs/specs/` for packaging and limitations.
 
 ## Architecture
 
@@ -107,10 +108,26 @@ src/niko_sweeper/
 - [x] 5.5. Per-bet payout-model correction
 - [x] 5.6. Generator pattern H4 (no four-in-a-row)
 - [x] 5.7. No-flood/H2-clear rules and H5 (current hardened generator)
-- [ ] 5.7.1. Soft anti-cluster generator refinement
+- [x] 5.7.2. Soft anti-cluster generator refinement (H6)
 - [x] 5.8. Profitability under better play (H6 belief, PIMC lookahead, negative verdict)
-- [ ] 6. Desktop application (shell/Import/Review/Games/Solver/Analytics implemented)
-- [ ] 7. Packaging and release
+- [x] 6. Desktop application (all screens implemented)
+- [ ] 7. Packaging and release (CI workflow defined; Windows smoke pending)
+
+## Packaging
+
+The Windows CI job builds a one-dir PyInstaller bundle:
+
+```bash
+uv sync --all-extras
+uv run pyinstaller packaging/NikoSweeper.spec --noconfirm --clean
+# dist/NikoSweeper/NikoSweeper.exe
+```
+
+The workflow `.github/workflows/package.yml` runs on `windows-latest`, checks
+`NikoSweeper.exe --version` and `--smoke`, uploads `NikoSweeper-windows-x64.zip`, and attaches it
+to tagged releases. The packaged app stores runtime data under
+`%LOCALAPPDATA%\NikoSweeper` unless `NIKO_DATA_DIR`/`NIKO_DATABASE_URL` are set. No code signing
+or installer is included; SmartScreen may warn.
 
 ## Limitations
 

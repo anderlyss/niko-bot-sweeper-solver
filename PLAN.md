@@ -229,6 +229,10 @@ passes.
 PyInstaller spec, Windows build on GitHub Actions, artifact upload, optional tag-based release,
 version metadata, final docs and README screenshots.
 
+**Status:** implemented: one-dir `packaging/NikoSweeper.spec`, Windows `package.yml` with
+`--version`/`--smoke`, artifact zip and tag release, per-user `%LOCALAPPDATA%` runtime data, and
+docs. The Linux local build is heavy; the clean Windows acceptance run is still pending.
+
 **Acceptance:** `NikoSweeper.exe` runs on a clean Windows machine; release workflow documented.
 
 ## Known blockers and open questions
