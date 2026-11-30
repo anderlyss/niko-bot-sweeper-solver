@@ -207,18 +207,7 @@ uv run pyinstaller packaging/NikoSweeper.spec --noconfirm --clean
 The app icon is committed at `packaging/app_icon.ico`; its PNG source is
 `packaging/app_icon.png` and is bundled for the Qt window/taskbar icon.
 
-## Release
-
-After the latest **Package Windows** run is green, download and smoke-test the artifact on a
-clean Windows machine. Then tag:
-
-```bash
-git tag -a v0.1.0 -m "Niko Sweeper Solver v0.1.0"
-git push origin v0.1.0
-```
-
-The workflow attaches the ZIP to GitHub Releases and uses `CHANGELOG.md` as the release body. No
-installer or code signing is included; the artifact is a one-dir ZIP and SmartScreen may warn.
+Maintainer release steps are in [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Roadmap
 
@@ -236,7 +225,8 @@ installer or code signing is included; the artifact is a one-dir ZIP and SmartSc
 - [x] 5.9. First-click tournament (edge beats corner)
 - [x] 6. Desktop application
 - [x] 7.1. Release/UI polish
-- [ ] 7. Clean Windows release smoke
+- [ ] 7. Clean Windows release smoke and v0.1.0 tag
+- [ ] Post-0.1.0: OCR of the game header/nonzero digits, Session filters/export, exact POMDP
 
 ## License
 
