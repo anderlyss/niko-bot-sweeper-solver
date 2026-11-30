@@ -25,6 +25,7 @@ from niko_sweeper.ui.screens.analytics import AnalyticsScreen
 from niko_sweeper.ui.screens.games import GamesScreen
 from niko_sweeper.ui.screens.import_screen import ImportScreen
 from niko_sweeper.ui.screens.review import ReviewScreen
+from niko_sweeper.ui.screens.session import SessionScreen
 from niko_sweeper.ui.screens.settings import SettingsScreen
 from niko_sweeper.ui.screens.solver import SolverScreen
 from niko_sweeper.ui.screens.verify import VerifyScreen
@@ -38,6 +39,7 @@ NAVIGATION: tuple[NavigationEntry, ...] = (
     ("games", "Games", GamesScreen),
     ("solver", "Solver", SolverScreen),
     ("analytics", "Analytics", AnalyticsScreen),
+    ("session", "Session", SessionScreen),
     ("settings", "Settings", SettingsScreen),
 )
 

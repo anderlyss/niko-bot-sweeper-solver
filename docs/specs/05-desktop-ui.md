@@ -8,7 +8,12 @@ low-confidence Review queue, source-frame preview, editable board/fields, correc
 side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C implemented: live
 Solver and Analytics. 6D implemented: persisted local preferences, live theme application
 (including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
-inspection, and headless Qt tests. Packaging is stage 7.
+inspection, and headless Qt tests. 6E implemented: the live Solver uses the H6 MCMC belief,
+paints probabilities and the best click on the board, auto-solves after detection/edits, and
+shows an approximate cash-out hint. 6F implemented: a Qt-free live-session store
+(`ui/live_session.py`) with sample stderr, a normal 95% CI, net/hour, and delta versus the
+H6-aware -8k/game target, plus a Session screen for manual logging and clearing. Packaging is
+stage 7.
 
 ## Goals
 
@@ -41,14 +46,47 @@ and read analytics without touching a terminal. English UI. No network.
 5. **Solver**
    - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
      back to a manual editor.
-   - Show safe cells, mine probabilities, best click, and expected reward.
-   - Adjust mine count (8/9/auto) and see recomputed probabilities.
-   - Clearly label `exact` vs `monte_carlo`.
+   - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
+     (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the verified P(8)/P(9) prior
+     `(0.383, 0.617)`. The sampler receives only the visible `Board` and never the true generated
+     mines. If the sampler cannot seed a chain, fall back to the exact visible-number solver and
+     label the method `Exact fallback`.
+   - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
+     click. Percentages are approximate posterior estimates, not guarantees.
+   - Sort the hidden-cell table by H6 mine probability and report the best survival, likely-safe
+     and likely-mine counts, method, sample count, and elapsed time.
+   - Optional **Auto-solve** checkbox (default off) with a ~200 ms single-shot debounce. It
+     re-solves after a successful detection, after `Set opened`/`Set hidden`, and when toggled
+     on; it never runs without a usable board. Manual `Solve` remains available.
+   - Optional manual **Bet** and **Current reward** decimal fields. When both are positive, show
+     an approximate cash-out hint that compares cashing out with the best click using
+     `survival * (current + mean_reward) + perfect_probability * perfect_bonus`, where
+     the same fitted per-bet reward config as H6EVCashOut is used for the live hint; the
+     current reward is treated as the bot's cash-out amount. Exact fallback cannot estimate
+     perfect-clear probability, so it is labelled and should not be trusted as a parity result.
+     The hint is explicit decision support, not a guarantee. OCR of these amounts is future work.
+   - Editing a cell or clearing the screen removes the previous percentages and best-click
+     highlight so no stale overlay survives a board change.
+   - The screen consumes the 8/9 prior directly; it does not expose a per-board mine-count
+     selector, and the earlier expected-reward column is replaced by H6 survival and the
+     cash-out comparison.
 6. **Analytics**
    - Mine/reward distributions, payout fit, win rate and EV by strategy, profit/hour with CI.
    - Charts via pyqtgraph; numeric summaries with plain language.
    - Assumption panel: games/hour, bet policy, mine prior, dataset hash, seed.
-7. **Settings**
+7. **Live session**
+   - Manual log of live rounds: bet, payout, action, optional advice text, and a tri-state
+     followed-advice checkbox.
+   - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
+     net is derived as payout minus bet without silent correction.
+   - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
+     `preferences.games_per_hour`, and the delta versus the H6-aware target (about -8,000/game
+     at a 25,000 bet and 20 games/hour).
+   - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
+     lines are skipped with a warning. The UI clear action asks for confirmation; tests call
+     `clear_session()` directly.
+   - Caveat: the target is model-derived and approximate, not a guarantee of future results.
+8. **Settings**
    - Persisted to `data/preferences.json` (atomic writes; missing/corrupt files fall back to
      defaults without touching the verified database).
    - Theme (dark/light) with live preview; analysis defaults for games/hour, simulations, and
@@ -74,6 +112,7 @@ Apply these design principles proportionally (the original prompt notes are loca
 - `ui/app.py` — application bootstrap and dependency wiring.
 - `ui/main_window.py` — navigation shell.
 - `ui/screens/*` — one module per screen.
+- `ui/live_session.py` — Qt-free live-session JSONL store and summary statistics.
 - `ui/widgets/board_view.py` — custom painted 4×7 board; handles mouse and keyboard.
 - `ui/theme/` — tokens, QSS, icon assets.
 - Services (ingest, solver, analytics) are plain Python and testable without Qt; the UI calls
@@ -96,6 +135,6 @@ Apply these design principles proportionally (the original prompt notes are loca
 
 - Headless smoke tests with `QT_QPA_PLATFORM=offscreen`: window constructs, navigation switches,
   board widget renders, solver screen updates from a fixture request, Verify navigation and
-  verification mark work.
+  verification mark work, and the Session screen logs/loads/clears entries.
 - Service-level tests cover behavior; do not test Qt internals.
 - Manual E2E checklist in stage 6: import → review → games → solver → analytics → export.

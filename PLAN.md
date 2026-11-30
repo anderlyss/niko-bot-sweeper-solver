@@ -200,6 +200,12 @@ Sub-stages:
   1 blue / 2 purple / 3 red for the old version); analytics charts with the H5/per-bet model.
 - **6D — Settings and polish.** Data paths, crop profiles, theme, games/hour, simulation size,
   headless Qt tests.
+- **6E — Live H6 solver.** Use the H6 MCMC belief for live probabilities and the best click,
+  paint safe/bomb percentages and the best-click highlight on the board, add a debounced
+  auto-solve option, and add manual bet/current-reward cash-out hints.
+- **6F — Live session tracker.** Manual JSONL log of live rounds (bet, payout, action, advice,
+  followed), a session summary with the sample 95% CI, net/hour from preferences, and the delta
+  versus the H6-aware -8k/game target; persisted outside the verified game database.
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
@@ -208,17 +214,20 @@ Games table with filters/detail/JSONL export. 6C implemented: live screenshot/cl
 detection, editable numbers, exact solver hints, and Analytics with the H5/H6/per-bet model.
 6D implemented: local JSON preferences (atomic, tolerant of corruption), live theme
 application to QSS and custom-painted boards, configurable Analytics/Review defaults, a
-read-only Settings screen for data paths and crop profiles, and headless Qt tests. The manual
-E2E/packaging pass remains for stage 7.
+read-only Settings screen for data paths and crop profiles, and headless Qt tests. 6E
+implemented: the live Solver uses the H6 MCMC belief (smoothed probabilities, exact fallback),
+paints `S`/`B` percentages on hidden cells with a distinct best-click ring, debounces auto-solve
+after detection and edits, and shows an approximate cash-out hint from manual bet/current-reward
+fields. The manual E2E/packaging pass remains for stage 7. 6F implemented: a Qt-free live-session
+JSONL store and summary (sample stderr, normal 95% CI, net/hour, delta vs the -8k H6-aware
+target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
+target is model-derived, not a guarantee, and the session log is manual.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.
 
 ## Backlog (after UI)
 
-- **H4/H5-aware solver prior.** The interactive solver currently enumerates uniform mine
-  assignments; condition on the current no-four-run/no-3-adjacent prior later. The live solver can
-  start with the exact visible-number constraints and add the pattern prior after H5.
 - **Old-era generator switch.** An older version allowed number 3; keep the version/era as an
   explicit config instead of assuming current H5 forever.
 - **Soft anti-cluster model.** Promoted to Stage 5.7.2; see there.

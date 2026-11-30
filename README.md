@@ -48,9 +48,14 @@ games, then helps a human decide whether and how to play.
 Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
 current H5 hard generator plus the H6 soft anti-cluster fit are implemented. The confirmed
 sample crop was processed into 131 manually verified games; raw videos and exports stay local.
-The desktop shell, Import, Review, Verify, Games, live Solver, Analytics, and Settings screens
-are available. A Windows one-dir package workflow is defined; it still needs a clean-machine
-run before release.
+The desktop shell, Import, Review, Verify, Games, live Solver, Analytics, Session, and Settings
+screens are available. The live Solver now uses the H6 MCMC belief, paints safe/bomb percentages
+and the best click on the board, auto-solves after detection or edits, and offers an approximate
+cash-out hint from manual bet/current-reward fields. The Session screen logs live rounds by hand
+to a local JSONL file and compares the observed mean net, its sample 95% CI, and net/hour against
+the H6-aware target (about -8,000/game at 25,000/20 games per hour). That target is
+model-derived, not a guarantee. A Windows one-dir package workflow is defined; it still needs a
+clean-machine run before release.
 
 On the verified sample, observed play loses about 12.5k per game; with the H6 soft generator
 the best simulated policy is EVGreedyCashOut at about -8.9k/game (-178k/hour at 20 games/hour),
@@ -61,7 +66,8 @@ algorithm. Exact numbers remain sample- and model-dependent.
 
 - **Ingest** recorded rounds from video: crop, trim, detect stable frames, read boards and chat.
 - **Review** parsed games with manual correction and confidence flags.
-- **Solve** any board: guaranteed-safe cells, mine probabilities, EV ranking, screenshot paste.
+- **Solve** any board: H6 MCMC mine probabilities, a painted safe/bomb overlay with the best
+  click, screenshot paste, optional auto-solve, and an approximate cash-out hint.
 - **Model** generation (8/9 mines, 3 clear cells, first-click board) and payout rules.
 - **Analyze** distributions, payout regression, win rate, EV per game and per hour, with
   confidence intervals.
@@ -87,8 +93,8 @@ uv run niko-sweeper
 uv run pytest
 ```
 
-The desktop shell, Import, Review, Verify, Games, Solver, Analytics, and Settings screens are
-available. See `PLAN.md` and `docs/specs/` for packaging and limitations.
+The desktop shell, Import, Review, Verify, Games, Solver, Analytics, Session, and Settings
+screens are available. See `PLAN.md` and `docs/specs/` for packaging and limitations.
 
 ## Architecture
 
@@ -136,9 +142,15 @@ or installer is included; SmartScreen may warn.
 - The clear set is confirmed as H2 (first click + two orthogonal neighbours); the exact mine
   placement rule is still approximate. Payout semantics and gray-cell reward details remain
   partly inferred.
-- The live Solver uses a uniform 8/9-mine prior; it does not yet condition on H4/H5. Live digit
-  recognition is colour-based, so a cyan-tinted 1 can be mistaken for a zero; manual correction
-  remains the fallback.
+- The live Solver uses the approximate H6 MCMC belief with the verified P(8)/P(9) prior; it is
+  a finite particle estimate, not the exact generator posterior. Detected numbers with no
+  colour digit are read as zero by the current ingest, so manual correction of nonzero numbers
+  remains required before trusting a solve. The cash-out hint uses fitted reward fractions and
+  is approximate, not a guarantee. Bet and current-reward entry is manual; OCR is future work.
+  Live digit recognition is colour-based, so a cyan-tinted 1 can be mistaken for a zero.
+- Session logging is manual. Its summary compares a small live sample with an approximate
+  H6/payout-model target, so the 95% CI shows sampling noise, not model uncertainty, and does
+  not guarantee future results.
 
 ## License
 

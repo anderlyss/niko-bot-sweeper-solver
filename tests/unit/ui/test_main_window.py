@@ -23,11 +23,13 @@ def test_shell_builds_every_screen(app_context: AppContext, qtbot: QtBot) -> Non
     qtbot.addWidget(window)
 
     assert window.windowTitle() == "Niko Sweeper Solver"
-    assert len(window.screens) == len(NAVIGATION) == 7
+    assert len(window.screens) == len(NAVIGATION) == 8
     assert set(window.navigation_buttons) == {key for key, _label, _screen in NAVIGATION}
     assert "verify" in window.screens
     assert isinstance(window.screens["verify"], VerifyScreen)
     assert window.navigation_buttons["verify"].text() == "Verify"
+    assert "session" in window.screens
+    assert window.navigation_buttons["session"].text() == "Session"
 
 
 def test_navigation_switches_all_screens(app_context: AppContext, qtbot: QtBot) -> None:

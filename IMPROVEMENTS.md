@@ -78,10 +78,18 @@ prioritized by the user later.
   click plus two orthogonal neighbours (H2), no flood fill, no number 3. Four screenshots confirm
   H2; three of them show only the automatic cells, including numbers 0 and 2. The solver must use
   these rules, not the old flood-fill/H1 model.
-- **Solver uses a uniform mine prior.** The interactive solver enumerates uniform mine
-  assignments; it does not condition on H4/H5 or residual anti-cluster. For current/live boards
-  it should use the H5 prior (or an explicit H4/H5 choice) once the exact/approx solver supports
-  it; live probabilities remain approximate until then.
+- **Live solver has no perfect-clear count from the exact fallback.** `ui.live_analysis` uses
+  the H6 MCMC particles for survival and the perfect-clear chance, but when no chain can be
+  seeded it falls back to exact visible-number probabilities and assumes a zero perfect-clear
+  chance. The fallback hint therefore ignores the bonus upside and can over-recommend cashing
+  out. A future exact-world count could restore it.
+- **Live cash-out hint uses fixed fitted fractions.** `mean_reward ≈ 0.115 * bet` and
+  `perfect_bonus ≈ 0.214 * bet` are documented approximations, not the current report's fitted
+  per-bet coefficients. Bet and current reward are manual text fields; OCR of the game header
+  remains future work. Reading the live fit from the report would make the hint data-driven.
+- **Live solve runs on the UI thread.** H6 MCMC at the default 200 samples/200 burn-in is fast
+  on the sample boards, but a larger sample count or many hidden cells could block the UI.
+  Move it to a worker thread if interactive latency grows.
 - **Nine-mine prior is era-confounded.** The newest time bucket is all nine-mine; the prior may
   reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are
@@ -201,9 +209,13 @@ prioritized by the user later.
 - **No mid-frame cancel.** Ingest cancellation is cooperative between sampled frames; a single
   frame's OCR/detection cannot be interrupted.
 - **No app icon/window branding.** Packaging/branding is part of 6D/7.
-- **Solver prior is uniform.** The future Solver screen will auto-detect colors/rewards and take
-  manual numbers, but probabilities still use a uniform mine prior; H4-aware solver prior is
-  backlog.
+- **Live amounts are manual.** The Solver screen takes bet/current reward by hand; header OCR
+  for these values is not implemented. The H6 overlay and auto-solve are in place, but nonzero
+  detected numbers still need manual correction before the probabilities are trustworthy.
+- **Live session is manual and single-target.** The Session screen depends on hand-entered bets,
+  payouts, and actions, stores one global log, and compares only against the -8k H6-aware target.
+  The normal 95% CI covers sampling noise, not generator/payout-model uncertainty. Add per-action
+  breakdowns, export, and a configurable target if the workflow proves useful.
 
 ## Ideas (not scheduled)
 
