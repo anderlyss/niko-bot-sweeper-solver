@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -27,13 +30,22 @@ from PySide6.QtWidgets import (
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.ingest.live_board import LiveBoardObservation, detect_live_board
-from niko_sweeper.solver import SolveRequest, SolverError, SolveResult, solve
+from niko_sweeper.solver import SolverError
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_analysis import (
+    CashOutHint,
+    LiveAnalysis,
+    analyze_live_board,
+    cash_out_hint,
+)
 from niko_sweeper.ui.widgets.board_editor import BoardEditor
 from niko_sweeper.ui.widgets.frame_preview import FramePreview
 
 PREVIEW_PLACEHOLDER = "Paste or open a live screenshot."
 RESULT_COLUMNS = ("Cell", "Mine %", "Safe %", "Status")
+METHOD_LABELS = {"h6_mcmc": "H6 MCMC", "exact_fallback": "Exact fallback"}
+AUTO_SOLVE_DELAY_MS = 200
+SAFE_PROBABILITY_THRESHOLD = 0.5
 WARNING_LIMIT = 3
 WARNING_CHARS = 120
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All files (*)"
@@ -55,6 +67,48 @@ def _set_tone(label: QLabel, text: str, tone: str) -> None:
 
 def _format_coord(coord: CellCoord) -> str:
     return f"({coord.col}, {coord.row})"
+
+
+def _parse_optional_money(text: str) -> tuple[Decimal | None, str | None]:
+    """Parse an optional positive decimal input.
+
+    Returns:
+        ``(value, None)`` for a valid positive amount, ``(None, None)`` for blank input, and
+        ``(None, message)`` for malformed or non-positive input.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return None, None
+    try:
+        value = Decimal(stripped)
+    except InvalidOperation:
+        return None, "Enter a decimal amount."
+    if not value.is_finite() or value <= 0:
+        return None, "Enter a positive amount."
+    return value, None
+
+
+def _cashout_text(hint: CashOutHint, analysis: LiveAnalysis) -> str:
+    if hint.recommend_cash_out:
+        text = (
+            f"Cash out now: current {hint.current_reward:,.2f} is at least the estimated "
+            f"continue value {hint.continue_value:,.2f}."
+        )
+    else:
+        target = (
+            "the best click"
+            if analysis.best_click is None
+            else f"click {_format_coord(analysis.best_click)}"
+        )
+        text = (
+            f"{target[:1].upper()}{target[1:]}: estimated continue value "
+            f"{hint.continue_value:,.2f} vs cash out {hint.current_reward:,.2f}."
+        )
+    return f"{text} Approximate H6/fitted-reward estimate, not a guarantee."
+
+
+def _cashout_tone(hint: CashOutHint) -> str:
+    return "success" if hint.recommend_cash_out else "warning"
 
 
 def _empty_board() -> Board:
@@ -116,8 +170,12 @@ class SolverScreen(QWidget):
         self._image: np.ndarray | None = None
         self._observation: LiveBoardObservation | None = None
         self._selected_coord: CellCoord | None = None
-        self._result: SolveResult | None = None
+        self._analysis: LiveAnalysis | None = None
         self._build_ui()
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.setInterval(AUTO_SOLVE_DELAY_MS)
+        self._auto_timer.timeout.connect(self._auto_solve)
         self._reset_board()
         _set_tone(self.detection_label, "No screenshot loaded.", "muted")
 
@@ -127,9 +185,9 @@ class SolverScreen(QWidget):
         return self._observation
 
     @property
-    def result(self) -> SolveResult | None:
-        """Return the most recent solve result, if any."""
-        return self._result
+    def result(self) -> LiveAnalysis | None:
+        """Return the most recent H6/exact live analysis, if any."""
+        return self._analysis
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -143,8 +201,9 @@ class SolverScreen(QWidget):
         subtitle = QLabel(
             "Current hardened rules: no flood fill, the first click opens three clear cells, "
             "and safe numbers are 0/1/2 (0 shows no digit, 1 is blue, 2 is purple; an old "
-            "version may show a red 3). The solver combines the visible numbers with a uniform "
-            "8/9-mine prior."
+            "version may show a red 3). Probabilities come from the approximate H6 MCMC belief "
+            "conditioned on the visible numbers; exact visible-number counting is the fallback. "
+            "The board overlay shows safe (S) and bomb (B) percentages."
         )
         subtitle.setProperty("tone", "muted")
         subtitle.setWordWrap(True)
@@ -177,6 +236,12 @@ class SolverScreen(QWidget):
         self.clear_button = QPushButton("Clear")
         self.clear_button.clicked.connect(self.clear)
         toolbar.addWidget(self.clear_button)
+        self.auto_solve_checkbox = QCheckBox("Auto-solve")
+        self.auto_solve_checkbox.setToolTip(
+            "Re-solve automatically after a successful detection or a board edit."
+        )
+        self.auto_solve_checkbox.toggled.connect(self._on_auto_solve_toggled)
+        toolbar.addWidget(self.auto_solve_checkbox)
         toolbar.addStretch(1)
         return toolbar
 
@@ -243,7 +308,7 @@ class SolverScreen(QWidget):
         layout.addWidget(self.edit_status_label)
         return editor
 
-    def _build_result_card(self) -> QWidget:
+    def _build_result_card(self) -> QWidget:  # noqa: PLR0915 - one card, explicit layout
         card, layout = _card()
         heading = QLabel("Solve")
         heading.setObjectName("SectionTitle")
@@ -255,17 +320,47 @@ class SolverScreen(QWidget):
         self.solve_button.clicked.connect(self.solve_current)
         layout.addWidget(self.solve_button)
 
+        money_grid = QGridLayout()
+        money_grid.setHorizontalSpacing(8)
+        money_grid.setVerticalSpacing(2)
+        money_grid.addWidget(QLabel("Bet"), 0, 0)
+        self.bet_input = QLineEdit()
+        self.bet_input.setPlaceholderText("optional")
+        self.bet_input.setMaximumWidth(140)
+        self.bet_input.textChanged.connect(self._on_money_changed)
+        money_grid.addWidget(self.bet_input, 0, 1)
+        money_grid.addWidget(QLabel("Current reward"), 1, 0)
+        self.reward_input = QLineEdit()
+        self.reward_input.setPlaceholderText("optional")
+        self.reward_input.setMaximumWidth(140)
+        self.reward_input.textChanged.connect(self._on_money_changed)
+        money_grid.addWidget(self.reward_input, 1, 1)
+        money_grid.setColumnStretch(1, 1)
+        layout.addLayout(money_grid)
+
+        self.money_status_label = QLabel(
+            "Enter both a bet and the current reward to compare cashing out with the best click."
+        )
+        self.money_status_label.setProperty("tone", "muted")
+        self.money_status_label.setWordWrap(True)
+        layout.addWidget(self.money_status_label)
+
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(4)
         self.best_click_value = self._add_metric(grid, 0, "Best click")
         self.survival_value = self._add_metric(grid, 1, "Best survival")
-        self.safe_value = self._add_metric(grid, 2, "Safe cells")
-        self.mine_value = self._add_metric(grid, 3, "Mine cells")
+        self.safe_value = self._add_metric(grid, 2, "Likely safe")
+        self.mine_value = self._add_metric(grid, 3, "Likely mine")
         self.method_value = self._add_metric(grid, 4, "Method")
-        self.feasible_value = self._add_metric(grid, 5, "Feasible mines")
+        self.samples_value = self._add_metric(grid, 5, "MCMC samples")
         self.elapsed_value = self._add_metric(grid, 6, "Elapsed")
         layout.addLayout(grid)
+
+        self.cashout_hint_label = QLabel("Solve the board to see a cash-out hint.")
+        self.cashout_hint_label.setProperty("tone", "muted")
+        self.cashout_hint_label.setWordWrap(True)
+        layout.addWidget(self.cashout_hint_label)
 
         self.status_label = QLabel("Ready to solve.")
         self.status_label.setProperty("tone", "muted")
@@ -344,6 +439,7 @@ class SolverScreen(QWidget):
 
     def clear(self) -> None:
         """Forget the screenshot, the detection, and every board edit."""
+        self._auto_timer.stop()
         self._image = None
         self._observation = None
         self.preview.set_placeholder(PREVIEW_PLACEHOLDER)
@@ -352,6 +448,15 @@ class SolverScreen(QWidget):
 
     def solve_current(self) -> None:
         """Solve the board currently shown in the editor and display the result."""
+        self._auto_timer.stop()
+        self._solve_board()
+
+    def _auto_solve(self) -> None:
+        if not self.auto_solve_checkbox.isChecked():
+            return
+        self._solve_board()
+
+    def _solve_board(self) -> None:
         board = self.board_editor.board()
         if board is None:
             self._clear_result()
@@ -367,14 +472,20 @@ class SolverScreen(QWidget):
                 "success",
             )
             return
+        bet, reward = self._valid_money_inputs()
         try:
-            result = solve(SolveRequest(board=board, mine_prior=(0.5, 0.5)))
+            analysis = analyze_live_board(
+                board,
+                bet=bet,
+                current_reward=reward,
+            )
         except (SolverError, ValueError) as exc:
             self._clear_result()
             _set_tone(self.status_label, f"Could not solve the board: {exc}", "warning")
             return
-        self._result = result
-        self._populate_result(result, hidden)
+        self._analysis = analysis
+        self._populate_analysis(analysis, hidden)
+        self._refresh_cashout_hint()
 
     def _open_screenshot(self) -> None:
         path, _selected_filter = QFileDialog.getOpenFileName(
@@ -434,6 +545,7 @@ class SolverScreen(QWidget):
         self._reset_cell_editor()
         self._clear_result("Detected board ready. Press Solve.")
         self._show_detection(observation)
+        self._schedule_auto_solve()
 
     def _show_detection(self, observation: LiveBoardObservation) -> None:
         opened = sum(cell.opened for cell in observation.cells)
@@ -492,6 +604,7 @@ class SolverScreen(QWidget):
             _set_tone(self.edit_status_label, "The board is read-only.", "error")
             return
         self._clear_result("Board changed. Solve again.")
+        self._schedule_auto_solve()
         _set_tone(
             self.edit_status_label,
             f"Cell {_format_coord(coord)} set opened with {number}.",
@@ -509,52 +622,51 @@ class SolverScreen(QWidget):
             _set_tone(self.edit_status_label, "The board is read-only.", "error")
             return
         self._clear_result("Board changed. Solve again.")
+        self._schedule_auto_solve()
         _set_tone(
             self.edit_status_label,
             f"Cell {_format_coord(coord)} set hidden.",
             "success",
         )
 
-    def _populate_result(self, result: SolveResult, hidden: list[Cell]) -> None:
+    def _populate_analysis(self, analysis: LiveAnalysis, hidden: list[Cell]) -> None:
         self.best_click_value.setText(
-            "—" if result.best_click is None else _format_coord(result.best_click)
+            "—" if analysis.best_click is None else _format_coord(analysis.best_click)
         )
         self.survival_value.setText(
-            "—"
-            if result.best_click_survival is None
-            else f"{result.best_click_survival * 100:.1f}%"
+            "—" if analysis.best_survival is None else f"{analysis.best_survival * 100:.1f}%"
         )
-        self.safe_value.setText(str(len(result.safe_cells)))
-        self.mine_value.setText(str(len(result.mine_cells)))
-        self.method_value.setText("Exact" if result.method == "exact" else "Monte Carlo")
-        self.feasible_value.setText(
-            ", ".join(str(count) for count in result.feasible_mine_counts) or "—"
-        )
-        self.elapsed_value.setText(f"{result.elapsed_ms:.1f} ms")
+        self.safe_value.setText(str(analysis.safe_count))
+        self.mine_value.setText(str(analysis.mine_count))
+        method_label = METHOD_LABELS[analysis.method]
+        self.method_value.setText(method_label)
+        self.samples_value.setText(str(analysis.sample_count))
+        self.elapsed_value.setText(f"{analysis.elapsed_ms:.1f} ms")
+
+        self.board_editor.set_probabilities(analysis.probabilities)
+        self.board_editor.set_best_click(analysis.best_click)
 
         ordered = sorted(
             hidden,
             key=lambda cell: (
-                -result.probabilities.get(cell.coord, 0.0),
+                -analysis.probabilities.get(cell.coord, 0.0),
                 cell.coord.index,
             ),
         )
         self.results_table.setRowCount(0)
         best_row: int | None = None
         for cell in ordered:
-            probability = result.probabilities.get(cell.coord)
+            probability = analysis.probabilities.get(cell.coord)
             if probability is None:
                 continue
             row = self.results_table.rowCount()
-            if cell.coord == result.best_click:
+            if cell.coord == analysis.best_click:
                 status = "Best"
                 best_row = row
-            elif probability == 0.0:
-                status = "Safe"
-            elif probability == 1.0:
-                status = "Mine"
+            elif probability < SAFE_PROBABILITY_THRESHOLD:
+                status = "Likely safe"
             else:
-                status = ""
+                status = "Likely mine"
             values = (
                 _format_coord(cell.coord),
                 f"{probability * 100:.1f}%",
@@ -574,22 +686,101 @@ class SolverScreen(QWidget):
                 )
 
         self.results_hint.setText(
-            f"{len(ordered)} hidden cell(s) sorted by mine probability, highest first."
+            f"{len(ordered)} hidden cell(s) sorted by mine probability, highest first. "
+            "H6 probabilities are approximate."
         )
-        if result.safe_cells:
+        if analysis.safe_count:
             _set_tone(
                 self.status_label,
-                f"Solved with {self.method_value.text()} in {result.elapsed_ms:.1f} ms; "
-                f"{len(result.safe_cells)} safe cell(s).",
+                f"Solved with {method_label} in {analysis.elapsed_ms:.1f} ms; "
+                f"{analysis.safe_count} likely safe cell(s).",
                 "success",
             )
         else:
             _set_tone(
                 self.status_label,
-                f"Solved with {self.method_value.text()} in {result.elapsed_ms:.1f} ms. "
-                "No guaranteed safe click.",
+                f"Solved with {method_label} in {analysis.elapsed_ms:.1f} ms. "
+                "No cell is below 50% mine probability.",
                 "warning",
             )
+
+    def _on_auto_solve_toggled(self, checked: bool) -> None:
+        if not checked:
+            self._auto_timer.stop()
+            return
+        self._schedule_auto_solve()
+
+    def _schedule_auto_solve(self) -> None:
+        if not self.auto_solve_checkbox.isChecked():
+            return
+        if not self._has_solvable_board():
+            return
+        self._auto_timer.start()
+
+    def _has_solvable_board(self) -> bool:
+        board = self.board_editor.board()
+        if board is None:
+            return False
+        has_hidden = any(cell.state is CellState.HIDDEN for cell in board.cells)
+        has_opened = any(cell.state is CellState.REVEALED for cell in board.cells)
+        return has_hidden and has_opened
+
+    def _valid_money_inputs(self) -> tuple[Decimal | None, Decimal | None]:
+        bet, bet_error = _parse_optional_money(self.bet_input.text())
+        reward, reward_error = _parse_optional_money(self.reward_input.text())
+        if bet_error is not None:
+            bet = None
+        if reward_error is not None:
+            reward = None
+        return bet, reward
+
+    def _on_money_changed(self) -> None:
+        self._refresh_cashout_hint()
+
+    def _refresh_cashout_hint(self) -> None:
+        bet, bet_error = _parse_optional_money(self.bet_input.text())
+        reward, reward_error = _parse_optional_money(self.reward_input.text())
+        errors = [error for error in (bet_error, reward_error) if error is not None]
+        if errors:
+            _set_tone(self.money_status_label, "; ".join(errors), "warning")
+        elif bet is None and reward is None:
+            _set_tone(
+                self.money_status_label,
+                "Enter both a bet and the current reward to compare cashing out with the "
+                "best click.",
+                "muted",
+            )
+        elif bet is None or reward is None:
+            _set_tone(
+                self.money_status_label,
+                "Enter both a bet and the current reward for a cash-out hint.",
+                "muted",
+            )
+        else:
+            _set_tone(self.money_status_label, "Amounts are valid.", "success")
+
+        if self._analysis is None:
+            _set_tone(
+                self.cashout_hint_label,
+                "Solve the board to see a cash-out hint.",
+                "muted",
+            )
+            return
+
+        hint = cash_out_hint(
+            bet=bet,
+            current_reward=reward,
+            best_survival=self._analysis.best_survival,
+            perfect_probability=self._analysis.perfect_probability,
+        )
+        if hint is None:
+            _set_tone(
+                self.cashout_hint_label,
+                "A cash-out hint needs a positive bet and current reward.",
+                "muted",
+            )
+            return
+        _set_tone(self.cashout_hint_label, _cashout_text(hint, self._analysis), _cashout_tone(hint))
 
     def _reset_board(self) -> None:
         self.board_editor.select(None)
@@ -606,17 +797,19 @@ class SolverScreen(QWidget):
         _set_tone(self.edit_status_label, "No cell selected.", "muted")
 
     def _clear_result(self, message: str = "Ready to solve.") -> None:
-        self._result = None
+        self._analysis = None
         for label in (
             self.best_click_value,
             self.survival_value,
             self.safe_value,
             self.mine_value,
             self.method_value,
-            self.feasible_value,
+            self.samples_value,
             self.elapsed_value,
         ):
             label.setText("—")
+        self.board_editor.clear_probabilities()
         self.results_table.setRowCount(0)
         self.results_hint.setText("Solve the board to see hidden-cell probabilities.")
         _set_tone(self.status_label, message, "muted")
+        self._refresh_cashout_hint()

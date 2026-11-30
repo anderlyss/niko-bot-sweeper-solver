@@ -10,9 +10,10 @@ from pytestqt.qtbot import QtBot
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.ui.app_context import AppContext
-from niko_sweeper.ui.screens.solver import SolverScreen
+from niko_sweeper.ui.screens.solver import AUTO_SOLVE_DELAY_MS, SolverScreen
 
 pytestmark = pytest.mark.ui
+AUTO_SOLVE_WAIT_MS = AUTO_SOLVE_DELAY_MS + 150
 
 IMAGE_WIDTH = 370
 IMAGE_HEIGHT = 493
@@ -199,10 +200,11 @@ def test_solve_current_populates_summary_and_table(
 
     result = screen.result
     assert result is not None
-    assert result.safe_cells
-    assert screen.safe_value.text() == str(len(result.safe_cells))
+    assert result.method == "h6_mcmc"
+    assert result.sample_count > 0
+    assert screen.safe_value.text() == str(result.safe_count)
     assert screen.best_click_value.text().startswith("(")
-    assert screen.method_value.text() == "Exact"
+    assert screen.method_value.text() == "H6 MCMC"
     assert screen.results_table.rowCount() > 0
     assert "safe cell(s)" in screen.status_label.text()
     assert screen.status_label.property("tone") == "success"
@@ -273,3 +275,124 @@ def test_clear_resets_image_board_and_result(
     assert screen.results_table.rowCount() == 0
     assert screen.preview.source_pixmap is None
     assert "No screenshot loaded" in screen.detection_label.text()
+
+
+def test_solve_populates_the_board_overlay(app_context: AppContext, qtbot: QtBot) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.board_editor.set_board(_board_with_zeroes())
+
+    screen.solve_current()
+
+    result = screen.result
+    assert result is not None
+    assert result.best_click is not None
+    assert screen.board_editor.probabilities == result.probabilities
+    assert screen.board_editor.best_click == result.best_click
+    assert result.best_click in screen.board_editor.probabilities
+
+
+def test_auto_solve_runs_after_detection(app_context: AppContext, qtbot: QtBot) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.auto_solve_checkbox.setChecked(True)
+
+    screen.load_image_array(_make_live_image({(0, 6), (0, 5), (1, 5)}))
+
+    qtbot.waitUntil(lambda: screen.result is not None, timeout=5_000)
+    result = screen.result
+    assert result is not None
+    assert result.method == "h6_mcmc"
+    assert screen.board_editor.probabilities
+
+
+def test_auto_solve_runs_after_a_board_edit(app_context: AppContext, qtbot: QtBot) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.auto_solve_checkbox.setChecked(True)
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+    assert screen.result is not None
+
+    coord = next(
+        cell.coord for cell in screen.board_editor.board().cells if cell.state is CellState.HIDDEN
+    )
+    screen.board_editor.select(coord)
+    screen.number_spin.setValue(0)
+    screen.set_opened_button.click()
+
+    assert screen.result is None
+    assert screen.board_editor.probabilities == {}
+    qtbot.waitUntil(lambda: screen.result is not None, timeout=5_000)
+    assert screen.board_editor.probabilities
+
+
+def test_auto_solve_off_does_not_solve_after_an_edit(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    assert screen.auto_solve_checkbox.isChecked() is False
+    screen.board_editor.set_board(_board_with_zeroes())
+    coord = CellCoord(col=3, row=0)
+
+    screen.board_editor.select(coord)
+    screen.number_spin.setValue(1)
+    screen.set_opened_button.click()
+    qtbot.wait(AUTO_SOLVE_WAIT_MS)
+
+    assert screen.result is None
+    assert screen.board_editor.probabilities == {}
+
+
+def test_money_fields_show_a_cash_out_hint(app_context: AppContext, qtbot: QtBot) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+
+    assert "cash-out hint" in screen.cashout_hint_label.text().lower()
+
+    screen.bet_input.setText("1000")
+    screen.reward_input.setText("1000000")
+    assert "Cash out now" in screen.cashout_hint_label.text()
+    assert screen.cashout_hint_label.property("tone") == "success"
+
+    screen.reward_input.setText("1")
+    assert "click" in screen.cashout_hint_label.text().lower()
+    assert screen.cashout_hint_label.property("tone") == "warning"
+
+
+def test_money_fields_validate_and_do_not_crash(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("not money")
+    screen.reward_input.setText("-5")
+
+    assert screen.money_status_label.property("tone") == "warning"
+    assert "decimal" in screen.money_status_label.text().lower()
+    assert screen.result is None
+
+
+def test_edit_clears_the_overlay_and_result(app_context: AppContext, qtbot: QtBot) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+    assert screen.result is not None
+    assert screen.board_editor.probabilities
+
+    coord = next(
+        cell.coord for cell in screen.board_editor.board().cells if cell.state is CellState.HIDDEN
+    )
+    screen.board_editor.select(coord)
+    screen.number_spin.setValue(0)
+    screen.set_opened_button.click()
+
+    assert screen.result is None
+    assert screen.board_editor.probabilities == {}
+    assert screen.board_editor.best_click is None

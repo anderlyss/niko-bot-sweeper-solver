@@ -3,7 +3,7 @@ from collections.abc import Callable
 import pytest
 from pytestqt.qtbot import QtBot
 
-from niko_sweeper.domain.board import Board, Cell, CellCoord
+from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.ui.widgets.board_editor import BoardEditor
 
@@ -91,3 +91,54 @@ def test_board_editor_paints_empty_state_without_a_board(qtbot: QtBot) -> None:
 
     assert not editor.grab().isNull()
     assert editor.board() is None
+
+
+def _hidden_board() -> Board:
+    return Board(cells=tuple(Cell(coord=coord, state=CellState.HIDDEN) for coord in all_coords()))
+
+
+def test_board_editor_stores_probabilities_and_best_click(qtbot: QtBot) -> None:
+    editor = BoardEditor()
+    qtbot.addWidget(editor)
+    editor.set_board(_hidden_board())
+    coord = CellCoord(col=1, row=2)
+
+    editor.set_probabilities({coord: 0.25})
+    editor.set_best_click(coord)
+
+    assert editor.probabilities == {coord: 0.25}
+    assert editor.best_click == coord
+
+    editor.clear_probabilities()
+
+    assert editor.probabilities == {}
+    assert editor.best_click is None
+
+
+def test_set_board_clears_a_stale_overlay(qtbot: QtBot) -> None:
+    editor = BoardEditor()
+    qtbot.addWidget(editor)
+    editor.set_board(_hidden_board())
+    coord = CellCoord(col=3, row=6)
+    editor.set_probabilities({coord: 0.75})
+    editor.set_best_click(coord)
+
+    editor.set_board(_hidden_board())
+
+    assert editor.probabilities == {}
+    assert editor.best_click is None
+
+
+def test_set_cell_clears_a_stale_overlay(qtbot: QtBot) -> None:
+    editor = BoardEditor()
+    qtbot.addWidget(editor)
+    board = _hidden_board()
+    editor.set_board(board)
+    coord = CellCoord(col=0, row=0)
+    editor.set_probabilities({coord: 0.4})
+    editor.set_best_click(coord)
+
+    assert editor.set_cell(Cell(coord=coord, state=CellState.HIDDEN)) is True
+
+    assert editor.probabilities == {}
+    assert editor.best_click is None
