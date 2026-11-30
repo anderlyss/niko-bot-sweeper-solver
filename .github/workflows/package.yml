@@ -62,3 +62,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: NikoSweeper-windows-x64.zip
+          body_path: CHANGELOG.md

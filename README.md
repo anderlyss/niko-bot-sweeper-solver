@@ -120,7 +120,20 @@ src/niko_sweeper/
 - [x] 5.8. Profitability under better play (H6 belief, PIMC lookahead, negative verdict)
 - [x] 6. Desktop application (all screens implemented)
 - [ ] 7. Packaging and release (CI workflow defined; Windows smoke pending)
-- [x] 7.1. Release/UI polish (larger Review frame, Solver→Session logging, optional app icon)
+- [x] 7.1. Release/UI polish (larger Review frame, Solver→Session logging, app icon)
+
+## Release
+
+After the latest **Package Windows** run is green, download and smoke-test the artifact on a
+clean Windows machine. Then tag the release; the workflow attaches the ZIP to GitHub Releases:
+
+```bash
+git tag -a v0.1.0 -m "Niko Sweeper Solver v0.1.0"
+git push origin v0.1.0
+```
+
+No installer or code signing is included; the artifact is a one-dir ZIP and SmartScreen may
+warn. See `CHANGELOG.md` for release notes.
 
 ## Packaging
 
@@ -138,10 +151,9 @@ to tagged releases. The packaged app stores runtime data under
 `%LOCALAPPDATA%\NikoSweeper` unless `NIKO_DATA_DIR`/`NIKO_DATABASE_URL` are set. No code signing
 or installer is included; SmartScreen may warn.
 
-The executable icon is optional. Put a Windows `.ico` at `packaging/app_icon.ico` and local
-builds will use it; the spec falls back to the default PyInstaller icon when the file is absent.
-`packaging/app_icon.ico` and `packaging/app_icon.png` are git-ignored, so the GitHub CI artifact
-keeps the default icon unless you commit or otherwise supply the icon in the build environment.
+The application icon is committed as `packaging/app_icon.ico` (source
+`packaging/app_icon.png`). PyInstaller uses it for the executable, and the PNG is bundled for the
+Qt window/taskbar icon. Both local and GitHub CI builds pick it up.
 
 ## Limitations
 

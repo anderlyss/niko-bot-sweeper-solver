@@ -239,8 +239,9 @@ PyInstaller spec, Windows build on GitHub Actions, artifact upload, optional tag
 version metadata, final docs and README screenshots.
 
 **Status:** implemented: one-dir `packaging/NikoSweeper.spec`, Windows `package.yml` with
-`--version`/`--smoke`, artifact zip and tag release, per-user `%LOCALAPPDATA%` runtime data, and
-docs. The Linux local build is heavy; the clean Windows acceptance run is still pending.
+`--version`/`--smoke`, artifact zip and tag release, per-user `%LOCALAPPDATA%` runtime data,
+committed icon, and `CHANGELOG.md` release notes. The Linux local build is heavy; the clean
+Windows acceptance run is still pending.
 
 **Acceptance:** `NikoSweeper.exe` runs on a clean Windows machine; release workflow documented.
 
@@ -258,6 +259,7 @@ Small follow-ups before the clean-machine pass:
 - Use the committed `packaging/app_icon.ico` (source PNG `packaging/app_icon.png`) for the
   executable and bundle the PNG for the Qt window/taskbar icon. Keep a default fallback when
   the binary icon is absent.
+- Add `CHANGELOG.md` release notes and attach them to the tag release from the Windows workflow.
 
 **Status:** implemented. Tests cover the Review frame construction, every Solver→Session path
 (bomb, cash-out, invalid input, advice, followed flag, Session screen reload), and the spec
