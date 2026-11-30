@@ -243,10 +243,10 @@ class SolverScreen(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        # Reserve the vertical scrollbar and never introduce a horizontal one. Otherwise the
-        # changing table/status height makes the viewport width jump and QSplitter redistributes
-        # the three panes on every solve/button press.
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        # The page scrollbar is a fallback for very short screens, not a permanent layout
+        # element. The result table has a fixed height, so AsNeeded is stable and normally
+        # invisible; the horizontal bar is disabled to keep the three panes from reflowing.
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget()
         layout = QVBoxLayout(content)
@@ -446,7 +446,9 @@ class SolverScreen(QWidget):
         row_height = max(22, self.results_table.fontMetrics().height() + 8)
         header_height = max(28, self.results_table.horizontalHeader().sizeHint().height())
         self.results_table.verticalHeader().setDefaultSectionSize(row_height)
-        self.results_table.setMinimumHeight(header_height + 5 * row_height)
+        # A fixed viewport height is intentional: a minimum lets the table grow when the first
+        # rows appear, which resizes the whole Solve card and makes the input fields jump.
+        self.results_table.setFixedHeight(header_height + 5 * row_height)
         header = self.results_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(len(RESULT_COLUMNS) - 1, QHeaderView.ResizeMode.Stretch)
