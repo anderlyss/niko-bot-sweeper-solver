@@ -5,9 +5,9 @@ player actually did in the current session so the user can compare the observed 
 against the H6-aware simulation target. Entries are append-only JSONL, and money is always
 :class:`~decimal.Decimal`, never binary float.
 
-The target is approximate: it comes from the H6 soft-generator fit and a fitted payout model, and
-the live session cannot prove future profitability. It only shows whether the current sample is
-converging toward the model estimate.
+The target is approximate: it comes from the H6 soft-generator fit, a fitted payout model, and
+the edge-first tournament under the H6-aware policy. The live session cannot prove future
+profitability; it only shows whether the current sample is converging toward that benchmark.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
-TARGET_MEAN_NET = Decimal("-8000")
+TARGET_MEAN_NET = Decimal("-3200")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")
 BET_MAX = Decimal("30000")

@@ -1,176 +1,242 @@
 # Niko Sweeper Solver
 
-Local desktop analytics for the "sweeper" mini-game in a Discord bot. It parses recorded
-gameplay, reconstructs 4×7 boards, models mine generation and payouts, solves boards, and
-estimates whether the game is profitable — and at what rate.
+Local desktop analytics for the "sweeper" mini-game in a Discord bot. It reconstructs 4×7
+boards, fits the generator and payout rules, solves live boards, and tracks a real session
+against a simulated benchmark.
 
 > Analysis and decision support only. This project does not automate Discord, does not use
 > tokens or self-bots, and is not affiliated with the bot or Discord.
 
-## The game
+## The short answer
 
-- The board is 4 columns × 7 rows. Numbers count only orthogonal neighbours, so a cell shows
-  0–4.
-- A round has 8 or 9 mines. Three cells are guaranteed clear, and the board is generated on the
-  first click.
-- Green cells were opened by the player, gray cells are safe cells revealed after a loss, and
-  red cells are mines.
-- Every safe cell carries a money bag or a diamond. Diamonds are slightly rarer and pay
-  16.7%–20% more.
-- A perfect clear — opening every safe cell — earns an extra bonus.
-- You may cash out after any safe click and keep the accumulated rewards. Hitting a bomb loses
-  the bet and the accumulated rewards are not paid. Cash-out pays only the accumulated rewards,
-  so cashing out early can still be a net loss — just a smaller one than hitting a bomb.
-- After every round the bot shows the whole board: green cells were opened, gray cells are the
-  remaining safe cells, and red cells are mines.
-- Opening a zero reveals only that cell; there is no flood fill and every other cell must be
-  clicked separately. The first click opens the three guaranteed-clear cells: the click and two
-  orthogonal neighbours.
-- The recorded videos and the current live version are the **hardened version**: no safe cell
-  has 3+ adjacent mines (numbers are only 0/1/2) and there is no four-in-a-row mine run. A much
-  older version, long before the recording, could show 3.
-- Live number colours: 0 has no digit, 1 is blue, 2 is purple, and 3 is red (unused in the
-  hardened version).
-- Bets are limited to 100–30,000, so all-in is impossible even with a large balance.
+**The game is not profitable for any tested legitimate policy.** On the 131 verified rounds,
+observed play lost about **−12,500 per game**. The best tested H6-aware policy, starting from an
+edge, loses about **−3,200 per game** at a 25,000 bet. The full-information oracle is positive
+(+29,339/game), but it sees the real mines and is not achievable play.
 
-The project starts from about 100 recorded rounds. It is not a bot: it reconstructs and analyzes
-games, then helps a human decide whether and how to play.
+There is still a useful first-click finding: **edges beat corners**. See
+[What the data says](#what-the-data-says).
 
-## Questions it answers
+## What it does
 
-1. Is the game profitable in the long run, and at what currency per hour?
-2. How are mines, clear cells, and rewards generated?
-3. How is the payout computed from the bet, opened cells, mine count, and reward types?
-4. How much better is optimal play than the "start from a corner" meta?
+- **Import** recorded rounds from video: crop, trim, detect stable frames, read boards and chat.
+- **Review / Verify** parsed games with confidence flags and manual correction.
+- **Games** browse the verified local dataset.
+- **Solver** solve a screenshot or manual board with the H6 MCMC belief, safe/bomb percentages,
+  best-click highlight, debounced auto-solve, and an approximate cash-out hint.
+- **Session** log live rounds manually and compare the observed mean with the H6-aware
+  edge-start benchmark.
+- **Analytics** inspect payout fits, generator comparisons, EV, confidence intervals, and
+  Markdown/PNG/CLI reports.
+- **Settings** persist theme and analysis defaults.
 
-## Status
+It is not a bot: it never clicks, reads Discord tokens, or talks to Discord.
 
-Core engine, analytics, reports, CLI, vision/ingest, the per-bet payout correction, and the
-current H5 hard generator plus the H6 soft anti-cluster fit are implemented. The confirmed
-sample crop was processed into 131 manually verified games; raw videos and exports stay local.
-The desktop shell, Import, Review, Verify, Games, live Solver, Analytics, Session, and Settings
-screens are available. The live Solver now uses the H6 MCMC belief, paints safe/bomb percentages
-and the best click on the board, auto-solves after detection or edits, and offers an approximate
-cash-out hint from manual bet/current-reward fields. The Session screen logs live rounds by hand
-to a local JSONL file and compares the observed mean net, its sample 95% CI, and net/hour against
-the H6-aware target (about -8,000/game at 25,000/20 games per hour). The Solver can also send a
-completed round (payout, outcome, followed advice) straight into that session log without leaving
-the screen. The Review source-frame preview is larger and scrolls with the detail panel. That
-target is model-derived, not a guarantee. A Windows one-dir package workflow is defined; it
-still needs a clean-machine run before release.
+## What the data says
 
-On the verified sample, observed play loses about 12.5k per game; with the H6 soft generator
-the best simulated policy is EVGreedyCashOut at about -8.9k/game (-178k/hour at 20 games/hour),
-still negative. H5 remains the hard rule; H6 is a statistical fit, not the confirmed original
-algorithm. Exact numbers remain sample- and model-dependent.
+The sample is **131 final boards** recorded from the sample video and manually verified. Raw
+videos, the database, and exports stay local and are not part of the public repository.
 
-## What it will do
+### 1. Is the game profitable?
 
-- **Ingest** recorded rounds from video: crop, trim, detect stable frames, read boards and chat.
-- **Review** parsed games with manual correction and confidence flags.
-- **Solve** any board: H6 MCMC mine probabilities, a painted safe/bomb overlay with the best
-  click, screenshot paste, optional auto-solve, and an approximate cash-out hint.
-- **Model** generation (8/9 mines, 3 clear cells, first-click board) and payout rules.
-- **Analyze** distributions, payout regression, win rate, EV per game and per hour, with
-  confidence intervals.
-- **Ship** as a local Windows desktop app (`NikoSweeper.exe`) built in CI.
+No under tested legitimate play.
 
-## Stack
+| Policy | Mean net / game | Net / hour at 20/h |
+|---|---:|---:|
+| Observed sample (131 games) | −12,481 | −249,626 |
+| H6-aware, edge first click | **−3,220** | −64,392 |
+| H6-aware, corner first click | −6,106 | −122,116 |
+| H6-aware prior corner run | −8,045 | −160,891 |
+| PIMC lookahead | −18,453 | −369,060 |
+| Full-information oracle | +29,339 | +586,778 |
+
+The edge result is from a first-click tournament (two independent 2,000-game blocks per symmetry
+orbit; 32,000 games total), not from the older corner-first run. The oracle is a hard upper bound,
+not a strategy. PIMC was tested and made play more aggressive and worse. Exact optimal POMDP play
+is still unsolved.
+
+### 2. How are boards generated?
+
+- 4 columns × 7 rows; 8 or 9 mines; the board is generated on the first click.
+- The first click is always safe and opens **three** guaranteed-clear cells: the click plus two
+  orthogonal neighbours (H2).
+- There is **no flood fill**; a zero opens only itself.
+- The recorded and current live versions are the **hardened H5** version: no safe cell has 3 or 4
+  adjacent mines, and there is no orthogonal four-in-a-row mine run.
+- H6 is a one-parameter statistical refinement of H5: H5-valid placements are accepted with
+  probability `exp(-λ·n3)`, where `n3` is the number of three-in-a-row mine windows and λ=1.0.
+  It fits the sample much better than H5 (distance 0.067, p≈0.89 versus 0.438), but it is a fit,
+  not proof of the original algorithm.
+- The observed mine prior is `P(8) ≈ 0.3835`, `P(9) ≈ 0.6165`.
+- A much older version, long before the recording, could show number 3; the hardened version
+  only uses 0/1/2.
+
+### 3. How is payout computed?
+
+The fitted per-bet model is:
+
+```text
+payout = bet * max(0,
+    base
+  + bag_fraction * (bags + diamond_multiplier * diamonds)
+  + perfect_bonus * perfect_clear
+  + mine9_bonus * [mines == 9])
+```
+
+Fitted coefficients:
+
+| Term | Value |
+|---|---:|
+| `base` | −0.477390 |
+| `bag_fraction` | 0.114751 |
+| `diamond_multiplier` | 1.18 |
+| `diamond_probability` | 0.022256 |
+| `perfect_bonus` | 0.213734 |
+| `mine9_bonus` | 0.322173 |
+
+A bomb pays 0 and loses the bet. A cash-out pays accumulated rewards only. The fit uses 31
+non-bomb wins, so the coefficients are uncertain; production payout semantics are inferred, not
+confirmed.
+
+### 4. Where should the first click go?
+
+**All 28 first clicks are safe.** The location matters only through the H2 clear set and the
+information it reveals.
+
+The tournament found a robust class ordering:
+
+| Class | Mean net / game | Difference vs corner |
+|---|---:|---:|
+| corner | −6,106 | — |
+| edge | **−3,220** | **+2,886** [+2,086…+3,686] |
+| interior | −4,537 | +1,569 [+737…+2,400] |
+
+`(1,6)` is in the edge class (the `(1,0)` orbit). It is better than a corner, but no single edge
+cell is proven best: `(0,1)` and `(0,2)` look slightly better in the combined runs, and their
+confidence intervals overlap.
+
+A plausible explanation: a corner first click always reveals number **0**, because both of its
+orthogonal neighbours are already cleared. An edge first click can reveal a `1` and identify a
+mine, giving more information; an interior click has two hidden neighbours, so more information
+but also more uncertainty.
+
+Do not treat this as an optimal first-click proof. It is an H6-aware simulation result with MCMC
+approximation and symmetric-orbit aggregation.
+
+### 5. What is the best strategy?
+
+The best tested policy is the H6-aware continuation plus H6 EV cash-out, starting on an edge.
+It still loses money. PIMC lookahead is worse. The exact optimal policy is not known.
+
+## Install and run
+
+The release artifact is a one-dir Windows ZIP; Python is not required.
+
+1. Download the latest `NikoSweeper-windows-x64.zip` from GitHub Releases.
+2. Extract it and run `NikoSweeper.exe`.
+3. If SmartScreen warns, choose “More info” → “Run anyway”. There is **no installer and no code
+   signing**.
+4. Runtime data is stored under `%LOCALAPPDATA%\NikoSweeper` unless `NIKO_DATA_DIR` or
+   `NIKO_DATABASE_URL` overrides it.
+
+The public repository does not include the 131 verified rounds. A fresh install starts with an
+empty local database.
+
+## Use
+
+1. Import a recording or open a live board.
+2. Review and verify parsed rounds; only verified games feed the analysis.
+3. In the live Solver, enter the bet, current reward, and payout, then solve. The board overlay
+   shows safe/bomb percentages; the best click is highlighted.
+4. Cash-out advice is approximate. The Solver never claims a guaranteed safe cell.
+5. Log completed rounds manually in Session or send them from Solver. The Session target is the
+   H6-aware edge-start benchmark, not a promise.
+
+## Model and limitations
+
+- The sample is 131 rounds and 31 non-bomb wins; payout and generator estimates have material
+  uncertainty.
+- H2/H5 are confirmed rules; H6 is a statistical fit. The exact original generator is unknown.
+- The live Solver uses a finite MCMC belief, not the exact posterior. The cash-out hint is
+  heuristic.
+- Live number/amount entry is manual; OCR of the game header and nonzero digits is future work.
+  The ingest reads a missing colour digit as zero, so manual correction of nonzero numbers is
+  required before trusting a solve.
+- The first-click tournament uses the H6-aware policy, 200 MCMC samples/200 burn-in, a 25,000
+  bet, and 20 games/hour. Different settings can move the absolute numbers.
+- The sample is observational and correlated with player behaviour; the generator and payout
+  fits are not experimental proof.
+- Session confidence intervals show sampling noise, not model uncertainty.
+
+## Reproduce
+
+```bash
+uv sync --all-extras
+uv run pytest
+uv run niko analyze --db data/niko.db
+uv run niko report --db data/niko.db --out data/reports/latest --simulations 500
+uv run niko strategy --db data/niko.db --simulations 2000
+uv run niko first-click-tournament --db data/niko.db --games 2000
+```
+
+`first-click-tournament` uses all CPU cores by default and writes `results.json` plus
+`report.md` to `data/reports/first_click_tournament`.
+
+## Development
 
 Python 3.12 · uv · Pydantic v2 · SQLAlchemy + SQLite · NumPy/pandas/SciPy/statsmodels/DuckDB ·
 PyAV/OpenCV/RapidOCR · PySide6 + pyqtgraph · Typer/Rich · pytest/Hypothesis · ruff/mypy ·
 GitHub Actions.
 
-## Quickstart
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest -m "not slow and not vision and not ui"
+QT_QPA_PLATFORM=offscreen uv run pytest -m ui
+```
+
+The Windows CI job builds a one-dir PyInstaller bundle, runs `--version`/`--smoke`, uploads
+`NikoSweeper-windows-x64.zip`, and attaches it to tagged releases:
 
 ```bash
-uv sync --all-extras
-uv run niko --help
-uv run niko analyze --jsonl data/games.jsonl
-uv run niko report --jsonl data/games.jsonl --out data/reports/latest --simulations 500
-uv run niko ingest run --video recording.mkv --left-px 360 --right-px 1245 \
-  --top-px 290 --bottom-px 130 --start-sec 19 --end-sec 223 \
-  --cut 38-39 --cut 140-149 --out data/games.jsonl
-uv run niko-sweeper
-uv run pytest
+uv run pyinstaller packaging/NikoSweeper.spec --noconfirm --clean
+# dist/NikoSweeper/NikoSweeper.exe
 ```
 
-The desktop shell, Import, Review, Verify, Games, Solver, Analytics, Session, and Settings
-screens are available. See `PLAN.md` and `docs/specs/` for packaging and limitations.
-
-## Architecture
-
-```
-src/niko_sweeper/
-  domain/ solver/ simulator/ analytics/ ingest/ storage/ ui/
-```
-
-## Roadmap
-
-- [x] 0. Bootstrap (docs, tooling, CI)
-- [x] 1. Domain and storage
-- [x] 2. Solver
-- [x] 3. Simulator
-- [x] 4. Generator fitting, analytics, and reports
-- [x] 5. Vision and ingest
-- [x] 5.5. Per-bet payout-model correction
-- [x] 5.6. Generator pattern H4 (no four-in-a-row)
-- [x] 5.7. No-flood/H2-clear rules and H5 (current hardened generator)
-- [x] 5.7.2. Soft anti-cluster generator refinement (H6)
-- [x] 5.8. Profitability under better play (H6 belief, PIMC lookahead, negative verdict)
-- [x] 6. Desktop application (all screens implemented)
-- [ ] 7. Packaging and release (CI workflow defined; Windows smoke pending)
-- [x] 7.1. Release/UI polish (larger Review frame, Solver→Session logging, app icon)
+The app icon is committed at `packaging/app_icon.ico`; its PNG source is
+`packaging/app_icon.png` and is bundled for the Qt window/taskbar icon.
 
 ## Release
 
 After the latest **Package Windows** run is green, download and smoke-test the artifact on a
-clean Windows machine. Then tag the release; the workflow attaches the ZIP to GitHub Releases:
+clean Windows machine. Then tag:
 
 ```bash
 git tag -a v0.1.0 -m "Niko Sweeper Solver v0.1.0"
 git push origin v0.1.0
 ```
 
-No installer or code signing is included; the artifact is a one-dir ZIP and SmartScreen may
-warn. See `CHANGELOG.md` for release notes.
+The workflow attaches the ZIP to GitHub Releases and uses `CHANGELOG.md` as the release body. No
+installer or code signing is included; the artifact is a one-dir ZIP and SmartScreen may warn.
 
-## Packaging
+## Roadmap
 
-The Windows CI job builds a one-dir PyInstaller bundle:
-
-```bash
-uv sync --all-extras
-uv run pyinstaller packaging/NikoSweeper.spec --noconfirm --clean
-# dist/NikoSweeper/NikoSweeper.exe
-```
-
-The workflow `.github/workflows/package.yml` runs on `windows-latest`, checks
-`NikoSweeper.exe --version` and `--smoke`, uploads `NikoSweeper-windows-x64.zip`, and attaches it
-to tagged releases. The packaged app stores runtime data under
-`%LOCALAPPDATA%\NikoSweeper` unless `NIKO_DATA_DIR`/`NIKO_DATABASE_URL` are set. No code signing
-or installer is included; SmartScreen may warn.
-
-The application icon is committed as `packaging/app_icon.ico` (source
-`packaging/app_icon.png`). PyInstaller uses it for the executable, and the PNG is bundled for the
-Qt window/taskbar icon. Both local and GitHub CI builds pick it up.
-
-## Limitations
-
-- Source data is ~100 recorded rounds; estimates will have wide confidence intervals.
-- Only final boards are visible, so historical per-click decisions cannot be scored.
-- The clear set is confirmed as H2 (first click + two orthogonal neighbours); the exact mine
-  placement rule is still approximate. Payout semantics and gray-cell reward details remain
-  partly inferred.
-- The live Solver uses the approximate H6 MCMC belief with the verified P(8)/P(9) prior; it is
-  a finite particle estimate, not the exact generator posterior. Detected numbers with no
-  colour digit are read as zero by the current ingest, so manual correction of nonzero numbers
-  remains required before trusting a solve. The cash-out hint uses fitted reward fractions and
-  is approximate, not a guarantee. Bet and current-reward entry is manual; OCR is future work.
-  Live digit recognition is colour-based, so a cyan-tinted 1 can be mistaken for a zero.
-- Session logging is manual. Its summary compares a small live sample with an approximate
-  H6/payout-model target, so the 95% CI shows sampling noise, not model uncertainty, and does
-  not guarantee future results.
+- [x] 0. Bootstrap
+- [x] 1. Domain and storage
+- [x] 2. Solver
+- [x] 3. Simulator
+- [x] 4. Generator fitting, analytics, and reports
+- [x] 5. Vision and ingest
+- [x] 5.5. Per-bet payout correction
+- [x] 5.6. H4 no-four-in-a-row
+- [x] 5.7. H2 clear rules and H5 hardened generator
+- [x] 5.7.2. H6 soft anti-cluster refinement
+- [x] 5.8. H6 belief, PIMC, negative verdict
+- [x] 5.9. First-click tournament (edge beats corner)
+- [x] 6. Desktop application
+- [x] 7.1. Release/UI polish
+- [ ] 7. Clean Windows release smoke
 
 ## License
 

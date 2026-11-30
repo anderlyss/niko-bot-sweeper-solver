@@ -12,8 +12,8 @@ inspection, and headless Qt tests. 6E implemented: the live Solver uses the H6 M
 paints probabilities and the best click on the board, auto-solves after detection/edits, and
 shows an approximate cash-out hint. 6F implemented: a Qt-free live-session store
 (`ui/live_session.py`) with sample stderr, a normal 95% CI, net/hour, and delta versus the
-H6-aware -8k/game target, plus a Session screen for manual logging and clearing. Packaging is
-stage 7.
+H6-aware edge-start -3.2k/game target, plus a Session screen for manual logging and clearing.
+Packaging is stage 7.
 
 ## Goals
 
@@ -91,8 +91,8 @@ and read analytics without touching a terminal. English UI. No network.
    - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
-     `preferences.games_per_hour`, and the delta versus the H6-aware target (about -8,000/game
-     at a 25,000 bet and 20 games/hour).
+     `preferences.games_per_hour`, and the delta versus the H6-aware edge-start target (about
+     -3,200/game at a 25,000 bet and 20 games/hour).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.

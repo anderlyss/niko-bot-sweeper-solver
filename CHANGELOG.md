@@ -16,7 +16,9 @@ First local Windows release of Niko Sweeper Solver.
 - Per-bet payout fit, generator comparison, observed/simulated EV, confidence intervals, and
   Markdown/PNG/CLI reports.
 - Manual live-session JSONL log with running mean net, sample 95% CI, net/hour, and comparison
-  against the H6-aware target. Completed rounds can be sent from Solver.
+  against the H6-aware edge-start target. Completed rounds can be sent from Solver.
+- Parallel first-click tournament: edge starts beat corners under the H6-aware policy
+  (−3,220 vs −6,106/game), and the Session benchmark now uses the edge result.
 - Persisted dark/light theme and analysis defaults; committed application icon; one-dir Windows
   PyInstaller build with GitHub Actions artifact and tag release.
 

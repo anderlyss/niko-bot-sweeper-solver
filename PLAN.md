@@ -186,6 +186,17 @@ A 1,000-game rerun (same settings, 26m16s) confirms the verdict: baseline -8,906
 cash-out 0.026, perfect 0.100), oracle +29,339.
 
 
+## Stage 5.9 — First-click tournament
+
+All 28 first clicks are safe; the H2 clear-set location still changes expected net. Implemented
+`niko first-click-tournament`: eight symmetry orbits, sharded across all cores, H6 generator,
+H6AwareGreedy/H6EVCashOut, 200 MCMC samples/200 burn-in, JSON/Markdown output.
+
+Two independent 2,000-game blocks per orbit (32,000 games total, bet 25,000, 20/hour):
+corner −6,106, edge −3,220, interior −4,537 per game; edge − corner +2,886 (descriptive 95% CI
++2,086 to +3,686). Edge is better; the exact best edge cell is not established. `(1,6)` is in the
+edge class. The Session target changes from the corner-first −8,000 to the edge-start −3,200.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
@@ -205,7 +216,7 @@ Sub-stages:
   auto-solve option, and add manual bet/current-reward cash-out hints.
 - **6F — Live session tracker.** Manual JSONL log of live rounds (bet, payout, action, advice,
   followed), a session summary with the sample 95% CI, net/hour from preferences, and the delta
-  versus the H6-aware -8k/game target; persisted outside the verified game database.
+  versus the H6-aware edge-start -3.2k/game target; persisted outside the verified game database.
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
@@ -219,8 +230,8 @@ implemented: the live Solver uses the H6 MCMC belief (smoothed probabilities, ex
 paints `S`/`B` percentages on hidden cells with a distinct best-click ring, debounces auto-solve
 after detection and edits, and shows an approximate cash-out hint from manual bet/current-reward
 fields. The manual E2E/packaging pass remains for stage 7. 6F implemented: a Qt-free live-session
-JSONL store and summary (sample stderr, normal 95% CI, net/hour, delta vs the -8k H6-aware
-target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
+JSONL store and summary (sample stderr, normal 95% CI, net/hour, delta vs the edge-start -3.2k
+H6-aware target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
 target is model-derived, not a guarantee, and the session log is manual.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist

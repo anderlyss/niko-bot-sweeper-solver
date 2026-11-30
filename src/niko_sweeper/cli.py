@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
@@ -183,6 +184,158 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         console.print(f"- Chart: {chart}")
     for warning in result.warnings:
         console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+
+@app.command("first-click-tournament")
+def first_click_tournament(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+    jsonl: JsonlOption = None,
+    db: DbOption = None,
+    games: Annotated[
+        int,
+        typer.Option("--games", min=1, help="Games per symmetry orbit."),
+    ] = 2000,
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", min=1, help="Worker processes; default: all CPU cores."),
+    ] = None,
+    shards: Annotated[
+        int | None,
+        typer.Option("--shards", min=1, help="Shards per orbit; default: worker count."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_201,
+    bet: Annotated[
+        Decimal | None,
+        typer.Option("--bet", help="Fixed bet; default: observed modal bet."),
+    ] = None,
+    games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
+    mcmc_samples: Annotated[
+        int,
+        typer.Option("--mcmc-samples", min=1, help="H6 MCMC samples per decision."),
+    ] = 200,
+    mcmc_burn_in: Annotated[
+        int,
+        typer.Option("--mcmc-burn-in", min=0, help="H6 MCMC burn-in steps per chain."),
+    ] = 200,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Directory for results.json and report.md."),
+    ] = Path("data/reports/first_click_tournament"),
+) -> None:
+    """Compare symmetry-equivalent first-click starts under the H6-aware policy."""
+    from niko_sweeper.analytics.features import FeatureDataset  # noqa: PLC0415
+    from niko_sweeper.analytics.first_click import (  # noqa: PLC0415
+        FirstClickTournamentConfig,
+        default_workers,
+        result_to_dict,
+        result_to_markdown,
+        run_first_click_tournament,
+    )
+    from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
+        ObservedBoard,
+        laplace_mine_prior,
+    )
+    from niko_sweeper.analytics.profitability import fit_reward_config  # noqa: PLC0415
+    from niko_sweeper.analytics.report import _resolve_bet  # noqa: PLC0415
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    loaded = _load_or_exit(jsonl, db)
+    dataset = FeatureDataset.from_games(loaded)
+    reward_fit = fit_reward_config(dataset)
+    if reward_fit.config is None:
+        _fail("could not fit a reward config; first-click tournament needs known payouts")
+    reward_config = reward_fit.config
+    resolved_bet = bet if bet is not None else _resolve_bet(dataset)
+    boards: list[ObservedBoard] = []
+    skipped_boards = 0
+    for game in loaded:
+        try:
+            boards.append(ObservedBoard.from_game(game))
+        except ValueError:
+            skipped_boards += 1
+    mine_prior = laplace_mine_prior(boards) if boards else (0.5, 0.5)
+    generator = GeneratorConfig(hypothesis=GeneratorHypothesis.H6, mine_prior=mine_prior)
+    resolved_workers = workers if workers is not None else default_workers()
+    resolved_shards = shards if shards is not None else resolved_workers
+
+    try:
+        config = FirstClickTournamentConfig(
+            games_per_orbit=games,
+            seed=seed,
+            workers=resolved_workers,
+            shards=resolved_shards,
+            mcmc_samples=mcmc_samples,
+            mcmc_burn_in=mcmc_burn_in,
+            games_per_hour=games_per_hour,
+        )
+        last_reported = 0
+
+        def progress(completed: int, total: int) -> None:
+            nonlocal last_reported
+            interval = max(1, total // 8)
+            if completed == total or completed - last_reported >= interval:
+                last_reported = completed
+                console.print(f"Progress {completed}/{total} chunks")
+
+        result = run_first_click_tournament(
+            generator,
+            reward_config,
+            resolved_bet,
+            config,
+            progress=progress,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(
+        json.dumps(result_to_dict(result), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(result_to_markdown(result), encoding="utf-8")
+
+    console.print(
+        f"Dataset {len(loaded)} games; bet {resolved_bet}; H6; mine prior "
+        f"P(8)={mine_prior[0]:.4f}, P(9)={mine_prior[1]:.4f}; "
+        f"{games} games/orbit; {resolved_workers} workers."
+    )
+    if skipped_boards:
+        console.print(
+            f"[yellow]Warning:[/yellow] {skipped_boards} games had no bomb cells and were "
+            "skipped when deriving the mine prior."
+        )
+    for warning in reward_fit.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+    classes = Table(title="First-click classes")
+    classes.add_column("Class")
+    classes.add_column("Mean net", justify="right")
+    classes.add_column("95% CI", justify="right")
+    classes.add_column("Net/hour", justify="right")
+    for item in result.classes:
+        classes.add_row(
+            item.kind,
+            f"{item.mean_net:,.2f}",
+            f"{item.ci_low:,.2f} to {item.ci_high:,.2f}",
+            f"{item.net_per_hour:,.2f}",
+        )
+    console.print(classes)
+
+    comparisons = Table(title="Difference vs corner")
+    comparisons.add_column("Class")
+    comparisons.add_column("Difference", justify="right")
+    comparisons.add_column("Descriptive 95% CI", justify="right")
+    for comparison in result.comparisons:
+        comparisons.add_row(
+            comparison.kind,
+            f"{comparison.mean_difference:,.2f}",
+            f"{comparison.ci_low:,.2f} to {comparison.ci_high:,.2f}",
+        )
+    console.print(comparisons)
+    console.print(f"Results: {out / 'results.json'}")
+    console.print(f"Report: {out / 'report.md'}")
 
 
 @app.command()

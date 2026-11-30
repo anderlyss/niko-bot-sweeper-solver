@@ -170,6 +170,31 @@ confirms it: baseline -8,906/game, H6-aware -8,045/game (95% CI -9,464 to -6,617
 -18,453/game (95% CI -19,478 to -17,364; bomb 0.874, cash-out 0.026, perfect 0.100), oracle
 +29,339/game.
 
+Those 5.8 runs used `CornerFirst`. The 5.9 first-click tournament finds that an edge start is
+better under the same H6-aware policy; the Session benchmark is therefore the edge-start
+−3,200/game target, not the old corner-first −8,000 target.
+
+
+### First-click tournament (5.9)
+
+Every first click is safe by rule, so a first-click tournament measures the H2 clear-set and
+continuation value, not click safety. The 28 positions reduce to eight orbits under horizontal
+and vertical reflection. `niko first-click-tournament` simulates one representative per orbit with
+the H6 generator, H6AwareGreedy, H6EVCashOut, 200 MCMC samples/200 burn-in, and parallel shards;
+it writes `results.json` and `report.md`.
+
+Two independent 2,000-game blocks per orbit (32,000 games total, bet 25,000, 20 games/hour) gave:
+
+- corner −6,106/game (95% CI −6,813 to −5,399);
+- edge −3,220/game (95% CI −3,593 to −2,846);
+- interior −4,537/game (95% CI −4,974 to −4,100);
+- edge − corner +2,886/game (descriptive 95% CI +2,086 to +3,686).
+
+The edge class is robustly better than the corner; a single best edge cell is not established
+because edge-orbit confidence intervals overlap. `(1,6)` belongs to the `(1,0)` edge orbit.
+A plausible mechanism is information: a corner first click always reveals number 0 because both
+orthogonal neighbours are cleared, while an edge click can reveal a 1 and identify a mine. The
+result is model- and policy-specific, not an optimality proof.
 
 ## Reward and payout model for simulation
 
