@@ -405,6 +405,7 @@ class SolverScreen(QWidget):
         )
         self.money_status_label.setProperty("tone", "muted")
         self.money_status_label.setWordWrap(True)
+        self.money_status_label.setFixedHeight(self._two_line_height(self.money_status_label))
         layout.addWidget(self.money_status_label)
 
         grid = QGridLayout()
@@ -422,16 +423,19 @@ class SolverScreen(QWidget):
         self.cashout_hint_label = QLabel("Solve the board to see a cash-out hint.")
         self.cashout_hint_label.setProperty("tone", "muted")
         self.cashout_hint_label.setWordWrap(True)
+        self.cashout_hint_label.setFixedHeight(self._two_line_height(self.cashout_hint_label))
         layout.addWidget(self.cashout_hint_label)
 
         self.status_label = QLabel("Ready to solve.")
         self.status_label.setProperty("tone", "muted")
         self.status_label.setWordWrap(True)
+        self.status_label.setFixedHeight(self._two_line_height(self.status_label))
         layout.addWidget(self.status_label)
 
         self.results_hint = QLabel("Solve the board to see hidden-cell probabilities.")
         self.results_hint.setProperty("tone", "muted")
         self.results_hint.setWordWrap(True)
+        self.results_hint.setFixedHeight(self._two_line_height(self.results_hint))
         layout.addWidget(self.results_hint)
 
         self.results_table = QTableWidget(0, len(RESULT_COLUMNS))
@@ -587,6 +591,10 @@ class SolverScreen(QWidget):
             "success",
         )
         return True
+
+    @staticmethod
+    def _two_line_height(label: QLabel) -> int:
+        return max(label.fontMetrics().height() * 2 + 8, label.sizeHint().height())
 
     @staticmethod
     def _add_metric(grid: QGridLayout, row: int, column: int, caption: str) -> QLabel:

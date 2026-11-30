@@ -62,6 +62,13 @@ for package in (
 
 hiddenimports += collect_submodules("niko_sweeper")
 
+icon_path = PROJECT_ROOT / "packaging" / "app_icon.ico"
+icon_png = PROJECT_ROOT / "packaging" / "app_icon.png"
+if icon_path.exists():
+    datas.append((str(icon_path), "."))
+if icon_png.exists():
+    datas.append((str(icon_png), "."))
+
 a = Analysis(
     [str(SRC / "niko_sweeper" / "ui" / "app.py")],
     pathex=[str(SRC)],
@@ -92,10 +99,6 @@ pyz = PYZ(a.pure)
 version_file = PROJECT_ROOT / "packaging" / "windows_version.txt"
 # The icon is committed, so local and CI builds both pick it up. Keep the fallback so a
 # checkout without the binary icon still builds.
-icon_path = PROJECT_ROOT / "packaging" / "app_icon.ico"
-icon_png = PROJECT_ROOT / "packaging" / "app_icon.png"
-if icon_png.exists():
-    datas.append((str(icon_png), "."))
 exe = EXE(
     pyz,
     a.scripts,

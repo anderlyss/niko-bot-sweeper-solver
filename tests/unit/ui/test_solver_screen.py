@@ -579,3 +579,19 @@ def test_session_screen_sees_a_game_sent_from_the_solver(
     assert session.games_value.text() == "1"
     assert session.table.item(0, 4).text() == "Bomb"
     assert session.table.item(0, 3).text() == "-25,000.00"
+
+
+def test_solve_does_not_change_the_result_table_height(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.resize(1220, 820)
+    screen.show()
+    before = screen.results_table.height()
+
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+
+    assert screen.results_table.height() == before
