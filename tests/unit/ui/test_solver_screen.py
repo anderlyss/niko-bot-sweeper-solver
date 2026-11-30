@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from pytestqt.qtbot import QtBot
 
@@ -543,25 +542,20 @@ def test_send_uses_cash_out_advice_when_the_hint_recommends_it(
     assert entry.advice == "Cash out"
 
 
-@pytest.mark.parametrize(
-    ("state", "expected"),
-    [
-        (Qt.CheckState.Checked, True),
-        (Qt.CheckState.Unchecked, False),
-        (Qt.CheckState.PartiallyChecked, None),
-    ],
-)
-def test_send_records_the_followed_advice_tristate(
+@pytest.mark.parametrize("expected", [True, False, None])
+def test_send_records_the_followed_advice_dropdown(
     app_context: AppContext,
     qtbot: QtBot,
-    state: Qt.CheckState,
     expected: bool | None,
 ) -> None:
     screen = SolverScreen(app_context)
     qtbot.addWidget(screen)
     screen.bet_input.setText("25000")
     screen.completed_payout_input.setText("0")
-    screen.completed_followed_checkbox.setCheckState(state)
+    for index in range(screen.completed_followed_combo.count()):
+        if screen.completed_followed_combo.itemData(index) is expected:
+            screen.completed_followed_combo.setCurrentIndex(index)
+            break
 
     assert screen.send_to_session() is True
 

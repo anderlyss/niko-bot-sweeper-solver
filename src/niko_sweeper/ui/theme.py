@@ -237,12 +237,14 @@ QCheckBox {{
 QTableWidget {{
     background-color: {t.surface};
     alternate-background-color: {t.surface_alt};
+    color: {t.text};
     gridline-color: {t.border};
     border: 1px solid {t.border};
     border-radius: 8px;
 }}
 QTableWidget::item {{
     padding: 5px 6px;
+    color: {t.text};
 }}
 QTableWidget::item:selected {{
     background-color: {t.selection};

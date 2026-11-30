@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -57,6 +58,11 @@ COMPLETED_ACTION_OPTIONS: tuple[tuple[str, LiveSessionAction], ...] = (
     ("Cash out", LiveSessionAction.CASH_OUT),
     ("Perfect clear", LiveSessionAction.PERFECT_CLEAR),
     ("Bomb", LiveSessionAction.BOMB),
+)
+FOLLOWED_OPTIONS: tuple[tuple[str, bool | None], ...] = (
+    ("Not set", None),
+    ("Followed", True),
+    ("Not followed", False),
 )
 AUTO_SOLVE_DELAY_MS = 200
 SAFE_PROBABILITY_THRESHOLD = 0.5
@@ -231,7 +237,19 @@ class SolverScreen(QWidget):
         return self._analysis
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # Reserve the vertical scrollbar and never introduce a horizontal one. Otherwise the
+        # changing table/status height makes the viewport width jump and QSplitter redistributes
+        # the three panes on every solve/button press.
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(30, 24, 30, 22)
         layout.setSpacing(12)
 
@@ -262,6 +280,8 @@ class SolverScreen(QWidget):
         splitter.setSizes([400, 400, 350])
         layout.addWidget(splitter, 1)
         layout.addWidget(self._build_completed_card())
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     def _build_toolbar(self) -> QHBoxLayout:
         toolbar = QHBoxLayout()
@@ -389,14 +409,14 @@ class SolverScreen(QWidget):
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(4)
-        self.best_click_value = self._add_metric(grid, 0, "Best click")
-        self.survival_value = self._add_metric(grid, 1, "Best survival")
-        self.safe_value = self._add_metric(grid, 2, "Likely safe")
-        self.mine_value = self._add_metric(grid, 3, "Likely mine")
-        self.method_value = self._add_metric(grid, 4, "Method")
-        self.samples_value = self._add_metric(grid, 5, "MCMC samples")
-        self.elapsed_value = self._add_metric(grid, 6, "Elapsed")
+        grid.setVerticalSpacing(3)
+        self.best_click_value = self._add_metric(grid, 0, 0, "Best click")
+        self.survival_value = self._add_metric(grid, 0, 2, "Best survival")
+        self.safe_value = self._add_metric(grid, 1, 0, "Likely safe")
+        self.mine_value = self._add_metric(grid, 1, 2, "Likely mine")
+        self.method_value = self._add_metric(grid, 2, 0, "Method")
+        self.samples_value = self._add_metric(grid, 2, 2, "Samples")
+        self.elapsed_value = self._add_metric(grid, 3, 0, "Elapsed")
         layout.addLayout(grid)
 
         self.cashout_hint_label = QLabel("Solve the board to see a cash-out hint.")
@@ -421,6 +441,12 @@ class SolverScreen(QWidget):
         self.results_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.results_table.setAlternatingRowColors(True)
         self.results_table.verticalHeader().setVisible(False)
+        self.results_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.results_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        row_height = max(22, self.results_table.fontMetrics().height() + 8)
+        header_height = max(28, self.results_table.horizontalHeader().sizeHint().height())
+        self.results_table.verticalHeader().setDefaultSectionSize(row_height)
+        self.results_table.setMinimumHeight(header_height + 5 * row_height)
         header = self.results_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(len(RESULT_COLUMNS) - 1, QHeaderView.ResizeMode.Stretch)
@@ -455,13 +481,14 @@ class SolverScreen(QWidget):
         for label, action in COMPLETED_ACTION_OPTIONS:
             self.completed_outcome_combo.addItem(label, action)
         row.addWidget(self.completed_outcome_combo)
-        self.completed_followed_checkbox = QCheckBox("Followed advice")
-        self.completed_followed_checkbox.setTristate(True)
-        self.completed_followed_checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
-        self.completed_followed_checkbox.setToolTip(
-            "Checked = followed, unchecked = ignored, partially checked = not recorded"
+        row.addWidget(QLabel("Followed"))
+        self.completed_followed_combo = QComboBox()
+        for label, value in FOLLOWED_OPTIONS:
+            self.completed_followed_combo.addItem(label, value)
+        self.completed_followed_combo.setToolTip(
+            "Whether the actual action matched the advice from the latest solve."
         )
-        row.addWidget(self.completed_followed_checkbox)
+        row.addWidget(self.completed_followed_combo)
         row.addStretch(1)
         self.set_bomb_button = QPushButton("Set bomb")
         self.set_bomb_button.clicked.connect(self._set_bomb_outcome)
@@ -506,10 +533,8 @@ class SolverScreen(QWidget):
         return None
 
     def _followed_value(self) -> bool | None:
-        state = self.completed_followed_checkbox.checkState()
-        if state == Qt.CheckState.PartiallyChecked:
-            return None
-        return state == Qt.CheckState.Checked
+        value = self.completed_followed_combo.currentData()
+        return None if value is None else bool(value)
 
     def _completed_entry(self) -> LiveSessionEntry:
         bet, bet_error = _parse_optional_money(self.bet_input.text())
@@ -562,16 +587,16 @@ class SolverScreen(QWidget):
         return True
 
     @staticmethod
-    def _add_metric(grid: QGridLayout, row: int, caption: str) -> QLabel:
+    def _add_metric(grid: QGridLayout, row: int, column: int, caption: str) -> QLabel:
         label = QLabel(caption)
         label.setProperty("tone", "muted")
-        grid.addWidget(label, row, 0)
+        grid.addWidget(label, row, column)
         value = QLabel("—")
         value.setWordWrap(True)
         font = value.font()
         font.setBold(True)
         value.setFont(font)
-        grid.addWidget(value, row, 1)
+        grid.addWidget(value, row, column + 1)
         return value
 
     def load_image_array(self, image: np.ndarray, *, source: str = "image") -> None:

@@ -251,12 +251,13 @@ Small follow-ups before the clean-machine pass:
 - Enlarge the Review source-frame preview: a minimum height plus an expanding size policy so the
   evidence frame is readable at 1220x820 while the detail panel stays scrollable.
 - Add a compact **Completed game** card to the Solver: final payout, outcome (cash out / perfect
-  clear / bomb), optional tri-state followed-advice, `Set bomb`, and `Send to session`. Sending
+  clear / bomb), explicit followed-advice dropdown (Not set / Followed / Not followed),
+  `Set bomb`, and `Send to session`. Sending
   writes a `LiveSessionEntry` to `data/live_session.jsonl` with advice from the current solve
   (`Cash out`, `Click (c,r)`, or `No analysis`); the Solver never navigates away.
-- Use the committed `packaging/app_icon.ico` (source PNG `packaging/app_icon.png`) in the
-  PyInstaller spec, with a default-icon fallback when it is absent. Both CI and local builds
-  use the committed icon.
+- Use the committed `packaging/app_icon.ico` (source PNG `packaging/app_icon.png`) for the
+  executable and bundle the PNG for the Qt window/taskbar icon. Keep a default fallback when
+  the binary icon is absent.
 
 **Status:** implemented. Tests cover the Review frame construction, every Solver→Session path
 (bomb, cash-out, invalid input, advice, followed flag, Session screen reload), and the spec

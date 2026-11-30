@@ -9,7 +9,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -43,6 +42,11 @@ ACTION_OPTIONS: tuple[tuple[str, LiveSessionAction], ...] = (
     ("Perfect clear", LiveSessionAction.PERFECT_CLEAR),
     ("Bomb", LiveSessionAction.BOMB),
     ("Other", LiveSessionAction.OTHER),
+)
+FOLLOWED_OPTIONS: tuple[tuple[str, bool | None], ...] = (
+    ("Not set", None),
+    ("Followed", True),
+    ("Not followed", False),
 )
 ACTION_LABELS = {action: label for label, action in ACTION_OPTIONS}
 
@@ -192,13 +196,13 @@ class SessionScreen(QWidget):
         self.advice_edit.setPlaceholderText('optional, e.g. "Click (0,3)" or "Cash out"')
         form.addRow("Advice", self.advice_edit)
 
-        self.followed_checkbox = QCheckBox("Followed advice")
-        self.followed_checkbox.setTristate(True)
-        self.followed_checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
-        self.followed_checkbox.setToolTip(
-            "Checked = followed, unchecked = ignored, partially checked = not recorded"
+        self.followed_combo = QComboBox()
+        for label, value in FOLLOWED_OPTIONS:
+            self.followed_combo.addItem(label, value)
+        self.followed_combo.setToolTip(
+            "Whether the actual action matched the advice. Not set means unknown."
         )
-        form.addRow("Advice followed", self.followed_checkbox)
+        form.addRow("Advice followed", self.followed_combo)
         layout.addLayout(form)
 
         actions = QHBoxLayout()
@@ -306,17 +310,15 @@ class SessionScreen(QWidget):
                 self.table.setItem(row, column, item)
 
     def _followed_value(self) -> bool | None:
-        state = self.followed_checkbox.checkState()
-        if state == Qt.CheckState.PartiallyChecked:
-            return None
-        return state == Qt.CheckState.Checked
+        value = self.followed_combo.currentData()
+        return None if value is None else bool(value)
 
     def _reset_form(self) -> None:
         self.bet_edit.clear()
         self.payout_edit.clear()
         self.advice_edit.clear()
         self.action_combo.setCurrentIndex(0)
-        self.followed_checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
+        self.followed_combo.setCurrentIndex(0)
 
     def _entry_from_form(self) -> LiveSessionEntry:
         try:

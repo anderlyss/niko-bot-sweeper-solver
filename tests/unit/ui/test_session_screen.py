@@ -3,7 +3,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
-from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.ui.app_context import AppContext
@@ -21,7 +20,7 @@ def _fill_entry(  # noqa: PLR0913 - mirrors the form fields in tests
     payout: str = "0",
     action: LiveSessionAction = LiveSessionAction.BOMB,
     advice: str = "",
-    followed: Qt.CheckState = Qt.CheckState.PartiallyChecked,
+    followed: bool | None = None,
 ) -> None:
     screen.bet_edit.setText(bet)
     screen.payout_edit.setText(payout)
@@ -30,7 +29,10 @@ def _fill_entry(  # noqa: PLR0913 - mirrors the form fields in tests
             screen.action_combo.setCurrentIndex(index)
             break
     screen.advice_edit.setText(advice)
-    screen.followed_checkbox.setCheckState(followed)
+    for index in range(screen.followed_combo.count()):
+        if screen.followed_combo.itemData(index) is followed:
+            screen.followed_combo.setCurrentIndex(index)
+            break
 
 
 def test_session_screen_starts_empty_without_creating_a_database(
@@ -57,7 +59,7 @@ def test_session_screen_logs_a_game_and_persists_it(app_context: AppContext, qtb
         payout="0",
         action=LiveSessionAction.BOMB,
         advice="Click (0,3)",
-        followed=Qt.CheckState.Checked,
+        followed=True,
     )
 
     assert screen.log_game() is True
@@ -169,14 +171,14 @@ def test_session_screen_clear_session_removes_entries(
     assert screen.status_label.property("tone") == "success"
 
 
-def test_session_screen_records_advice_and_tri_state_followed(
+def test_session_screen_records_advice_and_followed_dropdown(
     app_context: AppContext, qtbot: QtBot
 ) -> None:
     screen = SessionScreen(app_context)
     qtbot.addWidget(screen)
-    _fill_entry(screen, advice="", followed=Qt.CheckState.Unchecked)
+    _fill_entry(screen, advice="", followed=False)
     assert screen.log_game() is True
-    _fill_entry(screen, advice="Cash out", followed=Qt.CheckState.PartiallyChecked)
+    _fill_entry(screen, advice="Cash out", followed=None)
     assert screen.log_game() is True
 
     entries = screen.store.load()

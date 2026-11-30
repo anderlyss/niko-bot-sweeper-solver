@@ -86,7 +86,7 @@ and read analytics without touching a terminal. English UI. No network.
    - Charts via pyqtgraph; numeric summaries with plain language.
    - Assumption panel: games/hour, bet policy, mine prior, dataset hash, seed.
 7. **Live session**
-   - Manual log of live rounds: bet, payout, action, optional advice text, and a tri-state
+   - Manual log of live rounds: bet, payout, action, optional advice text, and an explicit
      followed-advice checkbox.
    - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
      net is derived as payout minus bet without silent correction.

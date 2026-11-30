@@ -7,6 +7,7 @@ from functools import partial
 from uuid import UUID
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -51,7 +52,15 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self.context = context
         self.setWindowTitle("Niko Sweeper Solver")
-        self.resize(1220, 820)
+        primary_screen = QGuiApplication.primaryScreen()
+        if primary_screen is not None:
+            available = primary_screen.availableGeometry()
+            width = min(1220, max(900, available.width() - 80))
+            height = min(820, max(640, available.height() - 80))
+        else:
+            width, height = 1220, 820
+        self.setMinimumSize(900, 640)
+        self.resize(width, height)
 
         central = QWidget(self)
         root = QHBoxLayout(central)
