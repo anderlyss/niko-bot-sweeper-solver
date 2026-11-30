@@ -70,6 +70,12 @@ RED_MIN_RED: Final = 140
 RED_MIN_RED_OVER_GREEN: Final = 80
 RED_MAX_BLUE: Final = 100
 
+CYAN_DIGIT_MIN_GREEN: Final = 90
+CYAN_DIGIT_MIN_BLUE: Final = 140
+CYAN_DIGIT_MIN_BLUE_OVER_RED: Final = 40
+CYAN_DIGIT_MIN_GREEN_OVER_RED: Final = 20
+CYAN_DIGIT_MAX_RED: Final = 120
+
 GOLD_MIN_RED: Final = 100
 GOLD_MIN_GREEN: Final = 80
 GOLD_MAX_BLUE: Final = 160
@@ -395,6 +401,17 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
             & ((blue - green) > BLUE_MIN_GREEN_EXCESS)
         )
     )
+    # The live digit 1 is often cyan-blue rather than the saturated blue used by the
+    # synthetic tests; count the cyan/blue family as the same digit.
+    cyan_pixels = int(
+        np.count_nonzero(
+            (green > CYAN_DIGIT_MIN_GREEN)
+            & (blue > CYAN_DIGIT_MIN_BLUE)
+            & ((blue - red) > CYAN_DIGIT_MIN_BLUE_OVER_RED)
+            & ((green - red) > CYAN_DIGIT_MIN_GREEN_OVER_RED)
+            & (red < CYAN_DIGIT_MAX_RED)
+        )
+    )
     purple_pixels = int(
         np.count_nonzero(
             (red > PURPLE_MIN_RED)
@@ -413,7 +430,7 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
         warnings.append(f"cell ({coord.col}, {coord.row}): whole blue/red fill, digit not guessed")
         return None
 
-    counts = {1: blue_pixels, 2: purple_pixels, 3: red_pixels}
+    counts = {1: max(blue_pixels, cyan_pixels), 2: purple_pixels, 3: red_pixels}
     value = max(counts, key=lambda digit: counts[digit])
     count = counts[value]
     if count < DIGIT_MIN_PIXELS:

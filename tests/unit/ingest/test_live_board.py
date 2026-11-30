@@ -26,7 +26,7 @@ HIDDEN = (68, 69, 76)
 GREEN = (28, 96, 67)
 GOLD = (154, 138, 101)
 CYAN = (45, 175, 225)
-BLUE_DIGIT = (35, 80, 235)
+CYAN_DIGIT = (60, 140, 240)
 PURPLE_DIGIT = (135, 55, 175)
 RED_DIGIT = (220, 50, 50)
 BLUE_BORDER = (88, 101, 242)
@@ -62,7 +62,7 @@ def _draw_cell(
     elif reward is RewardType.MONEY_BAG:
         _draw_rect(image, (x + 18, y + 9), (10, 14), GOLD)
     if digit:
-        colour = {1: BLUE_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
+        colour = {1: CYAN_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
         _draw_rect(image, (x + 34, y + 8), (12, 16), colour)
 
 
