@@ -4,9 +4,13 @@ from typer.testing import CliRunner
 
 from niko_sweeper.cli import app
 
+# Typer/Rich renders help to the detected terminal width. CI runners can report a very narrow
+# width, which can truncate the option table; pin a normal width and plain text for assertions.
+HELP_ENV = {"COLUMNS": "120", "NO_COLOR": "1", "TERM": "dumb"}
+
 
 def test_ingest_run_help_is_available() -> None:
-    result = CliRunner().invoke(app, ["ingest", "run", "--help"])
+    result = CliRunner().invoke(app, ["ingest", "run", "--help"], env=HELP_ENV)
 
     assert result.exit_code == 0
     assert "--video" in result.output
@@ -17,7 +21,7 @@ def test_ingest_run_help_is_available() -> None:
 
 
 def test_ingest_calibrate_help_is_available() -> None:
-    result = CliRunner().invoke(app, ["ingest", "calibrate", "--help"])
+    result = CliRunner().invoke(app, ["ingest", "calibrate", "--help"], env=HELP_ENV)
 
     assert result.exit_code == 0
     assert "--time" in result.output
