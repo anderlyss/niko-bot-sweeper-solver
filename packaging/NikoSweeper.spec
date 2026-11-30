@@ -16,8 +16,16 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-SPEC_ROOT = Path(SPECPATH).resolve().parent
-PROJECT_ROOT = SPEC_ROOT.parent
+# SPECPATH differs between PyInstaller versions: it may be the spec file or its directory.
+# Find the project root by walking up to the real app entry point instead of assuming depth.
+_SPEC_PATH = Path(SPECPATH).resolve()
+_SEARCH_ROOT = _SPEC_PATH if _SPEC_PATH.is_dir() else _SPEC_PATH.parent
+for _candidate in (_SEARCH_ROOT, *_SEARCH_ROOT.parents):
+    if (_candidate / "src" / "niko_sweeper" / "ui" / "app.py").is_file():
+        PROJECT_ROOT = _candidate
+        break
+else:
+    raise RuntimeError(f"could not locate project root from SPECPATH={SPECPATH!r}")
 SRC = PROJECT_ROOT / "src"
 
 datas = []
