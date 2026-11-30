@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_session import LIVE_SESSION_FILENAME, LiveSessionAction
+from niko_sweeper.ui.screens.session import SessionScreen
 from niko_sweeper.ui.screens.solver import AUTO_SOLVE_DELAY_MS, SolverScreen
 
 pytestmark = pytest.mark.ui
@@ -396,3 +400,188 @@ def test_edit_clears_the_overlay_and_result(app_context: AppContext, qtbot: QtBo
     assert screen.result is None
     assert screen.board_editor.probabilities == {}
     assert screen.board_editor.best_click is None
+
+
+def _select_outcome(screen: SolverScreen, action: LiveSessionAction) -> None:
+    for index in range(screen.completed_outcome_combo.count()):
+        if screen.completed_outcome_combo.itemData(index) == action:
+            screen.completed_outcome_combo.setCurrentIndex(index)
+            return
+    raise AssertionError(f"outcome {action!r} is not in the combo")
+
+
+def _sent_entries(context: AppContext):
+    return SessionScreen(context).store.load()
+
+
+def test_set_bomb_fills_outcome_and_zero_payout(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+
+    screen.set_bomb_button.click()
+
+    assert screen.completed_outcome_combo.currentData() == LiveSessionAction.BOMB
+    assert screen.completed_payout_input.text() == "0"
+    assert not (app_context.data_dir / LIVE_SESSION_FILENAME).exists()
+
+
+def test_send_bomb_logs_action_payout_and_net(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("25000")
+
+    screen.set_bomb_button.click()
+    assert screen.send_to_session() is True
+
+    entries = _sent_entries(app_context)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.action is LiveSessionAction.BOMB
+    assert entry.bet == Decimal("25000")
+    assert entry.payout == Decimal("0")
+    assert entry.net == Decimal("-25000")
+    assert entry.advice == "No analysis"
+    assert entry.followed_advice is None
+    assert screen.session_status_label.property("tone") == "success"
+
+
+def test_send_cash_out_logs_the_payout(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("25000")
+    screen.completed_payout_input.setText("31000")
+    _select_outcome(screen, LiveSessionAction.CASH_OUT)
+
+    assert screen.send_to_session() is True
+
+    entry = _sent_entries(app_context)[0]
+    assert entry.action is LiveSessionAction.CASH_OUT
+    assert entry.payout == Decimal("31000")
+    assert entry.net == Decimal("6000")
+
+
+@pytest.mark.parametrize(
+    ("bet", "payout", "message"),
+    [
+        ("", "0", "Enter the bet"),
+        ("99", "0", "between 100 and 30,000"),
+        ("30001", "0", "between 100 and 30,000"),
+        ("not money", "0", "decimal amount"),
+        ("25000", "", "final payout"),
+        ("25000", "abc", "Payout must be a number"),
+        ("25000", "-1", "zero or greater"),
+    ],
+)
+def test_send_invalid_amounts_does_not_append(
+    app_context: AppContext,
+    qtbot: QtBot,
+    bet: str,
+    payout: str,
+    message: str,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText(bet)
+    screen.completed_payout_input.setText(payout)
+
+    assert screen.send_to_session() is False
+
+    assert screen.session_status_label.property("tone") == "error"
+    assert message in screen.session_status_label.text()
+    assert not (app_context.data_dir / LIVE_SESSION_FILENAME).exists()
+
+
+def test_send_uses_click_advice_from_the_latest_solve(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("25000")
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+    result = screen.result
+    assert result is not None
+    assert result.best_click is not None
+
+    screen.completed_payout_input.setText("0")
+    _select_outcome(screen, LiveSessionAction.BOMB)
+    assert screen.send_to_session() is True
+
+    entry = _sent_entries(app_context)[0]
+    assert entry.advice == f"Click ({result.best_click.col}, {result.best_click.row})"
+
+
+def test_send_uses_cash_out_advice_when_the_hint_recommends_it(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("1000")
+    screen.reward_input.setText("1000000")
+    screen.board_editor.set_board(_board_with_zeroes())
+    screen.solve_current()
+    assert screen.result is not None
+    assert screen.result.cashout is not None
+    assert screen.result.cashout.recommend_cash_out is True
+
+    screen.completed_payout_input.setText("1000000")
+    _select_outcome(screen, LiveSessionAction.CASH_OUT)
+    assert screen.send_to_session() is True
+
+    entry = _sent_entries(app_context)[0]
+    assert entry.advice == "Cash out"
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (Qt.CheckState.Checked, True),
+        (Qt.CheckState.Unchecked, False),
+        (Qt.CheckState.PartiallyChecked, None),
+    ],
+)
+def test_send_records_the_followed_advice_tristate(
+    app_context: AppContext,
+    qtbot: QtBot,
+    state: Qt.CheckState,
+    expected: bool | None,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    screen.bet_input.setText("25000")
+    screen.completed_payout_input.setText("0")
+    screen.completed_followed_checkbox.setCheckState(state)
+
+    assert screen.send_to_session() is True
+
+    assert _sent_entries(app_context)[0].followed_advice is expected
+
+
+def test_session_screen_sees_a_game_sent_from_the_solver(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    solver = SolverScreen(app_context)
+    qtbot.addWidget(solver)
+    solver.bet_input.setText("25000")
+    solver.set_bomb_button.click()
+    assert solver.send_to_session() is True
+
+    session = SessionScreen(app_context)
+    qtbot.addWidget(session)
+
+    assert session.table.rowCount() == 1
+    assert session.games_value.text() == "1"
+    assert session.table.item(0, 4).text() == "Bomb"
+    assert session.table.item(0, 3).text() == "-25,000.00"

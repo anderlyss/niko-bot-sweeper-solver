@@ -11,6 +11,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -38,12 +39,25 @@ from niko_sweeper.ui.live_analysis import (
     analyze_live_board,
     cash_out_hint,
 )
+from niko_sweeper.ui.live_session import (
+    BET_MAX,
+    BET_MIN,
+    LIVE_SESSION_FILENAME,
+    LiveSessionAction,
+    LiveSessionEntry,
+    LiveSessionStore,
+)
 from niko_sweeper.ui.widgets.board_editor import BoardEditor
 from niko_sweeper.ui.widgets.frame_preview import FramePreview
 
 PREVIEW_PLACEHOLDER = "Paste or open a live screenshot."
 RESULT_COLUMNS = ("Cell", "Mine %", "Safe %", "Status")
 METHOD_LABELS = {"h6_mcmc": "H6 MCMC", "exact_fallback": "Exact fallback"}
+COMPLETED_ACTION_OPTIONS: tuple[tuple[str, LiveSessionAction], ...] = (
+    ("Cash out", LiveSessionAction.CASH_OUT),
+    ("Perfect clear", LiveSessionAction.PERFECT_CLEAR),
+    ("Bomb", LiveSessionAction.BOMB),
+)
 AUTO_SOLVE_DELAY_MS = 200
 SAFE_PROBABILITY_THRESHOLD = 0.5
 WARNING_LIMIT = 3
@@ -86,6 +100,33 @@ def _parse_optional_money(text: str) -> tuple[Decimal | None, str | None]:
     if not value.is_finite() or value <= 0:
         return None, "Enter a positive amount."
     return value, None
+
+
+def _as_action(value: object) -> LiveSessionAction | None:
+    if isinstance(value, LiveSessionAction):
+        return value
+    if isinstance(value, str):
+        try:
+            return LiveSessionAction(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_completed_payout(text: str) -> Decimal:
+    """Parse the final payout for the completed-game card; it may be zero but not negative."""
+    stripped = text.strip()
+    if not stripped:
+        raise ValueError("Enter the final payout, or use Set bomb.")
+    try:
+        value = Decimal(stripped)
+    except InvalidOperation as exc:
+        raise ValueError("Payout must be a number, for example 25000.") from exc
+    if not value.is_finite():
+        raise ValueError("Payout must be a finite number.")
+    if value < 0:
+        raise ValueError("Payout must be zero or greater.")
+    return value
 
 
 def _cashout_text(hint: CashOutHint, analysis: LiveAnalysis) -> str:
@@ -220,6 +261,7 @@ class SolverScreen(QWidget):
         splitter.setStretchFactor(2, 1)
         splitter.setSizes([400, 400, 350])
         layout.addWidget(splitter, 1)
+        layout.addWidget(self._build_completed_card())
 
     def _build_toolbar(self) -> QHBoxLayout:
         toolbar = QHBoxLayout()
@@ -384,6 +426,140 @@ class SolverScreen(QWidget):
         header.setSectionResizeMode(len(RESULT_COLUMNS) - 1, QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.results_table, 1)
         return card
+
+    def _build_completed_card(self) -> QWidget:
+        # Kept as one compact row so the card does not raise the window's minimum height past
+        # the 1220x820 default; the instruction sits in the heading tooltip.
+        card = QFrame()
+        card.setObjectName("Card")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(14, 6, 14, 6)
+        layout.setSpacing(2)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        heading = QLabel("Completed game")
+        heading.setObjectName("SectionTitle")
+        heading.setToolTip(
+            "Record how this round ended and send it to the live session log. Advice is taken "
+            "from the latest solve; the Bet field above is reused."
+        )
+        row.addWidget(heading)
+        row.addWidget(QLabel("Payout"))
+        self.completed_payout_input = QLineEdit()
+        self.completed_payout_input.setPlaceholderText("final payout")
+        self.completed_payout_input.setMaximumWidth(140)
+        row.addWidget(self.completed_payout_input)
+        row.addWidget(QLabel("Outcome"))
+        self.completed_outcome_combo = QComboBox()
+        for label, action in COMPLETED_ACTION_OPTIONS:
+            self.completed_outcome_combo.addItem(label, action)
+        row.addWidget(self.completed_outcome_combo)
+        self.completed_followed_checkbox = QCheckBox("Followed advice")
+        self.completed_followed_checkbox.setTristate(True)
+        self.completed_followed_checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
+        self.completed_followed_checkbox.setToolTip(
+            "Checked = followed, unchecked = ignored, partially checked = not recorded"
+        )
+        row.addWidget(self.completed_followed_checkbox)
+        row.addStretch(1)
+        self.set_bomb_button = QPushButton("Set bomb")
+        self.set_bomb_button.clicked.connect(self._set_bomb_outcome)
+        row.addWidget(self.set_bomb_button)
+        self.send_session_button = QPushButton("Send to session")
+        self.send_session_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.send_session_button.clicked.connect(self.send_to_session)
+        row.addWidget(self.send_session_button)
+        layout.addLayout(row)
+
+        self.session_status_label = QLabel("Ready to send.")
+        self.session_status_label.setProperty("tone", "muted")
+        self.session_status_label.setWordWrap(True)
+        layout.addWidget(self.session_status_label)
+        return card
+
+    def _set_bomb_outcome(self) -> None:
+        """Select the bomb outcome and a zero payout without logging anything."""
+        self._select_completed_action(LiveSessionAction.BOMB)
+        self.completed_payout_input.setText("0")
+        _set_tone(
+            self.session_status_label,
+            'Outcome set to bomb with payout 0. Press "Send to session" to log it.',
+            "muted",
+        )
+
+    def _select_completed_action(self, action: LiveSessionAction) -> None:
+        for index in range(self.completed_outcome_combo.count()):
+            if self.completed_outcome_combo.itemData(index) == action:
+                self.completed_outcome_combo.setCurrentIndex(index)
+                return
+
+    def _advice_text(self) -> str | None:
+        """Return the current solve advice for the session log."""
+        if self._analysis is None:
+            return "No analysis"
+        if self._analysis.cashout is not None and self._analysis.cashout.recommend_cash_out:
+            return "Cash out"
+        if self._analysis.best_click is not None:
+            coord = self._analysis.best_click
+            return f"Click ({coord.col}, {coord.row})"
+        return None
+
+    def _followed_value(self) -> bool | None:
+        state = self.completed_followed_checkbox.checkState()
+        if state == Qt.CheckState.PartiallyChecked:
+            return None
+        return state == Qt.CheckState.Checked
+
+    def _completed_entry(self) -> LiveSessionEntry:
+        bet, bet_error = _parse_optional_money(self.bet_input.text())
+        if bet_error is not None:
+            raise ValueError(bet_error)
+        if bet is None:
+            raise ValueError("Enter the bet above to log a completed game.")
+        if not BET_MIN <= bet <= BET_MAX:
+            raise ValueError("Bet must be between 100 and 30,000.")
+        payout = _parse_completed_payout(self.completed_payout_input.text())
+        action = _as_action(self.completed_outcome_combo.currentData())
+        if action is None:
+            raise ValueError("Choose how the round ended.")
+        return LiveSessionEntry.model_validate(
+            {
+                "bet": bet,
+                "payout": payout,
+                "action": action,
+                "advice": self._advice_text(),
+                "followed_advice": self._followed_value(),
+            }
+        )
+
+    def send_to_session(self) -> bool:
+        """Validate the completed-game fields and append one live session entry.
+
+        Returns:
+            ``True`` when the entry was persisted, ``False`` on validation or I/O failure.
+        """
+        try:
+            entry = self._completed_entry()
+        except ValueError as exc:
+            _set_tone(self.session_status_label, str(exc), "error")
+            return False
+        store = LiveSessionStore(self.context.data_dir / LIVE_SESSION_FILENAME)
+        try:
+            store.append(entry)
+        except OSError as exc:
+            _set_tone(
+                self.session_status_label,
+                f"Could not send the game to the session: {exc}",
+                "error",
+            )
+            return False
+        _set_tone(
+            self.session_status_label,
+            "Sent one game to the live session log.",
+            "success",
+        )
+        return True
 
     @staticmethod
     def _add_metric(grid: QGridLayout, row: int, caption: str) -> QLabel:

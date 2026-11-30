@@ -90,6 +90,9 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 version_file = PROJECT_ROOT / "packaging" / "windows_version.txt"
+# The icon is user-supplied and git-ignored, so local builds pick it up while CI builds without
+# it fall back to the default PyInstaller icon instead of failing.
+icon_path = PROJECT_ROOT / "packaging" / "app_icon.ico"
 exe = EXE(
     pyz,
     a.scripts,
@@ -106,6 +109,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=str(icon_path) if icon_path.exists() else None,
     version=str(version_file) if sys.platform == "win32" and version_file.exists() else None,
 )
 

@@ -5,7 +5,7 @@ from uuid import UUID
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, QRect
-from PySide6.QtWidgets import QApplication, QComboBox, QScrollArea
+from PySide6.QtWidgets import QApplication, QComboBox, QScrollArea, QSizePolicy
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.domain.board import Board, Cell
@@ -160,6 +160,19 @@ def test_review_shows_frame_placeholder_without_source(
 
     assert "No frame preview available" in screen.frame_preview.text()
     assert screen.frame_preview.source_pixmap is None or screen.frame_preview.pixmap().isNull()
+
+
+def test_review_source_frame_card_is_tall_and_stretchable(
+    seeded_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = ReviewScreen(seeded_context)
+    qtbot.addWidget(screen)
+
+    preview = screen.frame_preview
+    assert preview.minimumHeight() >= 420
+    assert preview.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Expanding
+    assert preview.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
 
 
 def test_review_renders_frame_from_injected_service(

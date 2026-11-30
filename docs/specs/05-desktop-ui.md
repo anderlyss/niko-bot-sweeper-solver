@@ -27,7 +27,9 @@ and read analytics without touching a terminal. English UI. No network.
    - Start ingest in a background worker with progress, cancel, and per-stage counters.
    - Show job history and errors.
 2. **Review**
-   - Cropped frame preview with the detected 4×7 overlay.
+   - Cropped source-frame preview with the detected 4×7 overlay. The frame card is the largest
+     part of the scrollable detail panel: the preview has a minimum height of 440 px plus an
+     expanding size policy, so it stays readable at 1220×820 without a fixed layout size.
    - Editable board grid and text fields (player, bet, payout, outcome).
    - Keyboard-driven: arrow keys move, number keys set values, `Enter` confirms, `Esc` reverts.
    - Confidence indicators; only low-confidence items are queued by default, with an option to
@@ -70,6 +72,15 @@ and read analytics without touching a terminal. English UI. No network.
    - The screen consumes the 8/9 prior directly; it does not expose a per-board mine-count
      selector, and the earlier expected-reward column is replaced by H6 survival and the
      cash-out comparison.
+   - A compact **Completed game** card records the outcome of the round without leaving the
+     screen: final `Payout`, an `Outcome` combo (cash out / perfect clear / bomb), and an
+     optional tri-state **Followed advice** checkbox. **Set bomb** fills Bomb and payout `0`
+     but does not log. **Send to session** validates the existing Bet field (100..30,000) and
+     the payout (>= 0), derives `net = payout - bet`, takes advice from the latest solve
+     (`Cash out`, `Click (col, row)`, or `No analysis`), and appends a `LiveSessionEntry` to
+     `data/live_session.jsonl` via `LiveSessionStore`. Errors are inline; amounts are never
+     silently corrected. The screen does not navigate away, and the Session screen reloads on
+     show.
 6. **Analytics**
    - Mine/reward distributions, payout fit, win rate and EV by strategy, profit/hour with CI.
    - Charts via pyqtgraph; numeric summaries with plain language.
@@ -126,6 +137,11 @@ Apply these design principles proportionally (the original prompt notes are loca
   window with `QT_QPA_PLATFORM=offscreen`.
 - One-dir PyInstaller spec `packaging/NikoSweeper.spec`; collects PySide6, pyqtgraph, SciPy,
   matplotlib, PyAV/OpenCV, RapidOCR and ONNX Runtime; excludes tests and unused OpenGL/numba.
+- Optional icon: the spec uses `packaging/app_icon.ico` when it exists and otherwise passes
+  `icon=None`, so it never fails without an icon. Both `packaging/app_icon.ico` and
+  `packaging/app_icon.png` are git-ignored; a user-supplied local `.ico` is picked up by local
+  builds, while the GitHub CI artifact uses the default icon unless the icon is committed or
+  supplied separately.
 - GitHub Actions `windows-latest` (`.github/workflows/package.yml`) builds `NikoSweeper.exe`,
   runs both smoke flags, uploads `NikoSweeper-windows-x64.zip`, and attaches it to tag releases.
 - Packaged runtime data lives under `%LOCALAPPDATA%\NikoSweeper` unless environment overrides

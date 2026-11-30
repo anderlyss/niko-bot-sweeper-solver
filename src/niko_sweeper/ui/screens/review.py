@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -281,7 +282,15 @@ class ReviewScreen(QWidget):
         heading.setObjectName("SectionTitle")
         layout.addWidget(heading)
         self.frame_preview = FramePreview("Select a round to load its source frame.")
-        layout.addWidget(self.frame_preview)
+        # The source frame is the evidence under review, so it gets the largest share of the
+        # detail panel. A minimum height plus an expanding policy keeps the image readable at
+        # 1220x820 without locking the layout to a fixed size.
+        self.frame_preview.setMinimumHeight(440)
+        self.frame_preview.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
+        layout.addWidget(self.frame_preview, 1)
         self.frame_status_label = QLabel("No frame loaded.")
         self.frame_status_label.setProperty("tone", "muted")
         self.frame_status_label.setWordWrap(True)

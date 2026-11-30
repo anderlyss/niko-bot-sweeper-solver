@@ -244,6 +244,27 @@ docs. The Linux local build is heavy; the clean Windows acceptance run is still 
 
 **Acceptance:** `NikoSweeper.exe` runs on a clean Windows machine; release workflow documented.
 
+## Stage 7.1 — Release/UI polish
+
+Small follow-ups before the clean-machine pass:
+
+- Enlarge the Review source-frame preview: a minimum height plus an expanding size policy so the
+  evidence frame is readable at 1220x820 while the detail panel stays scrollable.
+- Add a compact **Completed game** card to the Solver: final payout, outcome (cash out / perfect
+  clear / bomb), optional tri-state followed-advice, `Set bomb`, and `Send to session`. Sending
+  writes a `LiveSessionEntry` to `data/live_session.jsonl` with advice from the current solve
+  (`Cash out`, `Click (c,r)`, or `No analysis`); the Solver never navigates away.
+- Use the committed `packaging/app_icon.ico` (source PNG `packaging/app_icon.png`) in the
+  PyInstaller spec, with a default-icon fallback when it is absent. Both CI and local builds
+  use the committed icon.
+
+**Status:** implemented. Tests cover the Review frame construction, every Solver→Session path
+(bomb, cash-out, invalid input, advice, followed flag, Session screen reload), and the spec
+builds without an icon.
+
+**Acceptance:** ruff/format/mypy and the fast (non-slow, non-vision) suite pass; the Review
+layout remains usable at 1220x820; Solver logging is validated at the UI boundary.
+
 ## Known blockers and open questions
 
 - Only final boards are visible; per-click historical decisions cannot be evaluated. The solver

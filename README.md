@@ -53,9 +53,11 @@ screens are available. The live Solver now uses the H6 MCMC belief, paints safe/
 and the best click on the board, auto-solves after detection or edits, and offers an approximate
 cash-out hint from manual bet/current-reward fields. The Session screen logs live rounds by hand
 to a local JSONL file and compares the observed mean net, its sample 95% CI, and net/hour against
-the H6-aware target (about -8,000/game at 25,000/20 games per hour). That target is
-model-derived, not a guarantee. A Windows one-dir package workflow is defined; it still needs a
-clean-machine run before release.
+the H6-aware target (about -8,000/game at 25,000/20 games per hour). The Solver can also send a
+completed round (payout, outcome, followed advice) straight into that session log without leaving
+the screen. The Review source-frame preview is larger and scrolls with the detail panel. That
+target is model-derived, not a guarantee. A Windows one-dir package workflow is defined; it
+still needs a clean-machine run before release.
 
 On the verified sample, observed play loses about 12.5k per game; with the H6 soft generator
 the best simulated policy is EVGreedyCashOut at about -8.9k/game (-178k/hour at 20 games/hour),
@@ -118,6 +120,7 @@ src/niko_sweeper/
 - [x] 5.8. Profitability under better play (H6 belief, PIMC lookahead, negative verdict)
 - [x] 6. Desktop application (all screens implemented)
 - [ ] 7. Packaging and release (CI workflow defined; Windows smoke pending)
+- [x] 7.1. Release/UI polish (larger Review frame, Solver→Session logging, optional app icon)
 
 ## Packaging
 
@@ -134,6 +137,11 @@ The workflow `.github/workflows/package.yml` runs on `windows-latest`, checks
 to tagged releases. The packaged app stores runtime data under
 `%LOCALAPPDATA%\NikoSweeper` unless `NIKO_DATA_DIR`/`NIKO_DATABASE_URL` are set. No code signing
 or installer is included; SmartScreen may warn.
+
+The executable icon is optional. Put a Windows `.ico` at `packaging/app_icon.ico` and local
+builds will use it; the spec falls back to the default PyInstaller icon when the file is absent.
+`packaging/app_icon.ico` and `packaging/app_icon.png` are git-ignored, so the GitHub CI artifact
+keeps the default icon unless you commit or otherwise supply the icon in the build environment.
 
 ## Limitations
 
