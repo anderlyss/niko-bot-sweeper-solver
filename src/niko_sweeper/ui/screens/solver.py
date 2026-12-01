@@ -423,7 +423,7 @@ class SolverScreen(QWidget):
         self.cashout_hint_label = QLabel("Solve the board to see a cash-out hint.")
         self.cashout_hint_label.setProperty("tone", "muted")
         self.cashout_hint_label.setWordWrap(True)
-        self.cashout_hint_label.setFixedHeight(self._two_line_height(self.cashout_hint_label))
+        self.cashout_hint_label.setFixedHeight(self._line_height(self.cashout_hint_label, 3))
         layout.addWidget(self.cashout_hint_label)
 
         self.status_label = QLabel("Ready to solve.")
@@ -593,8 +593,13 @@ class SolverScreen(QWidget):
         return True
 
     @staticmethod
-    def _two_line_height(label: QLabel) -> int:
-        return max(label.fontMetrics().height() * 2 + 8, label.sizeHint().height())
+    def _line_height(label: QLabel, lines: int) -> int:
+        """Return a stable height for wrapped label text, with at least ``lines`` lines."""
+        return max(label.fontMetrics().lineSpacing() * lines + 8, label.sizeHint().height())
+
+    @classmethod
+    def _two_line_height(cls, label: QLabel) -> int:
+        return cls._line_height(label, 2)
 
     @staticmethod
     def _add_metric(grid: QGridLayout, row: int, column: int, caption: str) -> QLabel:

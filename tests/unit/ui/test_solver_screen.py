@@ -361,6 +361,9 @@ def test_money_fields_show_a_cash_out_hint(app_context: AppContext, qtbot: QtBot
     screen.reward_input.setText("1000000")
     assert "Cash out now" in screen.cashout_hint_label.text()
     assert screen.cashout_hint_label.property("tone") == "success"
+    assert screen.cashout_hint_label.height() >= (
+        screen.cashout_hint_label.fontMetrics().lineSpacing() * 3
+    )
 
     screen.reward_input.setText("1")
     assert "click" in screen.cashout_hint_label.text().lower()
