@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1 — 2026-12-01
+
+Patch release for the live Solver layout.
+
+### Fixed
+
+- The cash-out hint now reserves three text lines. The "Cash out now" message including its
+  approximate-model disclaimer is no longer clipped at the top and bottom.
+
+### Changed
+
+- No model, data, payout, or game-rule changes.
+
 ## 0.1.0 — 2026-12-01
 
 First local Windows release of Niko Sweeper Solver.

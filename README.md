@@ -226,7 +226,7 @@ Maintainer release steps are in [`docs/RELEASING.md`](docs/RELEASING.md).
 - [x] 6. Desktop application
 - [x] 7.1. Release/UI polish
 - [x] 7. Clean Windows release smoke and v0.1.0 tag
-- [ ] Post-0.1.0: OCR of the game header/nonzero digits, Session filters/export, exact POMDP
+- [ ] Post-0.1.1: OCR of the game header/nonzero digits, Session filters/export, exact POMDP
 
 ## Credits
 

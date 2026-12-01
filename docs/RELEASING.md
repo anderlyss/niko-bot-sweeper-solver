@@ -25,8 +25,8 @@ No installer or code signing is included; SmartScreen may warn.
 Only after the clean Windows smoke:
 
 ```bash
-git tag -a v0.1.0 -m "Niko Sweeper Solver v0.1.0"
-git push origin v0.1.0
+git tag -a vX.Y.Z -m "Niko Sweeper Solver vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
 The tag triggers the Windows workflow. It rebuilds the artifact and attaches
