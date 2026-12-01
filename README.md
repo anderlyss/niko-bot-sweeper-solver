@@ -225,8 +225,12 @@ Maintainer release steps are in [`docs/RELEASING.md`](docs/RELEASING.md).
 - [x] 5.9. First-click tournament (edge beats corner)
 - [x] 6. Desktop application
 - [x] 7.1. Release/UI polish
-- [ ] 7. Clean Windows release smoke and v0.1.0 tag
+- [x] 7. Clean Windows release smoke and v0.1.0 tag
 - [ ] Post-0.1.0: OCR of the game header/nonzero digits, Session filters/export, exact POMDP
+
+## Credits
+
+Niko Discord bot originally created by DUDerino. Niko character originally created by Future Cat Games for OneShot. All character images are copyright to their respective owners. This project is not affiliated with the Niko Discord bot or OneShot in any way, shape or form.
 
 ## License
 
