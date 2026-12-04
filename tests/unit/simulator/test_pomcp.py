@@ -198,6 +198,24 @@ def test_pomcp_clicks_a_safe_perfect_clear_when_it_dominates_cash() -> None:
     assert policy.choose(state, PRIOR, random.Random(0)) == target
 
 
+def test_pomcp_top_n_pruning_limits_root_candidates() -> None:
+    state = _round(PERFECT_DOMINANT_REWARDS)
+    sampler = _FixedSampler((_sample(),))
+    policy = POMCPPolicy(
+        worlds=1,
+        simulations=4,
+        max_depth=3,
+        max_rollout_steps=3,
+        max_actions=1,
+        seed=13,
+        sampler=sampler,
+    )
+
+    candidates = policy._candidate_cells(state, (_sample(),))
+
+    assert len(candidates) == 1
+
+
 def test_pomcp_does_not_leak_different_true_worlds() -> None:
     first = _round(PERFECT_DOMINANT_REWARDS)
     second = _round(PERFECT_DOMINANT_REWARDS, MINES_ALT)

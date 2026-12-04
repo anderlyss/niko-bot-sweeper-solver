@@ -21,7 +21,12 @@ from decimal import Decimal
 
 from niko_sweeper.domain.board import CellCoord
 from niko_sweeper.domain.enums import RewardType
-from niko_sweeper.simulator.belief import H6MCMCSampler, MineSample
+from niko_sweeper.simulator.belief import (
+    DEFAULT_PROBABILITY_PRIOR_STRENGTH,
+    H6MCMCSampler,
+    MineSample,
+    smoothed_mine_probabilities,
+)
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
@@ -81,6 +86,8 @@ class POMCPPolicy:
         simulations: UCT simulations per decision.
         max_depth: Maximum tree depth; reaching it cashes out.
         max_rollout_steps: Maximum steps in each heuristic rollout.
+        max_actions: Optional root action cap by lowest H6 mine probability. Cash-out is always
+            added; deeper nodes reuse the same candidate set until it is exhausted.
         exploration: UCT exploration constant.
         mine_prior: P(8), P(9) prior passed to the default sampler and fallback.
         seed: Seed for the policy RNG and default sampler.
@@ -98,10 +105,12 @@ class POMCPPolicy:
     simulations: int = DEFAULT_POMCP_SIMULATIONS
     max_depth: int = DEFAULT_POMCP_MAX_DEPTH
     max_rollout_steps: int = DEFAULT_POMCP_MAX_ROLLOUT_STEPS
+    max_actions: int | None = None
     exploration: float = DEFAULT_POMCP_EXPLORATION
     mine_prior: tuple[float, float] = (0.5, 0.5)
     seed: int = 0
     sampler: MineBeliefSampler | None = None
+    probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH
     rollout_continuation: ContinuationPolicy = field(default_factory=BayesianGreedy)
     rollout_cash_out: CashOutPolicy = field(default_factory=EVGreedyCashOut)
     fallback_continuation: ContinuationPolicy = field(default_factory=BayesianGreedy)
@@ -120,6 +129,8 @@ class POMCPPolicy:
             raise ValueError("max_depth must be at least 1")
         if self.max_rollout_steps < 1:
             raise ValueError("max_rollout_steps must be at least 1")
+        if self.max_actions is not None and self.max_actions < 1:
+            raise ValueError("max_actions must be positive when set")
         if not math.isfinite(self.exploration) or self.exploration <= 0.0:
             raise ValueError("exploration must be finite and positive")
         if self.sampler is None:
@@ -183,13 +194,14 @@ class POMCPPolicy:
         if not hidden:
             return POMCPDecision(CashOut(), None, state.net)
 
-        worlds = self._root_worlds(state, rng)
+        samples, worlds = self._root_worlds(state, rng)
         if not worlds:
             return self._fallback_decision(state, rng)
+        candidates = self._candidate_cells(state, samples)
 
         root = _Node()
         for _ in range(self.simulations):
-            self._simulate(root, rng.choice(worlds).clone(), 0, rng)
+            self._simulate(root, rng.choice(worlds).clone(), 0, rng, candidates)
 
         if not root.action_visits:
             return self._fallback_decision(state, rng)
@@ -199,12 +211,16 @@ class POMCPPolicy:
         best_value = root.action_values[best_action] / Decimal(root.action_visits[best_action])
         return POMCPDecision(best_action, best_click, best_value)
 
-    def _root_worlds(self, state: RoundState, rng: random.Random) -> tuple[RoundState, ...]:
+    def _root_worlds(
+        self,
+        state: RoundState,
+        rng: random.Random,
+    ) -> tuple[tuple[MineSample, ...], tuple[RoundState, ...]]:
         if self.sampler is None:  # pragma: no cover - guaranteed by __post_init__
-            return ()
+            return (), ()
         samples = tuple(self.sampler.sample(state.to_solver_board(), rng))
         if not samples:
-            return ()
+            return (), ()
         selected = self._select_worlds(samples)
         worlds: list[RoundState] = []
         for sample in selected:
@@ -214,7 +230,26 @@ class POMCPPolicy:
                 rng,
             )
             worlds.append(state.clone_with_world(sample.mines, hidden_rewards))
-        return tuple(worlds)
+        return selected, tuple(worlds)
+
+    def _candidate_cells(
+        self,
+        state: RoundState,
+        samples: tuple[MineSample, ...],
+    ) -> frozenset[CellCoord]:
+        hidden = state.hidden_cells
+        if self.max_actions is None or len(hidden) <= self.max_actions:
+            return frozenset(hidden)
+        probabilities = smoothed_mine_probabilities(
+            samples,
+            hidden,
+            self.probability_prior_strength,
+        )
+        return frozenset(
+            sorted(hidden, key=lambda coord: (probabilities[coord], coord.index))[
+                : self.max_actions
+            ]
+        )
 
     def _select_worlds(self, samples: tuple[MineSample, ...]) -> tuple[MineSample, ...]:
         if len(samples) <= self.worlds:
@@ -243,6 +278,7 @@ class POMCPPolicy:
         state: RoundState,
         depth: int,
         rng: random.Random,
+        candidates: frozenset[CellCoord],
     ) -> Decimal:
         if state.is_over:
             return state.net
@@ -250,7 +286,7 @@ class POMCPPolicy:
             state.cash_out()
             return state.net
 
-        actions = self._available_actions(state)
+        actions = self._available_actions(state, candidates)
         action = self._select_action(node, actions, rng)
         value: Decimal
         if isinstance(action, CashOut):
@@ -276,7 +312,7 @@ class POMCPPolicy:
                     node.children[key] = child
                     value = child.value
                 else:
-                    value = self._simulate(child, state, depth + 1, rng)
+                    value = self._simulate(child, state, depth + 1, rng, candidates)
 
         node.visits += 1
         node.value += value
@@ -284,8 +320,15 @@ class POMCPPolicy:
         node.action_values[action] = node.action_values.get(action, Decimal(0)) + value
         return value
 
-    def _available_actions(self, state: RoundState) -> tuple[Move, ...]:
-        return (*tuple(Click(coord) for coord in state.hidden_cells), CashOut())
+    def _available_actions(
+        self,
+        state: RoundState,
+        candidates: frozenset[CellCoord],
+    ) -> tuple[Move, ...]:
+        cells = tuple(coord for coord in state.hidden_cells if coord in candidates)
+        if not cells:
+            cells = state.hidden_cells
+        return (*tuple(Click(coord) for coord in cells), CashOut())
 
     def _select_action(
         self,

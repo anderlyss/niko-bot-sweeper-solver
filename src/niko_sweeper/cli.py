@@ -386,6 +386,14 @@ def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public
         int,
         typer.Option("--pomcp-rollout-steps", min=1, help="POMCP rollout step cap."),
     ] = 16,
+    pomcp_max_actions: Annotated[
+        int | None,
+        typer.Option(
+            "--pomcp-max-actions",
+            min=1,
+            help="Optional root action cap by H6 probability; cash-out is added separately.",
+        ),
+    ] = 6,
     out: Annotated[
         Path,
         typer.Option("--out", help="Directory for results.json and report.md."),
@@ -457,6 +465,7 @@ def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public
             pomcp_worlds=pomcp_worlds,
             pomcp_max_depth=pomcp_max_depth,
             pomcp_max_rollout_steps=pomcp_max_rollout_steps,
+            pomcp_max_actions=pomcp_max_actions,
         )
         last_reported = 0
 

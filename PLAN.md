@@ -218,6 +218,11 @@ slower (2.9/14.3/53.8 s per round). Paired deltas were about `−15.6k`, `−13.
 against H6-aware. The go/no-go gate failed: no Numba rewrite or larger POMCP run is justified by
 this prototype.
 
+A follow-up 100-board micro-pilot added root action pruning to the 6 best H6 cells plus cash-out.
+It improved POMCP 500 from about `−17.6k` to `−14.3k`, but H6-aware was `−2.68k`; the paired delta
+was still `−11.6k` (95% CI `−17.0k` to `−6.2k`). This is also a no-go. A heavier H6-aware rollout
+was not attempted because the remaining gap is much larger than the pre-registered 5k stop line.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:

@@ -65,6 +65,7 @@ class PomcpPilotConfig:
     pomcp_worlds: int = 200
     pomcp_max_depth: int = 16
     pomcp_max_rollout_steps: int = 16
+    pomcp_max_actions: int | None = 6
     exploration: float = 1.4
     games_per_hour: int = 20
     bootstrap_resamples: int = 2_000
@@ -82,6 +83,8 @@ class PomcpPilotConfig:
             raise ValueError("pomcp_worlds must be at least 1")
         if self.pomcp_max_depth < 1 or self.pomcp_max_rollout_steps < 1:
             raise ValueError("POMCP depth limits must be positive")
+        if self.pomcp_max_actions is not None and self.pomcp_max_actions < 1:
+            raise ValueError("pomcp_max_actions must be positive when set")
         if not math.isfinite(self.exploration) or self.exploration <= 0.0:
             raise ValueError("exploration must be finite and positive")
         if self.games_per_hour < 1:
@@ -197,6 +200,7 @@ def _pomcp_strategy(
         simulations=simulations,
         max_depth=config.pomcp_max_depth,
         max_rollout_steps=config.pomcp_max_rollout_steps,
+        max_actions=config.pomcp_max_actions,
         exploration=config.exploration,
         mine_prior=mine_prior,
         seed=seed,
@@ -453,6 +457,7 @@ def result_to_dict(result: PomcpPilotResult) -> dict[str, object]:
             "pomcp_worlds": result.config.pomcp_worlds,
             "pomcp_max_depth": result.config.pomcp_max_depth,
             "pomcp_max_rollout_steps": result.config.pomcp_max_rollout_steps,
+            "pomcp_max_actions": result.config.pomcp_max_actions,
             "exploration": result.config.exploration,
             "games_per_hour": result.config.games_per_hour,
             "bootstrap_resamples": result.config.bootstrap_resamples,
