@@ -207,8 +207,16 @@ total would change the visible cash-out value are filtered out. It implements bo
 and cash-out protocols so `simulate_round` can evaluate it.
 
 Tests cover cash-out dominance, perfect-clear preference, no-leak through a proxy state,
-determinism, and a smoke round. This is not the pilot and not an exact POMDP; the next step is a
-paired 300–500-board pilot against H6-aware before considering Numba or a larger run.
+determinism, and a smoke round. `analytics/pomcp_pilot.py` and `niko pomcp-pilot` implement the
+paired harness: one generated board is replayed by H6-aware and every POMCP budget, using the same
+post-generation RNG state.
+
+Pilot (300 boards, edge representative `(1,0)`, H6-aware 200/200 MCMC, POMCP 200 worlds):
+H6-aware `−4,218/game`; POMCP 100 `−19,798`; POMCP 500 `−17,640`; POMCP 2,000 `−16,535`.
+POMCP improved only 30/43/47 of 300 boards, never reached a perfect clear in this run, and was
+slower (2.9/14.3/53.8 s per round). Paired deltas were about `−15.6k`, `−13.4k`, and `−12.3k`
+against H6-aware. The go/no-go gate failed: no Numba rewrite or larger POMCP run is justified by
+this prototype.
 
 ## Stage 6 — Desktop application
 

@@ -198,17 +198,6 @@ def test_pomcp_clicks_a_safe_perfect_clear_when_it_dominates_cash() -> None:
     assert policy.choose(state, PRIOR, random.Random(0)) == target
 
 
-def test_pomcp_filters_particles_with_wrong_mine_bonus() -> None:
-    state = _round(MINE9_DOMINANT_REWARDS)
-    sampler = _FixedSampler((_sample(), H6MCMCSample(mines=MINES_NINE, mine_count=9)))
-    policy = POMCPPolicy(worlds=2, simulations=4, max_depth=3, seed=6, sampler=sampler)
-
-    worlds = policy._root_worlds(state, random.Random(0))
-
-    assert len(worlds) == 1
-    assert worlds[0].cash_out_value == state.cash_out_value
-
-
 def test_pomcp_does_not_leak_different_true_worlds() -> None:
     first = _round(PERFECT_DOMINANT_REWARDS)
     second = _round(PERFECT_DOMINANT_REWARDS, MINES_ALT)

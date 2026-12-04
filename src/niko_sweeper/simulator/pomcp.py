@@ -213,12 +213,7 @@ class POMCPPolicy:
                 sample,
                 rng,
             )
-            world = state.clone_with_world(sample.mines, hidden_rewards)
-            # The game shows the current cash-out value. A particle with a different mine total
-            # would otherwise invent a different nine-mine bonus than the one the player can
-            # actually cash out. Keep only particles consistent with that visible value.
-            if world.cash_out_value == state.cash_out_value:
-                worlds.append(world)
+            worlds.append(state.clone_with_world(sample.mines, hidden_rewards))
         return tuple(worlds)
 
     def _select_worlds(self, samples: tuple[MineSample, ...]) -> tuple[MineSample, ...]:

@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from niko_sweeper import __version__
-from niko_sweeper.domain.board import Board
+from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.domain.game import Game
 from niko_sweeper.simulator.types import GeneratorHypothesis
@@ -334,6 +334,194 @@ def first_click_tournament(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are
             f"{comparison.ci_low:,.2f} to {comparison.ci_high:,.2f}",
         )
     console.print(comparisons)
+    console.print(f"Results: {out / 'results.json'}")
+    console.print(f"Report: {out / 'report.md'}")
+
+
+_POMCP_CLICK_PARTS = 2
+
+
+@app.command("pomcp-pilot")
+def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+    jsonl: JsonlOption = None,
+    db: DbOption = None,
+    boards: Annotated[
+        int,
+        typer.Option("--boards", min=1, help="Number of paired generated boards."),
+    ] = 300,
+    budgets: Annotated[
+        str,
+        typer.Option("--budgets", help="Comma-separated POMCP simulation budgets."),
+    ] = "100,500,2000",
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", min=1, help="Worker processes; default: all CPU cores."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_201,
+    bet: Annotated[
+        Decimal | None,
+        typer.Option("--bet", help="Fixed bet; default: observed modal bet."),
+    ] = None,
+    first_click: Annotated[
+        str,
+        typer.Option("--first-click", help="First click as COL,ROW; default: 1,0."),
+    ] = "1,0",
+    mcmc_samples: Annotated[
+        int,
+        typer.Option("--mcmc-samples", min=1, help="H6 MCMC samples per decision."),
+    ] = 200,
+    mcmc_burn_in: Annotated[
+        int,
+        typer.Option("--mcmc-burn-in", min=0, help="H6 MCMC burn-in steps per chain."),
+    ] = 200,
+    pomcp_worlds: Annotated[
+        int,
+        typer.Option("--pomcp-worlds", min=1, help="POMCP root particles."),
+    ] = 200,
+    pomcp_max_depth: Annotated[
+        int,
+        typer.Option("--pomcp-max-depth", min=1, help="POMCP tree depth cap."),
+    ] = 16,
+    pomcp_max_rollout_steps: Annotated[
+        int,
+        typer.Option("--pomcp-rollout-steps", min=1, help="POMCP rollout step cap."),
+    ] = 16,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Directory for results.json and report.md."),
+    ] = Path("data/reports/pomcp_pilot"),
+) -> None:
+    """Run a paired POMCP-vs-H6-aware pilot without Numba."""
+    from niko_sweeper.analytics.features import FeatureDataset  # noqa: PLC0415
+    from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
+        ObservedBoard,
+        laplace_mine_prior,
+    )
+    from niko_sweeper.analytics.pomcp_pilot import (  # noqa: PLC0415
+        PomcpPilotConfig,
+        default_workers,
+        result_to_dict,
+        result_to_markdown,
+        run_paired_pilot,
+    )
+    from niko_sweeper.analytics.profitability import fit_reward_config  # noqa: PLC0415
+    from niko_sweeper.analytics.report import _resolve_bet  # noqa: PLC0415
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    try:
+        parsed_budgets = tuple(int(part.strip()) for part in budgets.split(",") if part.strip())
+    except ValueError:
+        _fail("--budgets must be a comma-separated list of integers")
+    if not parsed_budgets or any(value < 1 for value in parsed_budgets):
+        _fail("--budgets must contain positive integers")
+    try:
+        click_parts = [int(part.strip()) for part in first_click.split(",")]
+    except ValueError:
+        _fail("--first-click must be COL,ROW")
+    if len(click_parts) != _POMCP_CLICK_PARTS:
+        _fail("--first-click must be COL,ROW")
+    col, row = click_parts
+    if not (0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS):
+        _fail("--first-click must be inside the 4x7 board")
+    click = CellCoord(col=col, row=row)
+
+    loaded = _load_or_exit(jsonl, db)
+    dataset = FeatureDataset.from_games(loaded)
+    reward_fit = fit_reward_config(dataset)
+    if reward_fit.config is None:
+        _fail("could not fit a reward config; POMCP pilot needs known payouts")
+    resolved_bet = bet if bet is not None else _resolve_bet(dataset)
+    boards_for_prior: list[ObservedBoard] = []
+    skipped_boards = 0
+    for game in loaded:
+        try:
+            boards_for_prior.append(ObservedBoard.from_game(game))
+        except ValueError:
+            skipped_boards += 1
+    mine_prior = laplace_mine_prior(boards_for_prior) if boards_for_prior else (0.5, 0.5)
+    generator = GeneratorConfig(hypothesis=GeneratorHypothesis.H6, mine_prior=mine_prior)
+    resolved_workers = workers if workers is not None else default_workers()
+
+    try:
+        config = PomcpPilotConfig(
+            boards=boards,
+            budgets=parsed_budgets,
+            seed=seed,
+            workers=resolved_workers,
+            first_click=click,
+            mcmc_samples=mcmc_samples,
+            mcmc_burn_in=mcmc_burn_in,
+            pomcp_worlds=pomcp_worlds,
+            pomcp_max_depth=pomcp_max_depth,
+            pomcp_max_rollout_steps=pomcp_max_rollout_steps,
+        )
+        last_reported = 0
+
+        def progress(completed: int, total: int) -> None:
+            nonlocal last_reported
+            interval = max(1, total // 8)
+            if completed == total or completed - last_reported >= interval:
+                last_reported = completed
+                console.print(f"Progress {completed}/{total} boards")
+
+        result = run_paired_pilot(
+            generator,
+            reward_fit.config,
+            resolved_bet,
+            config,
+            progress=progress,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(
+        json.dumps(result_to_dict(result), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(result_to_markdown(result), encoding="utf-8")
+
+    console.print(
+        f"Dataset {len(loaded)} games; bet {resolved_bet}; H6; mine prior "
+        f"P(8)={mine_prior[0]:.4f}, P(9)={mine_prior[1]:.4f}; "
+        f"{boards} boards; first click {click.col},{click.row}; {resolved_workers} workers."
+    )
+    if skipped_boards:
+        console.print(
+            f"[yellow]Warning:[/yellow] {skipped_boards} games had no bomb cells and were "
+            "skipped when deriving the mine prior."
+        )
+    for warning in reward_fit.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+    table = Table(title="POMCP paired pilot")
+    table.add_column("Policy")
+    table.add_column("Mean net", justify="right")
+    table.add_column("95% CI", justify="right")
+    table.add_column("Paired Δ", justify="right")
+    table.add_column("Δ 95% CI", justify="right")
+    table.add_column("Improved")
+    table.add_column("Mean s/round", justify="right")
+    for policy in result.policies:
+        table.add_row(
+            policy.policy,
+            f"{policy.mean_net:,.2f}",
+            f"{policy.ci_low:,.2f} to {policy.ci_high:,.2f}",
+            f"{policy.paired_mean_difference:,.2f}",
+            f"{policy.paired_ci_low:,.2f} to {policy.paired_ci_high:,.2f}",
+            f"{policy.improved_boards}/{policy.games}",
+            f"{policy.mean_seconds:.3f}",
+        )
+    console.print(table)
+    promising = [policy.policy for policy in result.policies if policy.promising]
+    console.print(
+        "Promising: "
+        + (", ".join(promising) if promising else "none")
+        + " (paired Δ >= 1,000/game and lower 95% CI > 0)."
+    )
     console.print(f"Results: {out / 'results.json'}")
     console.print(f"Report: {out / 'report.md'}")
 
