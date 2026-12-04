@@ -19,6 +19,15 @@ from niko_sweeper.simulator.pimc import (
     PIMCDecision,
     PIMCPolicy,
 )
+from niko_sweeper.simulator.pomcp import (
+    DEFAULT_POMCP_EXPLORATION,
+    DEFAULT_POMCP_MAX_DEPTH,
+    DEFAULT_POMCP_MAX_ROLLOUT_STEPS,
+    DEFAULT_POMCP_SIMULATIONS,
+    DEFAULT_POMCP_WORLDS,
+    POMCPDecision,
+    POMCPPolicy,
+)
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.strategy import (
     BayesianGreedy,
@@ -56,6 +65,11 @@ __all__ = [
     "DEFAULT_PIMC_ACTIONS",
     "DEFAULT_PIMC_MAX_ROLLOUT_STEPS",
     "DEFAULT_PIMC_WORLDS",
+    "DEFAULT_POMCP_EXPLORATION",
+    "DEFAULT_POMCP_MAX_DEPTH",
+    "DEFAULT_POMCP_MAX_ROLLOUT_STEPS",
+    "DEFAULT_POMCP_SIMULATIONS",
+    "DEFAULT_POMCP_WORLDS",
     "ORACLE_STRATEGY_NAME",
     "BayesianGreedy",
     "CashOut",
@@ -85,6 +99,8 @@ __all__ = [
     "NeverCashOut",
     "PIMCDecision",
     "PIMCPolicy",
+    "POMCPDecision",
+    "POMCPPolicy",
     "RandomSafe",
     "RewardPayoutConfig",
     "RoundResult",

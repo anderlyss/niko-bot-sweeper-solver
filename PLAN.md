@@ -197,6 +197,19 @@ corner −6,106, edge −3,220, interior −4,537 per game; edge − corner +2,8
 +2,086 to +3,686). Edge is better; the exact best edge cell is not established. `(1,6)` is in the
 edge class. The Session target changes from the corner-first −8,000 to the edge-start −3,200.
 
+## Stage 5.10 — POMCP research prototype
+
+Implemented a minimal Python POMCP policy (`simulator/pomcp.py`) as a testable research hook:
+particle belief from the visible board, UCT over click/cash-out, BayesianGreedy/EVGreedyCashOut
+rollouts, fixed-seed determinism, no access to the true generated mines or rewards, and a
+BayesianGreedy/EVGreedyCashOut fallback when no particles are available. Particles whose mine
+total would change the visible cash-out value are filtered out. It implements both continuation
+and cash-out protocols so `simulate_round` can evaluate it.
+
+Tests cover cash-out dominance, perfect-clear preference, no-leak through a proxy state,
+determinism, and a smoke round. This is not the pilot and not an exact POMDP; the next step is a
+paired 300–500-board pilot against H6-aware before considering Numba or a larger run.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
