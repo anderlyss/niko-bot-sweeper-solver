@@ -229,6 +229,51 @@ class H6BeliefSampler:
         return tuple(unique.values())
 
 
+@dataclass(frozen=True, slots=True)
+class ParticleQuality:
+    """Simple diversity diagnostics for a visible-board particle set."""
+
+    samples: int
+    unique_mine_sets: int
+    hidden_cells: int
+    always_safe: int
+    always_mine: int
+    mean_mine_probability: float
+
+
+def particle_quality(
+    samples: Sequence[MineSample],
+    hidden: Sequence[CellCoord],
+) -> ParticleQuality:
+    """Return uniqueness and boundary-frequency diagnostics for ``samples``.
+
+    ``always_safe``/``always_mine`` count hidden cells whose state is unanimous across all
+    particles. A large unanimous count can indicate overconfident or exhausted sampling; it is
+    diagnostic, not a correctness proof.
+    """
+    if not samples:
+        return ParticleQuality(0, 0, len(hidden), 0, 0, 0.0)
+    mine_counts = dict.fromkeys(hidden, 0)
+    unique = set()
+    for sample in samples:
+        unique.add(sample.mines)
+        for coord in hidden:
+            if coord in sample.mines:
+                mine_counts[coord] += 1
+    total = len(samples)
+    always_safe = sum(count == 0 for count in mine_counts.values())
+    always_mine = sum(count == total for count in mine_counts.values())
+    mean_probability = sum(count / total for count in mine_counts.values()) / len(hidden)
+    return ParticleQuality(
+        samples=total,
+        unique_mine_sets=len(unique),
+        hidden_cells=len(hidden),
+        always_safe=always_safe,
+        always_mine=always_mine,
+        mean_mine_probability=mean_probability,
+    )
+
+
 @dataclass(frozen=True)
 class H6MCMCSampler:
     """Metropolis-Hastings sampler for the H6 posterior over hidden mines.

@@ -191,6 +191,146 @@ class H6AwareGreedy:
         return best
 
 
+@dataclass
+class H6EVAction:
+    """Choose the click or cash-out with the best one-step H6 expected value.
+
+    This is the H6-aware v2 continuation: it uses one particle set per decision, evaluates every
+    hidden cell by its particle survival and perfect-clear chance, and includes the fitted safe
+    reward and perfect-clear bonus. It is still one-step, not a POMDP. The perfect probability
+    is also the tie-breaker, so two equally valued clicks prefer the one that can finish the
+    board.
+    """
+
+    sampler: MineBeliefSampler = field(default_factory=H6MCMCSampler)
+    fallback_continuation: ContinuationPolicy = field(default_factory=BayesianGreedy)
+    fallback_cash_out: CashOutPolicy | None = None
+    probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH
+    _rng: random.Random = field(init=False, repr=False)
+    _cached_key: tuple[int, tuple[CellCoord, ...], Decimal, object] | None = field(
+        default=None, init=False, repr=False
+    )
+    _cached_state: RoundState | None = field(default=None, init=False, repr=False)
+    _cached_move: Move | None = field(default=None, init=False, repr=False)
+    _cached_click: CellCoord | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.fallback_cash_out is None:
+            self.fallback_cash_out = EVGreedyCashOut()
+        self._rng = random.Random(0)
+
+    @property
+    def name(self) -> str:
+        return "h6_ev_action"
+
+    def should_cash_out(
+        self,
+        state: RoundState,
+        mine_prior: tuple[float, float],
+    ) -> bool:
+        """Return whether cash-out wins the one-step EV comparison."""
+        move, _ = self._decide(state, self._rng, mine_prior)
+        return isinstance(move, CashOut)
+
+    def choose(
+        self,
+        state: RoundState,
+        mine_prior: tuple[float, float],
+        rng: random.Random,
+    ) -> CellCoord:
+        """Return the best EV click; if cash-out wins, return a fallback click."""
+        move, click = self._decide(state, rng, mine_prior)
+        if isinstance(move, Click):
+            return move.cell
+        if click is not None:
+            return click
+        return self.fallback_continuation.choose(state, mine_prior, rng)
+
+    def _decide(
+        self,
+        state: RoundState,
+        rng: random.Random,
+        mine_prior: tuple[float, float],
+    ) -> tuple[Move, CellCoord | None]:
+        if state.is_over:
+            return CashOut(), None
+        hidden = state.hidden_cells
+        if not hidden:
+            return CashOut(), None
+        key = (id(state), hidden, state.cash_out_value, state.end_reason)
+        if (
+            self._cached_state is state
+            and self._cached_key == key
+            and self._cached_move is not None
+        ):
+            return self._cached_move, self._cached_click
+
+        samples = self.sampler.sample(state.to_solver_board(), rng)
+        probabilities = smoothed_mine_probabilities(
+            samples,
+            hidden,
+            self.probability_prior_strength,
+        )
+        if not probabilities:
+            fallback_cash_out = self.fallback_cash_out
+            if fallback_cash_out is None:
+                fallback_cash_out = EVGreedyCashOut()
+            fallback_move = (
+                CashOut()
+                if fallback_cash_out.should_cash_out(state, mine_prior)
+                else Click(self.fallback_continuation.choose(state, mine_prior, rng))
+            )
+            fallback_click = fallback_move.cell if isinstance(fallback_move, Click) else None
+            self._cache(state, key, fallback_move, fallback_click)
+            return fallback_move, fallback_click
+
+        current = state.cash_out_value
+        mean_reward = state.reward_config.to_reward_model(state.bet).mean_safe_reward
+        perfect_bonus = state.reward_config.perfect_clear_bonus(state.bet)
+        hidden_set = frozenset(hidden)
+        best_value = current
+        best_click = hidden[0]
+        best_key: tuple[Decimal, int, float, int] | None = None
+        for coord in hidden:
+            perfect_count = sum(
+                coord not in sample.mines and len(hidden_set - sample.mines) == 1
+                for sample in samples
+            )
+            perfect_probability = perfect_count / len(samples)
+            survival = Decimal(str(1.0 - probabilities[coord]))
+            value = (
+                survival * (current + mean_reward)
+                + Decimal(str(perfect_probability)) * perfect_bonus
+            )
+            click_key = (
+                value,
+                perfect_count,
+                -probabilities[coord],
+                -coord.index,
+            )
+            if best_key is None or click_key > best_key:
+                best_key = click_key
+                best_value = value
+                best_click = coord
+
+        move: Move = CashOut() if current >= best_value else Click(best_click)
+        click = best_click if isinstance(move, Click) else None
+        self._cache(state, key, move, click)
+        return move, click
+
+    def _cache(
+        self,
+        state: RoundState,
+        key: tuple[int, tuple[CellCoord, ...], Decimal, object],
+        move: Move,
+        click: CellCoord | None,
+    ) -> None:
+        self._cached_state = state
+        self._cached_key = key
+        self._cached_move = move
+        self._cached_click = click
+
+
 @dataclass(frozen=True)
 class FullInfoSafe:
     """Cheating continuation that opens only cells known safe from the true board.

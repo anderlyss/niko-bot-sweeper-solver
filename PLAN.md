@@ -228,6 +228,24 @@ H6-aware `−4,218`; POMCP 100 `−16,065` (paired `−11,847`); POMCP 500 `−1
 in 61–63% of rounds. The H6 rollout improved the cheap-rollout result but left a gap far above
 the 5k stop line. No Numba rewrite is justified.
 
+## Stage 5.11 — H6-aware EV v2
+
+Implemented `H6EVAction`: one particle set per decision, per-cell one-step EV including the fitted
+mean safe reward and perfect-clear bonus, and perfect-probability tie-breaking. Added
+`particle_quality` diagnostics (unique mine sets, unanimous cells, mean mine probability).
+
+Two paired 300-board blocks, edge `(1,0)`, 200-sample baseline vs EV with 200/1,000 particles:
+
+| Block | H6-aware | EV 200 | EV 1,000 |
+|---|---:|---:|---:|
+| seed A | −4,218 | −1,940 | +536 |
+| seed B | −5,572 | −3,060 | −2,582 |
+
+EV improved 75–86 of 300 boards and had paired deltas of roughly +2.3k to +4.8k, but the absolute
+mean was positive only in the first block and the second block's paired CI crossed zero. Particle
+quality improved from ~85 unique sets at 200 samples to ~450 at 1,000, but duplicate/autocorrelated
+samples remain. This is promising, not yet a validated live-policy change. POMCP remains no-go.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
