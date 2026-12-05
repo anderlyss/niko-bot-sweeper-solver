@@ -264,7 +264,26 @@ budget-equal. The sampler-improvement ablation used old-vs-new H6-aware on block
 Particle quality rose to ~187 unique / ESS 175 at 200 samples and ~928 unique / ESS 859 at 1,000;
 the old sampler had ~85/447 unique. This is a strong research signal, but still not a live-policy
 switch: all block-level absolute CIs include zero, the payout model is approximate, and the
-candidate needs holdout/review. POMCP remains no-go.
+candidate needs holdout/review. ## Stage 5.12 — H6 sampler holdout
+
+Holdout blocks E/F/G used new 300-board seeds and the frozen candidate `h6_v2_200` plus the old
+sampler as the paired baseline. No settings were changed after seeing the blocks.
+
+| Block | old H6 | H6 v2 200 |
+|---|---:|---:|
+| E | −3,883 | −430 |
+| F | −3,688 | +1,831 |
+| G | −3,587 | +7 |
+
+Pooled 900 boards: H6 v2 `+469/game`, 95% CI `−845…+1,752`; paired improvement vs old H6
+`+4,189/game`, 95% CI `+2,620…+5,787`, 301/900 boards improved.
+
+The sampler improvement is robust across all three holdout blocks, but the pre-registered
+absolute-positive criterion failed: pooled mean is positive but its CI includes zero. H6 v2 is
+not validated as a profitable/live policy. Next would be new real-game data and model-uncertainty
+checks, not more tuning on these seeds.
+
+POMCP remains no-go.
 
 
 ## Stage 6 — Desktop application

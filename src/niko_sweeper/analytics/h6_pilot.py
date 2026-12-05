@@ -143,6 +143,8 @@ class _BoardResult:
 def _parse_variant(label: str) -> tuple[str, int]:
     if label.startswith("h6_v2_"):
         kind, raw = "h6_v2", label.removeprefix("h6_v2_")
+    elif label.startswith("old_h6_"):
+        kind, raw = "old", label.removeprefix("old_h6_")
     elif label.startswith("ev_"):
         kind, raw = "ev", label.removeprefix("ev_")
     else:
@@ -165,13 +167,13 @@ def _strategy(
     kind, samples = _parse_variant(label)
     sampler = H6MCMCSampler(
         sample_count=samples,
-        burn_in=config.mcmc_burn_in,
-        thinning=config.thinning,
-        chains=config.chains,
+        burn_in=(200 if kind == "old" else config.mcmc_burn_in),
+        thinning=1 if kind == "old" else config.thinning,
+        chains=1 if kind == "old" else config.chains,
         mine_prior=prior,
         seed=seed,
     )
-    if kind == "h6_v2":
+    if kind in {"old", "h6_v2"}:
         return Strategy(
             first_click=FixedFirstClick(config.first_click),
             continuation=H6AwareGreedy(sampler=sampler),
