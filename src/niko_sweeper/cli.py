@@ -550,6 +550,181 @@ def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public
     console.print(f"Report: {out / 'report.md'}")
 
 
+@app.command("h6-pilot")
+def h6_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+    jsonl: JsonlOption = None,
+    db: DbOption = None,
+    boards: Annotated[
+        int,
+        typer.Option("--boards", min=1, help="Number of paired generated boards."),
+    ] = 300,
+    variants: Annotated[
+        str,
+        typer.Option(
+            "--variants",
+            help="Comma-separated variants: h6_v2_200,h6_v2_1000,ev_200,ev_1000.",
+        ),
+    ] = "h6_v2_200,h6_v2_1000,ev_200,ev_1000",
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", min=1, help="Worker processes; default: all CPU cores."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_201,
+    bet: Annotated[
+        Decimal | None,
+        typer.Option("--bet", help="Fixed bet; default: observed modal bet."),
+    ] = None,
+    first_click: Annotated[
+        str,
+        typer.Option("--first-click", help="First click as COL,ROW; default: 1,0."),
+    ] = "1,0",
+    burn_in: Annotated[
+        int,
+        typer.Option("--burn-in", min=0, help="MCMC burn-in per chain."),
+    ] = 500,
+    thinning: Annotated[
+        int,
+        typer.Option("--thinning", min=1, help="Keep every k-th post-burn-in state."),
+    ] = 5,
+    chains: Annotated[
+        int,
+        typer.Option("--chains", min=1, help="Independent MCMC chains per mine total."),
+    ] = 4,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Directory for results.json and report.md."),
+    ] = Path("data/reports/h6_pilot"),
+) -> None:
+    """Compare H6 sampler variants on the same paired boards."""
+    from niko_sweeper.analytics.features import FeatureDataset  # noqa: PLC0415
+    from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
+        ObservedBoard,
+        laplace_mine_prior,
+    )
+    from niko_sweeper.analytics.h6_pilot import (  # noqa: PLC0415
+        H6PilotConfig,
+        default_workers,
+        result_to_dict,
+        result_to_markdown,
+        run_h6_pilot,
+    )
+    from niko_sweeper.analytics.profitability import fit_reward_config  # noqa: PLC0415
+    from niko_sweeper.analytics.report import _resolve_bet  # noqa: PLC0415
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    parsed_variants = tuple(part.strip() for part in variants.split(",") if part.strip())
+    if not parsed_variants:
+        _fail("--variants must contain at least one variant")
+    try:
+        click_parts = [int(part.strip()) for part in first_click.split(",")]
+    except ValueError:
+        _fail("--first-click must be COL,ROW")
+    if len(click_parts) != _POMCP_CLICK_PARTS:
+        _fail("--first-click must be COL,ROW")
+    col, row = click_parts
+    if not (0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS):
+        _fail("--first-click must be inside the 4x7 board")
+    click = CellCoord(col=col, row=row)
+
+    loaded = _load_or_exit(jsonl, db)
+    dataset = FeatureDataset.from_games(loaded)
+    reward_fit = fit_reward_config(dataset)
+    if reward_fit.config is None:
+        _fail("could not fit a reward config; H6 pilot needs known payouts")
+    resolved_bet = bet if bet is not None else _resolve_bet(dataset)
+    boards_for_prior: list[ObservedBoard] = []
+    skipped_boards = 0
+    for game in loaded:
+        try:
+            boards_for_prior.append(ObservedBoard.from_game(game))
+        except ValueError:
+            skipped_boards += 1
+    mine_prior = laplace_mine_prior(boards_for_prior) if boards_for_prior else (0.5, 0.5)
+    generator = GeneratorConfig(hypothesis=GeneratorHypothesis.H6, mine_prior=mine_prior)
+    resolved_workers = workers if workers is not None else default_workers()
+
+    try:
+        config = H6PilotConfig(
+            boards=boards,
+            variants=parsed_variants,
+            seed=seed,
+            workers=resolved_workers,
+            first_click=click,
+            mcmc_burn_in=burn_in,
+            thinning=thinning,
+            chains=chains,
+        )
+        last_reported = 0
+
+        def progress(completed: int, total: int) -> None:
+            nonlocal last_reported
+            interval = max(1, total // 8)
+            if completed == total or completed - last_reported >= interval:
+                last_reported = completed
+                console.print(f"Progress {completed}/{total} boards")
+
+        result = run_h6_pilot(
+            generator,
+            reward_fit.config,
+            resolved_bet,
+            config,
+            progress=progress,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(
+        json.dumps(result_to_dict(result), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(result_to_markdown(result), encoding="utf-8")
+
+    console.print(
+        f"Dataset {len(loaded)} games; bet {resolved_bet}; H6; mine prior "
+        f"P(8)={mine_prior[0]:.4f}, P(9)={mine_prior[1]:.4f}; "
+        f"{boards} boards; first click {click.col},{click.row}; {resolved_workers} workers."
+    )
+    if skipped_boards:
+        console.print(
+            f"[yellow]Warning:[/yellow] {skipped_boards} games had no bomb cells and were "
+            "skipped when deriving the mine prior."
+        )
+    for warning in reward_fit.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+    table = Table(title="H6 sampler pilot")
+    table.add_column("Policy")
+    table.add_column("Mean net", justify="right")
+    table.add_column("95% CI", justify="right")
+    table.add_column("Paired Δ", justify="right")
+    table.add_column("Δ 95% CI", justify="right")
+    table.add_column("Improved")
+    table.add_column("Bomb", justify="right")
+    table.add_column("Cash", justify="right")
+    table.add_column("Perfect", justify="right")
+    table.add_column("Mean s/round", justify="right")
+    for policy in result.policies:
+        table.add_row(
+            policy.policy,
+            f"{policy.mean_net:,.2f}",
+            f"{policy.ci_low:,.2f} to {policy.ci_high:,.2f}",
+            f"{policy.paired_mean_difference:,.2f}",
+            f"{policy.paired_ci_low:,.2f} to {policy.paired_ci_high:,.2f}",
+            f"{policy.improved_boards}/{policy.games}",
+            f"{policy.bomb_rate:.3f}",
+            f"{policy.cash_out_rate:.3f}",
+            f"{policy.perfect_clear_rate:.3f}",
+            f"{policy.mean_seconds:.3f}",
+        )
+    console.print(table)
+    console.print(f"Results: {out / 'results.json'}")
+    console.print(f"Report: {out / 'report.md'}")
+
+
 @app.command()
 def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public interface
     jsonl: JsonlOption = None,

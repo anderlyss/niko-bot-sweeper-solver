@@ -206,6 +206,7 @@ class H6EVAction:
     fallback_continuation: ContinuationPolicy = field(default_factory=BayesianGreedy)
     fallback_cash_out: CashOutPolicy | None = None
     probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH
+    seed: int = 0
     _rng: random.Random = field(init=False, repr=False)
     _cached_key: tuple[int, tuple[CellCoord, ...], Decimal, object] | None = field(
         default=None, init=False, repr=False
@@ -217,7 +218,7 @@ class H6EVAction:
     def __post_init__(self) -> None:
         if self.fallback_cash_out is None:
             self.fallback_cash_out = EVGreedyCashOut()
-        self._rng = random.Random(0)
+        self._rng = random.Random(self.seed)
 
     @property
     def name(self) -> str:

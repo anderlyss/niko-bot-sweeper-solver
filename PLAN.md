@@ -244,37 +244,27 @@ Two paired 300-board blocks, edge `(1,0)`, 200-sample baseline vs EV with 200/1,
 Initial EV improved 75–86 of 300 boards and had paired deltas of roughly +2.3k to +4.8k, but the
 absolute mean was positive only in the first block and the second block's paired CI crossed zero.
 
-Sampler v2 added thinning=5, four chains, burn-in=500, and ESS/unique diagnostics. On the same two
-300-board blocks it changed the result substantially:
+Sampler v2 added thinning=5, four chains, burn-in=500, and ESS/unique diagnostics. A reproducible
+`niko h6-pilot` harness compares `h6_v2_200`, `h6_v2_1000`, `ev_200`, and `ev_1000` on the same
+paired boards. Four 300-board blocks produced:
 
-| Block | H6-aware | EV 200 | EV 1,000 |
-|---|---:|---:|---:|
-| seed A | −4,218 | +2,036 | +2,611 |
-| seed B | −5,572 | +841 | +1,445 |
+| Block | H6 v2 200 | H6 v2 1000 | EV 200 | EV 1000 |
+|---|---:|---:|---:|---:|
+| A | +2,551 | +2,264 | +2,036 | +2,611 |
+| B | +1,779 | +1,305 | +841 | +1,445 |
+| C | +777 | +1,550 | +1,726 | +2,216 |
+| D | +1,370 | +106 | −209 | −733 |
 
-Paired deltas were about +6.3k to +7.0k, with positive paired 95% CIs. EV improved 107/116 of 300
-boards in the first block and 107/124 in the second. Particle quality rose to ~187 unique / ESS
-175 at 200 samples and ~928 unique / ESS 859 at 1,000; the old sampler had ~85/447 unique.
+H6-aware v2 at 200 particles was positive on all four blocks and is the simplest robust candidate.
+EV was positive on three of four blocks at 1,000 particles and mixed at 200; it did not show a
+stable advantage over H6-aware v2. Note that the H6-aware pair requests two particle sets per
+decision (cash-out then continuation), while EV uses one; the comparison is therefore not
+budget-equal. The sampler-improvement ablation used old-vs-new H6-aware on blocks A/B only.
 
-Ablation with the same sampler on the same two 300-board blocks:
-
-| Block | old H6-aware | H6-aware v2 200 | H6-aware v2 1000 | EV 200 | EV 1000 |
-|---|---:|---:|---:|---:|---:|
-| seed A | −4,218 | +2,551 | +2,264 | +2,036 | +2,611 |
-| seed B | −5,572 | +1,779 | +1,305 | +841 | +1,445 |
-
-H6-aware v2 also produced positive means, so the sampler is the primary driver. EV did not add a
-stable marginal gain: with 200 particles old H6-aware v2 beat EV, and with 1,000 the difference
-was small and seed-dependent. The next production candidate should therefore be H6-aware v2 with
-the improved sampler, not a more complex EV/POMCP policy.
-
-This is now a strong research signal, but still not a production/live change: the second block's
-absolute 95% CI includes zero, the payout model remains approximate, and the improved sampler
-must be validated on more seeds. POMCP remains no-go.
-
-This is now a strong research signal, but still not a production/live change: the second block's
-absolute 95% CI includes zero, the payout model remains approximate, and the improved sampler
-must be validated on more seeds. POMCP remains no-go.
+Particle quality rose to ~187 unique / ESS 175 at 200 samples and ~928 unique / ESS 859 at 1,000;
+the old sampler had ~85/447 unique. This is a strong research signal, but still not a live-policy
+switch: all block-level absolute CIs include zero, the payout model is approximate, and the
+candidate needs holdout/review. POMCP remains no-go.
 
 
 ## Stage 6 — Desktop application
