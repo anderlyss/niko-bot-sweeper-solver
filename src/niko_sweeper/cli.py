@@ -1262,6 +1262,19 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             help="Skip OCR for an unchanged board seen within this many seconds.",
         ),
     ] = 0.0,
+    require_header: Annotated[
+        bool,
+        typer.Option("--require-header", help="Reject boards without a readable outcome header."),
+    ] = False,
+    min_confidence: Annotated[
+        float,
+        typer.Option(
+            "--min-confidence",
+            min=0.0,
+            max=1.0,
+            help="Reject games below this combined confidence.",
+        ),
+    ] = 0.0,
 ) -> None:
     """Decode a video, parse final boards, and write validated games."""
     from niko_sweeper.ingest.persistence import persist_games  # noqa: PLC0415
@@ -1288,6 +1301,8 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             max_frames=max_frames,
             debug_dir=debug_dir,
             ocr_dedup_window_sec=ocr_dedup_window,
+            require_header=require_header,
+            min_confidence=min_confidence,
         )
         write_games_jsonl(result.games, out)
         persisted: PersistResult | None = None

@@ -111,6 +111,8 @@ niko ingest run --video recording.mkv --left-px ... --right-px ... \
 For dense scrolling recordings, `--step 0.1`/`0.15` can be used with
 `--ocr-dedup-window 2.0` to skip OCR for an unchanged normalized grid seen within that window.
 The dedup applies before header/wallet/player OCR; board detection still runs at the full stride.
+`--require-header` rejects boards whose outcome header is missing/unknown, and
+`--min-confidence` rejects low-confidence games before they enter the JSONL.
 
 
 `--debug-dir` writes annotated frames/board crops. `--max-frames` supports calibration and

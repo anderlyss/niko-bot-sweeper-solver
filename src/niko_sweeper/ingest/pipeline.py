@@ -241,8 +241,13 @@ class IngestCollector:
         player: str | None,
         frame_time_sec: float,
         image: np.ndarray | None = None,
+        require_header: bool = False,
+        min_confidence: float = 0.0,
     ) -> Game | None:
         """Build and record one detection, or record why it was rejected."""
+        if require_header and (header is None or header.reason is IngestEndReason.UNKNOWN):
+            self._reject(frame_time_sec, board.top, "header missing or unknown")
+            return None
         if wallet is None:
             self._reject(frame_time_sec, board.top, "missing wallet")
             return None
@@ -261,6 +266,14 @@ class IngestCollector:
             )
         except GameBuildError as exc:
             self._reject(frame_time_sec, board.top, exc.reason)
+            return None
+
+        if game.confidence < min_confidence:
+            self._reject(
+                frame_time_sec,
+                board.top,
+                f"confidence {game.confidence:.3f} below {min_confidence:.3f}",
+            )
             return None
 
         key = _dedup_key(board, wallet, _game_end_reason(game))
@@ -300,6 +313,8 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
     max_frames: int | None = None,
     debug_dir: Path | None = None,
     ocr_dedup_window_sec: float = 0.0,
+    require_header: bool = False,
+    min_confidence: float = 0.0,
     progress: ProgressCallback | None = None,
     should_cancel: CancelCheck | None = None,
 ) -> IngestResult:
@@ -351,7 +366,14 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
                 if previous is not None and frame.time_sec - previous < ocr_dedup_window_sec:
                     continue
                 last_ocr[key] = frame.time_sec
-            _ingest_board(collector, frame, board, debug_dir)
+            _ingest_board(
+                collector,
+                frame,
+                board,
+                debug_dir,
+                require_header=require_header,
+                min_confidence=min_confidence,
+            )
         if progress is not None and (
             frames_seen % PROGRESS_EVERY_FRAMES == 0
             or (max_frames is not None and frames_seen >= max_frames)
@@ -366,11 +388,14 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
     return result
 
 
-def _ingest_board(
+def _ingest_board(  # noqa: PLR0913 - explicit ingest controls
     collector: IngestCollector,
     frame: FrameSample,
     board: BoardObservation,
     debug_dir: Path | None,
+    *,
+    require_header: bool,
+    min_confidence: float,
 ) -> None:
     header_text = ocr_board_header(frame.image, board.top)
     wallet_text = ocr_board_wallet(frame.image, board.top)
@@ -387,6 +412,8 @@ def _ingest_board(
         player=player,
         frame_time_sec=frame.time_sec,
         image=frame.image,
+        require_header=require_header,
+        min_confidence=min_confidence,
     )
     if debug_dir is not None:
         _write_debug_board(debug_dir, frame, board)
