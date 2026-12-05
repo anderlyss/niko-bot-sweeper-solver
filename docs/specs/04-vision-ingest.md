@@ -108,6 +108,11 @@ niko ingest run --video recording.mkv --left-px ... --right-px ... \
   --cut 38-39 --cut 140-149 --step 1.0 --out data/games.jsonl [--db data/niko.db]
 ```
 
+For dense scrolling recordings, `--step 0.1`/`0.15` can be used with
+`--ocr-dedup-window 2.0` to skip OCR for an unchanged normalized grid seen within that window.
+The dedup applies before header/wallet/player OCR; board detection still runs at the full stride.
+
+
 `--debug-dir` writes annotated frames/board crops. `--max-frames` supports calibration and
 smoke runs. JSONL is always written; the DB is optional and uses the existing video/crop-profile/
 ingest-job repository. A completed `(video_sha256, profile_id)` job is skipped on rerun.

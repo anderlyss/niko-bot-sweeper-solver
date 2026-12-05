@@ -294,11 +294,12 @@ class IngestCollector:
         )
 
 
-def ingest_video(
+def ingest_video(  # noqa: PLR0913 - explicit ingest controls
     config: IngestConfig,
     *,
     max_frames: int | None = None,
     debug_dir: Path | None = None,
+    ocr_dedup_window_sec: float = 0.0,
     progress: ProgressCallback | None = None,
     should_cancel: CancelCheck | None = None,
 ) -> IngestResult:
@@ -308,6 +309,8 @@ def ingest_video(
         config: Video, crop profile, cuts, and sampling stride.
         max_frames: Stop after this many sampled frames when given.
         debug_dir: Optional directory for annotated frames and board crops.
+        ocr_dedup_window_sec: Skip OCR for the same ``(top, grid)`` seen within this many
+            seconds. Zero preserves one OCR pass per detected board.
         progress: Optional callback receiving the sampled-frame count every
             :data:`PROGRESS_EVERY_FRAMES` frames.
         should_cancel: Optional cooperative cancellation check, consulted before each
@@ -329,6 +332,7 @@ def ingest_video(
     frames_seen = 0
     boards_found = 0
     cancelled = False
+    last_ocr: dict[tuple[tuple[str, ...], ...], float] = {}
     for frame in iter_cropped_frames(config):
         if max_frames is not None and frames_seen >= max_frames:
             break
@@ -341,6 +345,12 @@ def ingest_video(
         if debug_dir is not None:
             _write_debug_frame(debug_dir, frame, boards)
         for board in boards:
+            if ocr_dedup_window_sec > 0.0:
+                key = (tuple(row.replace("B", "G") for row in board.grid_rows()),)
+                previous = last_ocr.get(key)
+                if previous is not None and frame.time_sec - previous < ocr_dedup_window_sec:
+                    continue
+                last_ocr[key] = frame.time_sec
             _ingest_board(collector, frame, board, debug_dir)
         if progress is not None and (
             frames_seen % PROGRESS_EVERY_FRAMES == 0

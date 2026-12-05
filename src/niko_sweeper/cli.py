@@ -1254,6 +1254,14 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         int | None,
         typer.Option("--max-frames", min=1, help="Stop after N sampled frames."),
     ] = None,
+    ocr_dedup_window: Annotated[
+        float,
+        typer.Option(
+            "--ocr-dedup-window",
+            min=0.0,
+            help="Skip OCR for an unchanged board seen within this many seconds.",
+        ),
+    ] = 0.0,
 ) -> None:
     """Decode a video, parse final boards, and write validated games."""
     from niko_sweeper.ingest.persistence import persist_games  # noqa: PLC0415
@@ -1275,7 +1283,12 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             cuts,
             step,
         )
-        result = ingest_video(config, max_frames=max_frames, debug_dir=debug_dir)
+        result = ingest_video(
+            config,
+            max_frames=max_frames,
+            debug_dir=debug_dir,
+            ocr_dedup_window_sec=ocr_dedup_window,
+        )
         write_games_jsonl(result.games, out)
         persisted: PersistResult | None = None
         if db is not None:
