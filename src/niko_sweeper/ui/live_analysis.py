@@ -21,7 +21,6 @@ from typing import Final, Literal, TypeGuard
 from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.belief import (
-    DEFAULT_MCMC_BURN_IN,
     DEFAULT_MCMC_SAMPLES,
     DEFAULT_PROBABILITY_PRIOR_STRENGTH,
     H6MCMCSample,
@@ -44,6 +43,9 @@ DEFAULT_LIVE_REWARD_CONFIG: Final = RewardPayoutConfig(
     mine_count_9_bonus_bet_fraction=Decimal("0.3221731019048565"),
 )
 DEFAULT_LIVE_SEED: Final = 0
+DEFAULT_LIVE_MCMC_BURN_IN: Final = 500
+DEFAULT_LIVE_MCMC_THINNING: Final = 5
+DEFAULT_LIVE_MCMC_CHAINS: Final = 4
 _MAJORITY_PROBABILITY = 0.5
 
 AnalysisMethod = Literal["h6_mcmc", "exact_fallback"]
@@ -167,7 +169,9 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
     current_reward: Decimal | None = None,
     mine_prior: tuple[float, float] = DEFAULT_LIVE_MINE_PRIOR,
     sample_count: int = DEFAULT_MCMC_SAMPLES,
-    burn_in: int = DEFAULT_MCMC_BURN_IN,
+    burn_in: int = DEFAULT_LIVE_MCMC_BURN_IN,
+    thinning: int = DEFAULT_LIVE_MCMC_THINNING,
+    chains: int = DEFAULT_LIVE_MCMC_CHAINS,
     seed: int | None = DEFAULT_LIVE_SEED,
     probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH,
     sampler: H6MCMCSampler | None = None,
@@ -180,8 +184,10 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         bet: Optional positive bet used only for the cash-out hint.
         current_reward: Optional positive accumulated reward used only for the cash-out hint.
         mine_prior: ``P(8)`` and ``P(9)`` for the sampler; defaults to the verified sample prior.
-        sample_count: Post-burn-in MCMC samples requested.
+        sample_count: Post-thinning MCMC samples requested.
         burn_in: MCMC steps discarded per chain.
+        thinning: Keep every k-th post-burn-in state.
+        chains: Independent MCMC chains per mine total.
         seed: Seed for reproducible sampling; ``None`` uses fresh entropy.
         probability_prior_strength: Beta smoothing strength for zero-frequency cells.
         sampler: Optional injected sampler for tests; defaults to a seeded
@@ -214,6 +220,8 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
     active_sampler = sampler or H6MCMCSampler(
         sample_count=sample_count,
         burn_in=burn_in,
+        thinning=thinning,
+        chains=chains,
         mine_prior=mine_prior,
         seed=seed,
     )
@@ -267,6 +275,9 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
 
 
 __all__ = [
+    "DEFAULT_LIVE_MCMC_BURN_IN",
+    "DEFAULT_LIVE_MCMC_CHAINS",
+    "DEFAULT_LIVE_MCMC_THINNING",
     "DEFAULT_LIVE_MINE_PRIOR",
     "DEFAULT_LIVE_REWARD_CONFIG",
     "DEFAULT_LIVE_SEED",

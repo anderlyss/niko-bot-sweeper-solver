@@ -8,9 +8,10 @@ low-confidence Review queue, source-frame preview, editable board/fields, correc
 side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C implemented: live
 Solver and Analytics. 6D implemented: persisted local preferences, live theme application
 (including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
-inspection, and headless Qt tests. 6E implemented: the live Solver uses the H6 MCMC belief,
-paints probabilities and the best click on the board, auto-solves after detection/edits, and
-shows an approximate cash-out hint. 6F implemented: a Qt-free live-session store
+inspection, and headless Qt tests. 6E implemented: the live Solver uses the H6 MCMC belief with
+the sampler-v2 defaults (200 requested samples, burn-in 500, thinning 5, four chains), paints
+probabilities and the best click on the board, auto-solves after detection/edits, and shows an
+approximate cash-out hint. 6F implemented: a Qt-free live-session store
 (`ui/live_session.py`) with sample stderr, a normal 95% CI, net/hour, and delta versus the
 H6-aware edge-start -3.2k/game target, plus a Session screen for manual logging and clearing.
 Packaging is stage 7.
@@ -50,9 +51,10 @@ and read analytics without touching a terminal. English UI. No network.
      back to a manual editor.
    - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
      (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the verified P(8)/P(9) prior
-     `(0.383, 0.617)`. The sampler receives only the visible `Board` and never the true generated
-     mines. If the sampler cannot seed a chain, fall back to the exact visible-number solver and
-     label the method `Exact fallback`.
+     `(0.383, 0.617)`. Live defaults are burn-in 500, thinning 5, and four chains; the sampler
+     receives only the visible `Board` and never the true generated mines. If the sampler cannot
+     seed a chain, fall back to the exact visible-number solver and label the method
+     `Exact fallback`.
    - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
      click. Percentages are approximate posterior estimates, not guarantees.
    - Sort the hidden-cell table by H6 mine probability and report the best survival, likely-safe
