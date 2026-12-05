@@ -256,6 +256,22 @@ Paired deltas were about +6.3k to +7.0k, with positive paired 95% CIs. EV improv
 boards in the first block and 107/124 in the second. Particle quality rose to ~187 unique / ESS
 175 at 200 samples and ~928 unique / ESS 859 at 1,000; the old sampler had ~85/447 unique.
 
+Ablation with the same sampler on the same two 300-board blocks:
+
+| Block | old H6-aware | H6-aware v2 200 | H6-aware v2 1000 | EV 200 | EV 1000 |
+|---|---:|---:|---:|---:|---:|
+| seed A | −4,218 | +2,551 | +2,264 | +2,036 | +2,611 |
+| seed B | −5,572 | +1,779 | +1,305 | +841 | +1,445 |
+
+H6-aware v2 also produced positive means, so the sampler is the primary driver. EV did not add a
+stable marginal gain: with 200 particles old H6-aware v2 beat EV, and with 1,000 the difference
+was small and seed-dependent. The next production candidate should therefore be H6-aware v2 with
+the improved sampler, not a more complex EV/POMCP policy.
+
+This is now a strong research signal, but still not a production/live change: the second block's
+absolute 95% CI includes zero, the payout model remains approximate, and the improved sampler
+must be validated on more seeds. POMCP remains no-go.
+
 This is now a strong research signal, but still not a production/live change: the second block's
 absolute 95% CI includes zero, the payout model remains approximate, and the improved sampler
 must be validated on more seeds. POMCP remains no-go.
