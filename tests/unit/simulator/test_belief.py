@@ -18,6 +18,7 @@ from niko_sweeper.simulator import (
     RoundState,
     generate_round,
     mine_probabilities,
+    particle_quality,
     smoothed_mine_probabilities,
 )
 from niko_sweeper.simulator.generator import (
@@ -325,6 +326,28 @@ def test_mcmc_calibrates_against_bruteforce_on_a_one_mine_board() -> None:
         assert probabilities[coord] == pytest.approx(expected[coord], abs=0.03)
 
 
+def test_mcmc_thinning_and_chains_return_requested_samples() -> None:
+    board, _ = _opened_board(CellCoord(col=1, row=3), seed=11)
+    sampler = H6MCMCSampler(
+        sample_count=20,
+        burn_in=10,
+        thinning=5,
+        chains=2,
+        mine_prior=PRIOR,
+        seed=7,
+    )
+
+    samples = sampler.sample(board)
+    quality = particle_quality(
+        samples, tuple(c.coord for c in board.cells if c.state is CellState.HIDDEN)
+    )
+
+    assert len(samples) == 20
+    assert quality.samples == 20
+    assert quality.unique_mine_sets >= 1
+    assert 0.0 < quality.effective_sample_size <= 20.0
+
+
 def test_mcmc_returns_empty_for_an_impossible_visible_number() -> None:
     opened = {
         CellCoord(col=0, row=0),
@@ -376,6 +399,8 @@ def test_mcmc_sample_rejects_impossible_counts() -> None:
     [
         ({"sample_count": 0}, "sample_count"),
         ({"burn_in": -1}, "burn_in"),
+        ({"thinning": 0}, "thinning"),
+        ({"chains": 0}, "chains"),
         ({"max_seed_attempts": 0}, "max_seed_attempts"),
         ({"mine_prior": (0.0, 0.0)}, "positive"),
         ({"soft_three_run_lambda": -0.1}, "non-negative"),

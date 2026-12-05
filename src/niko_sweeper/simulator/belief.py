@@ -235,6 +235,7 @@ class ParticleQuality:
 
     samples: int
     unique_mine_sets: int
+    effective_sample_size: float
     hidden_cells: int
     always_safe: int
     always_mine: int
@@ -252,11 +253,11 @@ def particle_quality(
     diagnostic, not a correctness proof.
     """
     if not samples:
-        return ParticleQuality(0, 0, len(hidden), 0, 0, 0.0)
+        return ParticleQuality(0, 0, 0.0, len(hidden), 0, 0, 0.0)
     mine_counts = dict.fromkeys(hidden, 0)
-    unique = set()
+    multiplicity: dict[frozenset[CellCoord], int] = {}
     for sample in samples:
-        unique.add(sample.mines)
+        multiplicity[sample.mines] = multiplicity.get(sample.mines, 0) + 1
         for coord in hidden:
             if coord in sample.mines:
                 mine_counts[coord] += 1
@@ -264,9 +265,12 @@ def particle_quality(
     always_safe = sum(count == 0 for count in mine_counts.values())
     always_mine = sum(count == total for count in mine_counts.values())
     mean_probability = sum(count / total for count in mine_counts.values()) / len(hidden)
+    squared_multiplicity = sum(count**2 for count in multiplicity.values())
+    effective_sample_size = total**2 / squared_multiplicity
     return ParticleQuality(
         samples=total,
-        unique_mine_sets=len(unique),
+        unique_mine_sets=len(multiplicity),
+        effective_sample_size=effective_sample_size,
         hidden_cells=len(hidden),
         always_safe=always_safe,
         always_mine=always_mine,
@@ -289,13 +293,17 @@ class H6MCMCSampler:
     weights, not the exact posterior mine-count mass. This is a deliberate approximation.
 
     ``burn_in`` steps are discarded per chain. ``sample_count`` is the total number of states
-    returned after burn-in. ``max_seed_attempts`` bounds how many visible-consistent seeds are
-    tried per total before that total is dropped. If no total can be seeded, an empty tuple is
-    returned; callers must fall back rather than guess.
+    returned after burn-in. ``thinning`` retains every k-th post-burn-in state and costs
+    ``sample_count * thinning`` steps. ``chains`` builds independent chains per mine total and
+    splits that total's samples across them. ``max_seed_attempts`` bounds how many
+    visible-consistent seeds are tried per chain before a chain is dropped. If no chain can be
+    seeded, an empty tuple is returned; callers must fall back rather than guess.
     """
 
     sample_count: int = DEFAULT_MCMC_SAMPLES
     burn_in: int = DEFAULT_MCMC_BURN_IN
+    thinning: int = 1
+    chains: int = 1
     mine_prior: tuple[float, float] = (0.5, 0.5)
     soft_three_run_lambda: float = DEFAULT_SOFT_THREE_RUN_LAMBDA
     seed: int | None = None
@@ -306,12 +314,16 @@ class H6MCMCSampler:
             raise ValueError("sample_count must be at least 1")
         if self.burn_in < 0:
             raise ValueError("burn_in must be non-negative")
+        if self.thinning < 1:
+            raise ValueError("thinning must be at least 1")
+        if self.chains < 1:
+            raise ValueError("chains must be at least 1")
         if self.max_seed_attempts < 1:
             raise ValueError("max_seed_attempts must be at least 1")
         _validate_prior(self.mine_prior)
         _validate_lambda(self.soft_three_run_lambda)
 
-    def sample(
+    def sample(  # noqa: PLR0912 - explicit chain/seed/constraint branches
         self,
         board: Board,
         rng: random.Random | None = None,
@@ -351,36 +363,41 @@ class H6MCMCSampler:
         )
         seed_sampler = RandomSampler(variable_positions, propagation.constraints)
 
-        chains: list[tuple[int, frozenset[CellCoord]]] = []
+        seeded_chains: list[tuple[int, frozenset[CellCoord]]] = []
         for total in sorted(_MINE_COUNTS):
             if self.mine_prior[total - 8] <= 0.0:
                 continue
             target_variable = total - len(bombs) - len(fixed_mines)
             if target_variable < 0 or target_variable > len(variable_positions):
                 continue
-            seeded = _seed_chain(
-                total=total,
-                target_variable=target_variable,
-                seed_sampler=seed_sampler,
-                variable_coords=variable_coords,
-                fixed_mines=fixed_mines,
-                bombs=bombs,
-                rng=source,
-                attempts=self.max_seed_attempts,
-            )
-            if seeded is not None:
-                chains.append((total, seeded))
+            for _chain in range(self.chains):
+                seeded = _seed_chain(
+                    total=total,
+                    target_variable=target_variable,
+                    seed_sampler=seed_sampler,
+                    variable_coords=variable_coords,
+                    fixed_mines=fixed_mines,
+                    bombs=bombs,
+                    rng=source,
+                    attempts=self.max_seed_attempts,
+                )
+                if seeded is not None:
+                    seeded_chains.append((total, seeded))
 
-        if not chains:
+        if not seeded_chains:
             return ()
 
-        allocations = _allocate_samples(
+        total_allocations = _allocate_samples(
             self.sample_count,
-            [self.mine_prior[total - 8] for total, _ in chains],
+            [self.mine_prior[total - 8] for total, _ in seeded_chains],
         )
         samples: list[H6MCMCSample] = []
-        for (total, seed_mines), count in zip(chains, allocations, strict=True):
-            if count <= 0:
+        for (total, seed_mines), total_count in zip(
+            seeded_chains,
+            total_allocations,
+            strict=True,
+        ):
+            if total_count <= 0:
                 continue
             current = seed_mines
             current_new_runs = _count_three_runs(current)
@@ -394,7 +411,7 @@ class H6MCMCSampler:
                     constraints,
                     self.soft_three_run_lambda,
                 )
-            for _ in range(count):
+            for _ in range(total_count * self.thinning):
                 current, current_new_runs = _mcmc_step(
                     current,
                     current_new_runs,
@@ -404,7 +421,8 @@ class H6MCMCSampler:
                     constraints,
                     self.soft_three_run_lambda,
                 )
-                samples.append(H6MCMCSample(mines=current, mine_count=total))
+                if _ % self.thinning == self.thinning - 1:
+                    samples.append(H6MCMCSample(mines=current, mine_count=total))
         return tuple(samples)
 
 

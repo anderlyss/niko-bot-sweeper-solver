@@ -241,10 +241,25 @@ Two paired 300-board blocks, edge `(1,0)`, 200-sample baseline vs EV with 200/1,
 | seed A | −4,218 | −1,940 | +536 |
 | seed B | −5,572 | −3,060 | −2,582 |
 
-EV improved 75–86 of 300 boards and had paired deltas of roughly +2.3k to +4.8k, but the absolute
-mean was positive only in the first block and the second block's paired CI crossed zero. Particle
-quality improved from ~85 unique sets at 200 samples to ~450 at 1,000, but duplicate/autocorrelated
-samples remain. This is promising, not yet a validated live-policy change. POMCP remains no-go.
+Initial EV improved 75–86 of 300 boards and had paired deltas of roughly +2.3k to +4.8k, but the
+absolute mean was positive only in the first block and the second block's paired CI crossed zero.
+
+Sampler v2 added thinning=5, four chains, burn-in=500, and ESS/unique diagnostics. On the same two
+300-board blocks it changed the result substantially:
+
+| Block | H6-aware | EV 200 | EV 1,000 |
+|---|---:|---:|---:|
+| seed A | −4,218 | +2,036 | +2,611 |
+| seed B | −5,572 | +841 | +1,445 |
+
+Paired deltas were about +6.3k to +7.0k, with positive paired 95% CIs. EV improved 107/116 of 300
+boards in the first block and 107/124 in the second. Particle quality rose to ~187 unique / ESS
+175 at 200 samples and ~928 unique / ESS 859 at 1,000; the old sampler had ~85/447 unique.
+
+This is now a strong research signal, but still not a production/live change: the second block's
+absolute 95% CI includes zero, the payout model remains approximate, and the improved sampler
+must be validated on more seeds. POMCP remains no-go.
+
 
 ## Stage 6 — Desktop application
 

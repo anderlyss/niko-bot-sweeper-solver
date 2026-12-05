@@ -115,5 +115,6 @@ def test_particle_quality_counts_unanimous_cells() -> None:
     assert isinstance(quality, ParticleQuality)
     assert quality.samples == 2
     assert quality.unique_mine_sets == 1
+    assert quality.effective_sample_size == 1.0
     assert quality.always_mine == len(MINES)
     assert quality.always_safe == len(hidden) - len(MINES)
