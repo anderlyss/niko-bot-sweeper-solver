@@ -25,7 +25,9 @@ from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.pomcp import POMCPPolicy
 from niko_sweeper.simulator.state import RoundState
 from niko_sweeper.simulator.strategy import (
+    BayesianGreedy,
     CashOut,
+    EVGreedyCashOut,
     FixedFirstClick,
     H6AwareGreedy,
     H6EVCashOut,
@@ -66,6 +68,9 @@ class PomcpPilotConfig:
     pomcp_max_depth: int = 16
     pomcp_max_rollout_steps: int = 16
     pomcp_max_actions: int | None = 6
+    rollout: str = "cheap"
+    rollout_h6_samples: int = 20
+    rollout_h6_burn_in: int = 20
     exploration: float = 1.4
     games_per_hour: int = 20
     bootstrap_resamples: int = 2_000
@@ -85,6 +90,10 @@ class PomcpPilotConfig:
             raise ValueError("POMCP depth limits must be positive")
         if self.pomcp_max_actions is not None and self.pomcp_max_actions < 1:
             raise ValueError("pomcp_max_actions must be positive when set")
+        if self.rollout not in {"cheap", "h6_aware"}:
+            raise ValueError("rollout must be 'cheap' or 'h6_aware'")
+        if self.rollout_h6_samples < 1 or self.rollout_h6_burn_in < 0:
+            raise ValueError("H6 rollout MCMC settings are invalid")
         if not math.isfinite(self.exploration) or self.exploration <= 0.0:
             raise ValueError("exploration must be finite and positive")
         if self.games_per_hour < 1:
@@ -195,6 +204,17 @@ def _pomcp_strategy(
         mine_prior=mine_prior,
         seed=seed,
     )
+    rollout_continuation = None
+    rollout_cash_out = None
+    if config.rollout == "h6_aware":
+        rollout_sampler = H6MCMCSampler(
+            sample_count=config.rollout_h6_samples,
+            burn_in=config.rollout_h6_burn_in,
+            mine_prior=mine_prior,
+            seed=seed + 1,
+        )
+        rollout_continuation = H6AwareGreedy(sampler=rollout_sampler)
+        rollout_cash_out = H6EVCashOut(sampler=rollout_sampler)
     policy = POMCPPolicy(
         worlds=config.pomcp_worlds,
         simulations=simulations,
@@ -205,6 +225,8 @@ def _pomcp_strategy(
         mine_prior=mine_prior,
         seed=seed,
         sampler=sampler,
+        rollout_continuation=rollout_continuation or BayesianGreedy(),
+        rollout_cash_out=rollout_cash_out or EVGreedyCashOut(),
     )
     return Strategy(
         first_click=FixedFirstClick(first_click),
@@ -458,6 +480,9 @@ def result_to_dict(result: PomcpPilotResult) -> dict[str, object]:
             "pomcp_max_depth": result.config.pomcp_max_depth,
             "pomcp_max_rollout_steps": result.config.pomcp_max_rollout_steps,
             "pomcp_max_actions": result.config.pomcp_max_actions,
+            "rollout": result.config.rollout,
+            "rollout_h6_samples": result.config.rollout_h6_samples,
+            "rollout_h6_burn_in": result.config.rollout_h6_burn_in,
             "exploration": result.config.exploration,
             "games_per_hour": result.config.games_per_hour,
             "bootstrap_resamples": result.config.bootstrap_resamples,

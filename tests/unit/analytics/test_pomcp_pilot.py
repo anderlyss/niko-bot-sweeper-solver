@@ -49,6 +49,30 @@ def test_paired_pilot_replays_the_same_boards_for_each_policy() -> None:
     assert "POMCP paired pilot" in result_to_markdown(result)
 
 
+def test_paired_pilot_supports_h6_aware_rollout() -> None:
+    config = PomcpPilotConfig(
+        boards=1,
+        budgets=(2,),
+        seed=7,
+        workers=1,
+        mcmc_samples=20,
+        mcmc_burn_in=5,
+        pomcp_worlds=2,
+        pomcp_max_depth=3,
+        pomcp_max_rollout_steps=3,
+        pomcp_max_actions=1,
+        rollout="h6_aware",
+        rollout_h6_samples=2,
+        rollout_h6_burn_in=1,
+        bootstrap_resamples=10,
+    )
+
+    result = run_paired_pilot(_config(), _rewards(), Decimal("100"), config)
+
+    assert [policy.policy for policy in result.policies] == ["h6_aware", "pomcp_2"]
+    assert len(result.rounds) == 2
+
+
 def test_paired_pilot_is_deterministic_for_a_fixed_seed() -> None:
     config = PomcpPilotConfig(
         boards=1,

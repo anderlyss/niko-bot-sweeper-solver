@@ -394,6 +394,18 @@ def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public
             help="Optional root action cap by H6 probability; cash-out is added separately.",
         ),
     ] = 6,
+    rollout: Annotated[
+        str,
+        typer.Option("--rollout", help="Rollout policy: cheap or h6_aware."),
+    ] = "cheap",
+    rollout_h6_samples: Annotated[
+        int,
+        typer.Option("--rollout-h6-samples", min=1, help="H6 rollout particles per decision."),
+    ] = 20,
+    rollout_h6_burn_in: Annotated[
+        int,
+        typer.Option("--rollout-h6-burn-in", min=0, help="H6 rollout burn-in."),
+    ] = 20,
     out: Annotated[
         Path,
         typer.Option("--out", help="Directory for results.json and report.md."),
@@ -466,6 +478,9 @@ def pomcp_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public
             pomcp_max_depth=pomcp_max_depth,
             pomcp_max_rollout_steps=pomcp_max_rollout_steps,
             pomcp_max_actions=pomcp_max_actions,
+            rollout=rollout,
+            rollout_h6_samples=rollout_h6_samples,
+            rollout_h6_burn_in=rollout_h6_burn_in,
         )
         last_reported = 0
 

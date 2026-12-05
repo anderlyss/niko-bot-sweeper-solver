@@ -220,8 +220,13 @@ this prototype.
 
 A follow-up 100-board micro-pilot added root action pruning to the 6 best H6 cells plus cash-out.
 It improved POMCP 500 from about `−17.6k` to `−14.3k`, but H6-aware was `−2.68k`; the paired delta
-was still `−11.6k` (95% CI `−17.0k` to `−6.2k`). This is also a no-go. A heavier H6-aware rollout
-was not attempted because the remaining gap is much larger than the pre-registered 5k stop line.
+was still `−11.6k` (95% CI `−17.0k` to `−6.2k`). This is also a no-go.
+
+A 300-board run with top-N pruning and an H6-aware rollout (20 particles/20 burn-in) also failed:
+H6-aware `−4,218`; POMCP 100 `−16,065` (paired `−11,847`); POMCP 500 `−16,610` (paired
+`−12,393`). POMCP improved 65/52 of 300 boards, never reached a perfect clear, and still bombed
+in 61–63% of rounds. The H6 rollout improved the cheap-rollout result but left a gap far above
+the 5k stop line. No Numba rewrite is justified.
 
 ## Stage 6 — Desktop application
 
