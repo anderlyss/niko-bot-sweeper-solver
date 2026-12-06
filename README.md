@@ -150,8 +150,8 @@ some positive-cell pools but costs about 2.3× more time. POMCP was tested and w
 
 ![Strategy comparison](docs/images/strategy_comparison.png)
 
-*Clean new-era payout comparison, 1,000 paired games. All four policies are negative; EV/200 is
-the least negative but its interval includes zero.*
+*Clean new-era payout comparison, 1,000 paired games, fixed first click `(1,0)`. All four
+policies are negative; EV/200 is the least negative but its interval includes zero.*
 
 ## Live Solver
 
