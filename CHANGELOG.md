@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.0 — 2026-12-06
+
+Second public release. This is a data/model/strategy release, not a profitability claim.
+
+### Added
+
+- Corrected 486-game new-era sample from the 2026-12-05 recording; all are 9-mine.
+- Versioned new-era payout model with unconstrained diamond multiplier 4.0, separate from the
+  legacy 1.18 model.
+- 28-cell first-click tournament at 500 games/cell, plus 2,000 games/cell on the positive
+  candidates.
+- H6-aware v2/200, H6-aware v2/1000, EV/200, and EV/1000 comparisons on the new-era payout.
+- Live Solver defaults updated to sampler v2, new-era payout, `P(9)=1`, and H6 λ=1.0.
+- README charts: first-click heatmap, strategy comparison, observed-net distribution, generator
+  fit.
+
+### Fixed
+
+- Ingest card consistency: require a readable header and minimum confidence for dense
+  recordings.
+- OCR dedup for fast scrolling recordings.
+
+### Known results
+
+- The game remains negative for every tested legitimate policy.
+- `(3,3)` is the best first-click candidate, but no cell has a CI strictly above zero.
+- New-era payout and generator fits are provisional; the old 1.18 model remains legacy.
+
 ## 0.1.1 — 2026-12-01
 
 Patch release for the live Solver layout.
