@@ -31,7 +31,7 @@ from niko_sweeper.simulator.belief import (
 from niko_sweeper.simulator.types import RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
 
-DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (0.0, 1.0)
+DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (0.383, 0.617)
 # The current-era fit from the 2026-12-05 sample. The old 1.18 model remains available in
 # analytics/profitability for the legacy dataset; the live board receives the cash-out value
 # from the game, so base/mine9 are already inside current_reward.

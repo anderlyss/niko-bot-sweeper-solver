@@ -16,6 +16,7 @@ from niko_sweeper.simulator.types import (
     GeneratorHypothesis,
 )
 from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_MINE_PRIOR,
     DEFAULT_LIVE_REWARD_CONFIG,
     analyze_live_board,
     cash_out_hint,
@@ -65,6 +66,11 @@ class _RecordingSampler:
     ) -> tuple[H6MCMCSample, ...]:
         self.boards.append(board)
         return ()
+
+
+def test_live_prior_keeps_eight_mine_boards_addressable() -> None:
+    assert DEFAULT_LIVE_MINE_PRIOR[0] > 0.0
+    assert DEFAULT_LIVE_MINE_PRIOR[1] > 0.0
 
 
 def test_h6_analysis_uses_mcmc_probabilities_and_a_seed() -> None:

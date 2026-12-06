@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 — 2026-12-07
+
+Patch release for the re-enabled 8-mine boards.
+
+### Fixed
+
+- The live Solver uses the provisional 8/9 prior `(0.383, 0.617)` again, so it does not reject
+  valid 8-mine boards while the new 8/9 ratio is being collected.
+- The 8/9 ratio and new-era payout remain provisional; the Session benchmark is based on the
+  all-9 sample and will be recalibrated after new data.
+
 ## 0.2.0 — 2026-12-06
 
 Second public release. This is a data/model/strategy release, not a profitability claim.
@@ -12,7 +23,8 @@ Second public release. This is a data/model/strategy release, not a profitabilit
 - 28-cell first-click tournament at 500 games/cell, plus 2,000 games/cell on the positive
   candidates.
 - H6-aware v2/200, H6-aware v2/1000, EV/200, and EV/1000 comparisons on the new-era payout.
-- Live Solver defaults updated to sampler v2, new-era payout, `P(9)=1`, and H6 λ=1.0.
+- Live Solver defaults updated to sampler v2, new-era payout, and H6 λ=1.0. The 8/9 prior is
+  provisional while the developer re-enables 8-mine boards.
 - Random-first-click baseline added; Session benchmark updated to the H6-aware v2/200
   random-start value of about -1,919/game at 25,000 bet.
 - README charts: first-click heatmap, strategy comparison, observed-net distribution, generator

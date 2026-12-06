@@ -18,6 +18,9 @@ prioritized by the user later.
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
 ## Solver
+- **8/9 mine ratio is temporarily unknown.** The developer re-enabled 8-mine boards on
+  2026-12-07. The live Solver uses the old provisional prior `(0.383, 0.617)` so it does not
+  reject valid 8-mine boards; refit the prior and era-specific payout after new data arrives.
 
 - **Fully revealed boards.** A board with zero hidden cells currently raises
   `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed

@@ -51,7 +51,7 @@ and read analytics without touching a terminal. English UI. No network.
      back to a manual editor.
    - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
      (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the verified P(8)/P(9) prior
-     `(0.0, 1.0)` for the current 9-mine era, with H6 λ=1.0. Live defaults are burn-in 500,
+     `(0.383, 0.617)` as the provisional 8/9 prior, with H6 λ=1.0. Live defaults are burn-in 500,
      thinning 5, and four chains; the sampler receives only the visible `Board` and never the
      true generated mines. The live payout model is the new-era fit (diamond multiplier 4.0);
      the old 1.18 model remains the legacy analytics model. If the sampler cannot seed a chain,
@@ -95,7 +95,7 @@ and read analytics without touching a terminal. English UI. No network.
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
      `preferences.games_per_hour`, and the delta versus the H6-aware v2/200 random-start target
-     (about -1,919/game at a 25,000 bet and 20 games/hour).
+     (about -1,919/game at a 25,000 bet and 20 games/hour; all-9 provisional).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.

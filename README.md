@@ -1,4 +1,4 @@
-# Niko Sweeper Solver 0.2.0
+# Niko Sweeper Solver 0.2.1
 
 Local desktop analytics for the “sweeper” mini-game in a Discord bot. It reconstructs 4×7
 boards, fits the generator and payout rules, solves live boards, and compares strategies against
@@ -25,16 +25,22 @@ estimates, but no cell's 95% CI is entirely above zero.**
 The game is not proven profitable: random starts are clearly negative, and the best-cell
 estimates are in-sample candidates whose intervals still include zero.
 
+## What's new in 0.2.1
+
+- Restored 8-mine board support in the live Solver with the provisional old 8/9 prior
+  `(0.383, 0.617)` while the developer's re-enabled 8-mine mix is collected.
+- The Session benchmark remains provisional; it was measured on the all-9 sample.
+
 ## What's new in 0.2.0
 
 - A second, corrected 486-game sample from the 2026-12-05 recording.
 - New-era payout model, including an unconstrained diamond coefficient ≈4.0; the old 1.18 model
   remains available as the legacy model.
-- H6 λ=1.0 with the current 9-mine prior `P(9)=1` in the live Solver.
+- H6 λ=1.0 with a provisional 8/9 mine prior in the live Solver; the old 8/9 prior `(0.383, 0.617)` is used while the new ratio is collected.
 - Full 28-cell first-click tournament at 500 games/cell, plus 2,000 games/cell on the positive
   candidates.
 - Random-first-click baseline at 1,000 games for all four strategies.
-- Reworked live Solver defaults: sampler v2, new-era payout, current-era prior.
+- Reworked live Solver defaults: sampler v2, new-era payout, provisional 8/9 prior.
 - New charts and this README.
 
 ![First-click mean net heatmap](docs/images/first_click_heatmap.png)
@@ -82,8 +88,8 @@ but their CIs still include zero. The 300-game first-click positives were mostly
   `exp(-λ·n3)`, λ=1.0.
 - On the old 131 boards: H5 p≈0.01, H6 p≈0.89. On the new 486 boards: H5 p≈0.00, H6 λ=1 p≈0.185.
   H6 remains the better model; the exact original generator is still unknown.
-- New-era current prior: `P(8)=0`, `P(9)=1` in the live Solver. Old-era prior was
-  `P(8)≈0.3835`, `P(9)≈0.6165`.
+- The developer re-enabled 8-mine boards on 2026-12-07; the current 8/9 ratio is unknown. The
+  live Solver uses the old provisional prior `P(8)≈0.383`, `P(9)≈0.617` until new data arrives.
 
 ![Generator fit](docs/images/generator_fit.png)
 
@@ -154,7 +160,7 @@ The live default is **H6-aware v2/200**:
 - lowest smoothed mine probability for the click;
 - one-step EV cash-out with perfect-clear upside;
 - sampler v2: 200 samples, burn-in 500, thinning 5, 4 chains;
-- new-era payout and `P(9)=1`.
+- new-era payout and provisional 8/9 prior.
 
 EV/200 is faster but did not beat H6-aware v2/200 consistently. H6-aware v2/1000 is best on
 some positive-cell pools but costs about 2.3× more time. POMCP was tested and was worse.
@@ -168,13 +174,14 @@ from the 2,000-game positive-cell follow-up.*
 ## Live Solver
 
 - H6 MCMC belief with sampler v2 defaults.
-- Current-era prior `P(9)=1`, H6 λ=1.0.
+- Provisional 8/9 prior `(0.383, 0.617)`, H6 λ=1.0.
 - New-era payout model for probabilities and cash-out hints.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV.
 
 The Session benchmark is the H6-aware v2/200 random-first-click target:
-**−1,919/game** at a 25,000 bet and 20 games/hour.
+**−1,919/game** at a 25,000 bet and 20 games/hour. It was measured on the all-9-mine sample
+and is provisional until the re-enabled 8-mine ratio is collected.
 
 ## Install and run
 
