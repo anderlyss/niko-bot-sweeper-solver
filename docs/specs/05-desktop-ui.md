@@ -51,10 +51,11 @@ and read analytics without touching a terminal. English UI. No network.
      back to a manual editor.
    - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
      (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the verified P(8)/P(9) prior
-     `(0.383, 0.617)`. Live defaults are burn-in 500, thinning 5, and four chains; the sampler
-     receives only the visible `Board` and never the true generated mines. If the sampler cannot
-     seed a chain, fall back to the exact visible-number solver and label the method
-     `Exact fallback`.
+     `(0.0, 1.0)` for the current 9-mine era, with H6 λ=1.0. Live defaults are burn-in 500,
+     thinning 5, and four chains; the sampler receives only the visible `Board` and never the
+     true generated mines. The live payout model is the new-era fit (diamond multiplier 4.0);
+     the old 1.18 model remains the legacy analytics model. If the sampler cannot seed a chain,
+     fall back to the exact visible-number solver and label the method `Exact fallback`.
    - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
      click. Percentages are approximate posterior estimates, not guarantees.
    - Sort the hidden-cell table by H6 mine probability and report the best survival, likely-safe

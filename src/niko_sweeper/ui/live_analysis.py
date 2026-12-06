@@ -18,6 +18,7 @@ from decimal import Decimal
 from time import perf_counter
 from typing import Final, Literal, TypeGuard
 
+from niko_sweeper.analytics.new_era import NEW_ERA_REWARD_CONFIG
 from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.belief import (
@@ -30,22 +31,16 @@ from niko_sweeper.simulator.belief import (
 from niko_sweeper.simulator.types import RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
 
-DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (0.383, 0.617)
-# The verified 131-game per-bet fit. The live board receives the cash-out value from the game,
-# so base/mine9 are already inside current_reward; mean/perfect are the same terms used by
-# H6EVCashOut in the simulator.
-DEFAULT_LIVE_REWARD_CONFIG: Final = RewardPayoutConfig(
-    base_bet_fraction=Decimal("-0.4773901668359241"),
-    bag_bet_fraction=Decimal("0.11475113966398508"),
-    diamond_multiplier=Decimal("1.18"),
-    diamond_probability=0.022256331542594012,
-    perfect_clear_bonus_bet_fraction=Decimal("0.21373391301375708"),
-    mine_count_9_bonus_bet_fraction=Decimal("0.3221731019048565"),
-)
+DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (0.0, 1.0)
+# The current-era fit from the 2026-12-05 sample. The old 1.18 model remains available in
+# analytics/profitability for the legacy dataset; the live board receives the cash-out value
+# from the game, so base/mine9 are already inside current_reward.
+DEFAULT_LIVE_REWARD_CONFIG: Final = NEW_ERA_REWARD_CONFIG
 DEFAULT_LIVE_SEED: Final = 0
 DEFAULT_LIVE_MCMC_BURN_IN: Final = 500
 DEFAULT_LIVE_MCMC_THINNING: Final = 5
 DEFAULT_LIVE_MCMC_CHAINS: Final = 4
+DEFAULT_LIVE_SOFT_THREE_RUN_LAMBDA: Final = 1.0
 _MAJORITY_PROBABILITY = 0.5
 
 AnalysisMethod = Literal["h6_mcmc", "exact_fallback"]
@@ -172,6 +167,7 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
     burn_in: int = DEFAULT_LIVE_MCMC_BURN_IN,
     thinning: int = DEFAULT_LIVE_MCMC_THINNING,
     chains: int = DEFAULT_LIVE_MCMC_CHAINS,
+    soft_three_run_lambda: float = DEFAULT_LIVE_SOFT_THREE_RUN_LAMBDA,
     seed: int | None = DEFAULT_LIVE_SEED,
     probability_prior_strength: float = DEFAULT_PROBABILITY_PRIOR_STRENGTH,
     sampler: H6MCMCSampler | None = None,
@@ -188,6 +184,7 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         burn_in: MCMC steps discarded per chain.
         thinning: Keep every k-th post-burn-in state.
         chains: Independent MCMC chains per mine total.
+        soft_three_run_lambda: H6 soft three-run penalty.
         seed: Seed for reproducible sampling; ``None`` uses fresh entropy.
         probability_prior_strength: Beta smoothing strength for zero-frequency cells.
         sampler: Optional injected sampler for tests; defaults to a seeded
@@ -222,6 +219,7 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         burn_in=burn_in,
         thinning=thinning,
         chains=chains,
+        soft_three_run_lambda=soft_three_run_lambda,
         mine_prior=mine_prior,
         seed=seed,
     )
@@ -281,6 +279,7 @@ __all__ = [
     "DEFAULT_LIVE_MINE_PRIOR",
     "DEFAULT_LIVE_REWARD_CONFIG",
     "DEFAULT_LIVE_SEED",
+    "DEFAULT_LIVE_SOFT_THREE_RUN_LAMBDA",
     "AnalysisMethod",
     "CashOutHint",
     "LiveAnalysis",

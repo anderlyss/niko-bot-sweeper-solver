@@ -64,6 +64,9 @@ prioritized by the user later.
   selected for simulation, but it is a one-parameter statistical refinement, not a confirmed
   rule; H5 remains the hard baseline. Best H6 EVGreedy is -8,906/game (-178,126/hour), still
   negative.
+- **H6 λ=0.95 candidate for the new era.** On the 486-game 2026-12-05 sample, λ=0.95 had the
+  lowest mean summary distance across 5 seeds; λ=1.0 had a higher mean p but was unstable
+  (`p` range 0.005–0.450). Live remains at λ=1.0 for stability until more data confirms 0.95.
 - **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
   a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
   Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
