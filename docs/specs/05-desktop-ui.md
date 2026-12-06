@@ -94,8 +94,8 @@ and read analytics without touching a terminal. English UI. No network.
    - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
-     `preferences.games_per_hour`, and the delta versus the H6-aware edge-start target (about
-     -3,200/game at a 25,000 bet and 20 games/hour).
+     `preferences.games_per_hour`, and the delta versus the H6-aware v2/200 random-start target
+     (about -1,919/game at a 25,000 bet and 20 games/hour).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.

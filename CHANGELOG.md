@@ -13,6 +13,8 @@ Second public release. This is a data/model/strategy release, not a profitabilit
   candidates.
 - H6-aware v2/200, H6-aware v2/1000, EV/200, and EV/1000 comparisons on the new-era payout.
 - Live Solver defaults updated to sampler v2, new-era payout, `P(9)=1`, and H6 λ=1.0.
+- Random-first-click baseline added; Session benchmark updated to the H6-aware v2/200
+  random-start value of about -1,919/game at 25,000 bet.
 - README charts: first-click heatmap, strategy comparison, observed-net distribution, generator
   fit.
 

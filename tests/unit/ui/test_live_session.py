@@ -160,14 +160,14 @@ def test_summary_empty_session_is_zeroed() -> None:
 
 
 def test_summary_single_game_collapses_interval_to_mean() -> None:
-    summary = summarize([_entry(net=Decimal("-3200"))], games_per_hour=20)
+    summary = summarize([_entry(net=TARGET_MEAN_NET)], games_per_hour=20)
 
     assert summary.games == 1
-    assert summary.mean_net == Decimal("-3200")
+    assert summary.mean_net == TARGET_MEAN_NET
     assert summary.stderr == Decimal(0)
-    assert summary.ci_low == Decimal("-3200")
-    assert summary.ci_high == Decimal("-3200")
-    assert summary.net_per_hour == Decimal("-64000")
+    assert summary.ci_low == TARGET_MEAN_NET
+    assert summary.ci_high == TARGET_MEAN_NET
+    assert summary.net_per_hour == TARGET_MEAN_NET * 20
     assert summary.target_delta == Decimal(0)
 
 
@@ -183,7 +183,7 @@ def test_summary_uses_sample_stderr_and_normal_95_interval() -> None:
     assert summary.ci_low == Decimal("-9960")
     assert summary.ci_high == Decimal("-6040")
     assert summary.net_per_hour == Decimal("-160000")
-    assert summary.target_delta == Decimal("-4800")
+    assert summary.target_delta == Decimal("-8000") - TARGET_MEAN_NET
     assert all(
         isinstance(value, Decimal)
         for value in (
@@ -200,7 +200,7 @@ def test_summary_uses_sample_stderr_and_normal_95_interval() -> None:
 def test_summary_delta_is_mean_minus_target() -> None:
     summary = summarize([_entry(net=Decimal("-7000"))], games_per_hour=20)
 
-    assert summary.target_delta == Decimal("-3800")
+    assert summary.target_delta == Decimal("-7000") - TARGET_MEAN_NET
     assert summary.target_delta == summary.mean_net - TARGET_MEAN_NET
 
 

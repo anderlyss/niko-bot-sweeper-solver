@@ -113,7 +113,7 @@ def test_session_screen_reopen_loads_persisted_entries(
     assert reopened.table.rowCount() == 1
     assert reopened.games_value.text() == "1"
     assert reopened.mean_value.text() == "-7,000.00"
-    assert reopened.delta_value.text() == "-3,800.00"
+    assert reopened.delta_value.text() == "-5,081.17"
     assert reopened.delta_value.property("tone") == "warning"
 
 

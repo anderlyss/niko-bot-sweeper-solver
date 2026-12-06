@@ -9,16 +9,21 @@ simulated benchmarks.
 
 ## The short answer
 
-**The game is still negative for every tested legitimate policy.**
+**The game is negative for random first clicks. Best-cell candidates have positive point
+estimates, but no cell's 95% CI is entirely above zero.**
 
 - New corrected sample (486 rounds): **−11,037/game**, 95% CI −12,565…−9,485.
 - Verified old sample (131 rounds): **−12,481/game**.
-- Best new-era H6-aware run at 25,000 bet: **−1,385/game** (seed A), **−2,853** (seed B).
-- Best new-era EV run: **−817/game** (seed A), **−1,547** (seed B).
+- New-era H6-aware v2/200:
+  - random first click: **−1,919/game**, CI −3,260…−577;
+  - best cell `(3,3)`: **+984/game**, CI −0.3…+1,969.
+- New-era EV/200:
+  - random first click: **−2,153/game**, CI −3,472…−834;
+  - best cell `(3,3)`: **+158/game**, CI −831…+1,148.
 - Full-information oracle: **+29,339/game**, but it sees the real mines and is not achievable.
 
-There is a first-click candidate: **`(3,3)`**, but its confidence interval still touches zero. The
-data does **not** prove a profitable starting cell or policy.
+The game is not proven profitable: random starts are clearly negative, and the best-cell
+estimates are in-sample candidates whose intervals still include zero.
 
 ## What's new in 0.2.0
 
@@ -28,6 +33,7 @@ data does **not** prove a profitable starting cell or policy.
 - H6 λ=1.0 with the current 9-mine prior `P(9)=1` in the live Solver.
 - Full 28-cell first-click tournament at 500 games/cell, plus 2,000 games/cell on the positive
   candidates.
+- Random-first-click baseline at 1,000 games for all four strategies.
 - Reworked live Solver defaults: sampler v2, new-era payout, current-era prior.
 - New charts and this README.
 
@@ -35,6 +41,11 @@ data does **not** prove a profitable starting cell or policy.
 
 *Mean net after the first click. 500 games/cell, new-era payout. Red is bad, green is good; all
 intervals are wide.*
+
+![Positive first-click candidates](docs/images/positive_cells_2000.png)
+
+*Positive first-click candidates at 2,000 games/cell. Point estimates can be positive, but every
+95% interval still includes zero.*
 
 ## What the data says
 
@@ -46,14 +57,14 @@ No under tested legitimate play.
 |---|---:|---:|---:|
 | Old verified, observed | 131 | −12,481 | −15,834…−8,993 |
 | New corrected, observed | 486 | −11,037 | −12,565…−9,485 |
-| New era, H6-aware v2/200, seed A | 1,000 | −1,385 | −2,756…−162 |
-| New era, H6-aware v2/200, seed B | 1,000 | −2,853 | −4,217…−1,571 |
-| New era, EV/200, seed A | 1,000 | −817 | −2,105…+425 |
-| New era, EV/200, seed B | 1,000 | −1,547 | −2,796…−288 |
+| H6-aware v2/200, random first click | 1,000 | −1,919 | −3,260…−577 |
+| H6-aware v2/200, best cell `(3,3)` | 2,000 | **+984** | −0.3…+1,969 |
+| EV/200, random first click | 1,000 | −2,153 | −3,472…−834 |
+| EV/200, best cell `(3,3)` | 2,000 | **+158** | −831…+1,148 |
 | Full-information oracle | — | +29,339 | upper bound, not playable |
 
-The 300-game first-click runs showed some positive cells, but 1,000–2,000 games reduced most of
-that to noise. New-era payout is not a route to positive EV.
+Random starts are negative with CIs entirely below zero. Best-cell point estimates are positive,
+but their CIs still include zero. The 300-game first-click positives were mostly noise.
 
 ![Observed net distribution](docs/images/observed_net.png)
 
@@ -150,8 +161,9 @@ some positive-cell pools but costs about 2.3× more time. POMCP was tested and w
 
 ![Strategy comparison](docs/images/strategy_comparison.png)
 
-*Clean new-era payout comparison, 1,000 paired games, fixed first click `(1,0)`. All four
-policies are negative; EV/200 is the least negative but its interval includes zero.*
+*Random first click vs best cell, new-era payout. Random starts are negative; best cells are
+positive point estimates but no interval is entirely above zero. Best cells are selected
+from the 2,000-game positive-cell follow-up.*
 
 ## Live Solver
 
@@ -161,8 +173,8 @@ policies are negative; EV/200 is the least negative but its interval includes ze
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV.
 
-The Session screen still uses the conservative legacy **−3,200/game** benchmark until the
-new-era first-click/session baseline is finalized.
+The Session benchmark is the H6-aware v2/200 random-first-click target:
+**−1,919/game** at a 25,000 bet and 20 games/hour.
 
 ## Install and run
 
@@ -237,7 +249,7 @@ See [`docs/RELEASING.md`](docs/RELEASING.md) for maintainer release steps.
 - [x] 0.2.0 data/model/strategy update and README overhaul
 - [x] 0.1.x first public release
 - [ ] OCR of the game header and nonzero digits
-- [ ] Session filters/export and new-era target recalibration
+- [ ] Session filters/export
 - [ ] More real current-era games and payout validation
 - [ ] Exact POMDP study only as research
 
