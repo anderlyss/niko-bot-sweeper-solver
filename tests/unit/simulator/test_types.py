@@ -37,14 +37,25 @@ def test_per_bet_fields_accept_negative_values() -> None:
 @pytest.mark.parametrize("field", PER_BET_FIELDS)
 def test_per_bet_fields_reject_float_money(field: str) -> None:
     with pytest.raises(ValidationError, match="never a float"):
-        RewardPayoutConfig(**{field: 1.0})
+        RewardPayoutConfig(**{field: 1.0})  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("field", PER_BET_FIELDS)
 @pytest.mark.parametrize("value", [Decimal("NaN"), Decimal("Infinity")])
 def test_per_bet_fields_must_be_finite(field: str, value: Decimal) -> None:
     with pytest.raises(ValidationError, match="finite"):
-        RewardPayoutConfig(**{field: value})
+        RewardPayoutConfig(**{field: value})  # type: ignore[arg-type]
+
+
+def test_new_era_allows_unconstrained_diamond_multiplier() -> None:
+    config = RewardPayoutConfig(era="new", diamond_multiplier=Decimal("4.0"))
+
+    assert config.diamond_multiplier == Decimal("4.0")
+
+
+def test_legacy_still_rejects_diamond_multiplier_four() -> None:
+    with pytest.raises(ValidationError, match="legacy diamond_multiplier"):
+        RewardPayoutConfig(diamond_multiplier=Decimal("4.0"))
 
 
 @pytest.mark.parametrize("value", [Decimal("1.16"), Decimal("1.21")])

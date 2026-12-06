@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from decimal import Decimal
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -135,6 +135,7 @@ class RewardPayoutConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    era: Literal["legacy", "new"] = "legacy"
     bag_fixed: Decimal = Decimal("0")
     bag_bet_fraction: Decimal = Decimal("0.05")
     diamond_multiplier: Decimal = Decimal("1.18")
@@ -196,12 +197,21 @@ class RewardPayoutConfig(BaseModel):
     @field_validator("diamond_multiplier")
     @classmethod
     def _check_diamond_multiplier(cls, value: Decimal) -> Decimal:
-        if not (_DIAMOND_MULTIPLIER_MIN <= value <= _DIAMOND_MULTIPLIER_MAX):
-            raise ValueError(
-                f"diamond_multiplier must be in "
-                f"[{_DIAMOND_MULTIPLIER_MIN}, {_DIAMOND_MULTIPLIER_MAX}]"
-            )
+        if value <= 0:
+            raise ValueError("diamond_multiplier must be positive")
         return value
+
+    @model_validator(mode="after")
+    def _check_legacy_diamond_band(self) -> Self:
+        if self.era == "legacy" and not (
+            _DIAMOND_MULTIPLIER_MIN <= self.diamond_multiplier <= _DIAMOND_MULTIPLIER_MAX
+        ):
+            raise ValueError(
+                f"legacy diamond_multiplier must be in "
+                f"[{_DIAMOND_MULTIPLIER_MIN}, {_DIAMOND_MULTIPLIER_MAX}]; "
+                "set era='new' for the new-era estimate"
+            )
+        return self
 
     def bag_value(self, bet: Decimal) -> Decimal:
         """Return the reward of a money bag, ``bag_fixed + bag_bet_fraction * bet``."""
