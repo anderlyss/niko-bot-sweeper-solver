@@ -150,6 +150,30 @@ The new sample has only 9-mine boards, so the mine9 bonus cannot be estimated fr
 diamond/bag ratio ≈4.0 was checked on 20 diamond and 20 bag cells; it remains version-specific
 and provisional. The old model is kept separately instead of being overwritten.
 
+**All-8 new-era model (103 games, 2026-12-07):**
+
+| Term | Value |
+|---|---:|
+| base | −0.0503 |
+| bag fraction | 0.09357 |
+| diamond multiplier | **3.9229** |
+| diamond probability (all safe cells) | 0.01748 = 36/2060 |
+| diamond probability (opened, audit) | 0.01342 = 16/1192 |
+| perfect bonus | 0.13167 |
+| mine9 bonus | 0 (not modelled) |
+
+The live version always has eight mines, so the nine-mine term is omitted. The config's diamond
+probability is the unconditional final-board safe-cell rate (36/2060) because the simulator
+samples every safe cell; the opened-cell rate (16/1192) is biased by opening choices and kept
+only as an audit. The fit uses 53
+non-bomb wins (39 cash-outs, 14 perfect clears) and excludes 50 bombs; R² is 0.9998 and RMSE is
+321. The unconstrained diamond/bag ratio is 3.9229 (seeded bootstrap 95% CI 3.769–4.154) versus
+the constrained 1.18 model's R² 0.9915 and RMSE 2261. This conflicts with the legacy 1.167–1.20
+premium but agrees with the all-9 new-era estimate near 4.0. Only 13 diamonds appear in the
+winning rows, so it is a small-sample estimate. It is stored separately as
+`NEW_ERA_ALL8_REWARD_CONFIG`; the legacy 1.18 fit and the all-9 config remain available, and the
+live default is unchanged. Fit it with `niko report --payout-mode all8`.
+
 ### 4. Where should the first click go?
 
 **All 28 first clicks are safe.** The location affects the H2 clear set, not immediate risk.
@@ -226,9 +250,10 @@ install starts empty.
   (53 wins, 50 bombs); the new-era win count is still small.
 - H8 is a one-parameter statistical fit for the 2026-12-07 era, not the original generator. The
   legacy H5/H6 models remain in place for the hardened-era data.
-- Payout semantics are fitted; the new-era diamond multiplier 4.0 conflicts with the legacy
-  1.18 and needs more independent data. The live Solver still uses the legacy H6 belief until an
-  H8-aware belief and payout refit are validated.
+- Payout semantics are fitted; the new-era diamond multiplier is about 3.92 on the 103 all-8
+  games and 4.0 on the 486 all-9 games, both conflicting with the legacy 1.18. The all-8 sample
+  has only 13 winning-row diamonds and needs more independent data. The live Solver still uses
+  the legacy H6 belief and did not switch to the all-8 payout config in this stage.
 - Live number/amount entry is manual; OCR of the game header/nonzero digits remains future work.
 - First-click and strategy rankings have wide confidence intervals; no positive policy is proven.
 - Session confidence intervals show sampling noise, not model uncertainty.
@@ -240,6 +265,8 @@ uv sync --all-extras
 uv run pytest
 uv run niko analyze --db data/niko.db
 uv run niko report --db data/niko.db --out data/reports/latest --simulations 500
+uv run niko report --jsonl data/games_2026-12-07.jsonl --out data/reports/payout_2026-12-07 \
+  --payout-mode all8 --generator-era new --simulations 500
 uv run niko h6-pilot --db data/niko.db --boards 1000
 uv run niko first-click-tournament --db data/niko.db --games 2000
 ```

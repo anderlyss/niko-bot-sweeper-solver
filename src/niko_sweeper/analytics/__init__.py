@@ -29,9 +29,11 @@ from niko_sweeper.analytics.payout import (
     predict_payout,
 )
 from niko_sweeper.analytics.profitability import (
+    DiamondComparison,
     ObservedProfitability,
     ProfitabilityConfig,
     RewardConfigFit,
+    RewardFeatureMode,
     SimulatedProfitability,
     compute_observed_profitability,
     fit_reward_config,
@@ -50,6 +52,7 @@ from niko_sweeper.analytics.stats import (
 __all__ = [
     "BoardSummary",
     "ChiSquareResult",
+    "DiamondComparison",
     "FeatureDataset",
     "GameEndReason",
     "GameFeatures",
@@ -63,6 +66,7 @@ __all__ = [
     "ReportConfig",
     "ReportResult",
     "RewardConfigFit",
+    "RewardFeatureMode",
     "SimulatedProfitability",
     "bootstrap_ci",
     "build_report",

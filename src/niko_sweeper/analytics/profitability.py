@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from decimal import Decimal
+from enum import StrEnum
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -36,7 +38,47 @@ _MINE_COUNT_WITH_BONUS = 9
 _DIAMOND_MULTIPLIER = Decimal("1.18")
 _DIAMOND_DIAGNOSTIC_MIN = 1.167
 _DIAMOND_DIAGNOSTIC_MAX = 1.20
+_DIAMOND_BOOTSTRAP_RESAMPLES = 2000
+_DIAMOND_BOOTSTRAP_SEED = 0
+_PERCENTILE_LOW = 2.5
+_PERCENTILE_HIGH = 97.5
 FloatArray = NDArray[np.float64]
+
+
+class RewardFeatureMode(StrEnum):
+    """Which per-bet reward feature set a fit uses.
+
+    ``LEGACY`` reproduces the historical fit: it keeps the nine-mine indicator and constrains
+    the diamond multiplier to the documented 1.18 premium so old datasets keep their result.
+    ``ALL8`` is for the 2026-12-07 live version, which always has eight mines: it drops the
+    nine-mine term (otherwise the all-zero column makes the design singular) and estimates the
+    diamond multiplier from the data rather than assuming the legacy premium.
+    """
+
+    LEGACY = "legacy"
+    ALL8 = "all8"
+
+
+class DiamondComparison(BaseModel):
+    """Constrained-versus-unconstrained diamond diagnostics for one reward fit.
+
+    The constrained model fixes the diamond multiplier at 1.18. The unconstrained model
+    estimates separate bag and diamond coefficients and reports their ratio. The preferred
+    model follows the selected feature mode; the other is shown so the conflict between the
+    data and the documented premium stays visible.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    constrained_multiplier: float
+    constrained_rmse: float | None = None
+    constrained_r_squared: float | None = None
+    unconstrained_multiplier: float | None = None
+    unconstrained_rmse: float | None = None
+    unconstrained_r_squared: float | None = None
+    unconstrained_ratio_ci_low: float | None = None
+    unconstrained_ratio_ci_high: float | None = None
+    preferred: Literal["constrained", "unconstrained"] = "constrained"
 
 
 class RewardConfigFit(BaseModel):
@@ -46,9 +88,12 @@ class RewardConfigFit(BaseModel):
 
     config: RewardPayoutConfig | None = None
     n_obs: int = Field(ge=0)
+    feature_mode: RewardFeatureMode = RewardFeatureMode.LEGACY
     rmse: float | None = None
     mae: float | None = None
     r_squared: float | None = None
+    diamond_probability_opened: float | None = None
+    diamond_comparison: DiamondComparison | None = None
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -56,6 +101,10 @@ def _reject_float_money(value: object) -> object:
     if isinstance(value, float):
         raise ValueError("money must be a Decimal or a decimal string, never a float")
     return value
+
+
+def _diamond_premium_valid(multiplier: float) -> bool:
+    return _DIAMOND_DIAGNOSTIC_MIN <= multiplier <= _DIAMOND_DIAGNOSTIC_MAX
 
 
 def _decimal_mean(values: Sequence[Decimal]) -> Decimal:
@@ -109,23 +158,148 @@ def _payout_fit_statistics(
     return rmse, mae, r_squared, mean_payout
 
 
-def _diamond_diagnostic_ratio(
+def _diamond_ratio_bootstrap_ci(
+    bags: FloatArray,
+    diamonds: FloatArray,
+    perfect: FloatArray,
+    target: FloatArray,
+) -> tuple[float, float] | None:
+    """Return a seeded bootstrap interval for the unconstrained diamond/bag ratio.
+
+    The interval is descriptive: the 13-diamond all-8 sample is small, so it communicates how
+    much the premium could move under resampling rather than a confirmatory test.
+    """
+    count = len(bags)
+    if count < _MIN_FIT_ROWS:
+        return None
+    design = np.column_stack([np.ones_like(bags), bags, diamonds, perfect])
+    rng = np.random.default_rng(_DIAMOND_BOOTSTRAP_SEED)
+    ratios: list[float] = []
+    for _ in range(_DIAMOND_BOOTSTRAP_RESAMPLES):
+        index = rng.integers(0, count, count)
+        coefficients = _least_squares(design[index], target[index])
+        if coefficients is None:
+            continue
+        bag_coefficient = float(coefficients[1])
+        diamond_coefficient = float(coefficients[2])
+        if bag_coefficient > 0.0 and math.isfinite(diamond_coefficient):
+            ratios.append(diamond_coefficient / bag_coefficient)
+    if len(ratios) < _MIN_FIT_ROWS:
+        return None
+    low, high = np.percentile(np.asarray(ratios), [_PERCENTILE_LOW, _PERCENTILE_HIGH])
+    return float(low), float(high)
+
+
+def _fit_ratio_design(
+    design: FloatArray,
+    ratios: FloatArray,
+    bets: FloatArray,
+    payouts: FloatArray,
+) -> tuple[FloatArray, float, float | None] | None:
+    """Fit one per-bet design and return its coefficients, RMSE, and R-squared."""
+    coefficients = _least_squares(design, ratios)
+    if coefficients is None:
+        return None
+    rmse, _mae, r_squared, _mean = _payout_fit_statistics(bets, design @ coefficients, payouts)
+    return coefficients, rmse, r_squared
+
+
+def _diamond_comparison(  # noqa: PLR0913 - diagnostics need the fitted arrays and result
+    *,
+    feature_mode: RewardFeatureMode,
     bags: FloatArray,
     diamonds: FloatArray,
     perfect: FloatArray,
     mine_nine: FloatArray,
-    target: FloatArray,
-) -> float | None:
-    """Return the unconstrained per-bet diamond/bag coefficient ratio, if estimable."""
-    design = np.column_stack([np.ones_like(bags), bags, diamonds, perfect, mine_nine])
-    coefficients = _least_squares(design, target)
-    if coefficients is None:
-        return None
-    bag_coefficient = float(coefficients[1])
-    diamond_coefficient = float(coefficients[2])
-    if bag_coefficient <= 0.0 or not math.isfinite(diamond_coefficient):
-        return None
-    return diamond_coefficient / bag_coefficient
+    legacy_bag_equivalent: FloatArray,
+    ratios: FloatArray,
+    bets: FloatArray,
+    payouts: FloatArray,
+    fitted_diamond_multiplier: float,
+    fitted_rmse: float,
+    fitted_r_squared: float | None,
+    warnings: list[str],
+) -> DiamondComparison:
+    """Fit the constrained and unconstrained diamond models and record the conflict.
+
+    The selected feature mode decides which model is preferred; the other is kept as a
+    diagnostic so a report never hides the disagreement between the data and the documented
+    legacy premium.
+    """
+    ones = np.ones_like(bags)
+    if feature_mode is RewardFeatureMode.LEGACY:
+        unconstrained = _fit_ratio_design(
+            np.column_stack([ones, bags, diamonds, perfect, mine_nine]),
+            ratios,
+            bets,
+            payouts,
+        )
+        ratio: float | None = None
+        unconstrained_rmse: float | None = None
+        unconstrained_r_squared: float | None = None
+        if unconstrained is not None:
+            coefficients, unconstrained_rmse, unconstrained_r_squared = unconstrained
+            bag_coefficient = float(coefficients[1])
+            diamond_coefficient = float(coefficients[2])
+            if bag_coefficient > 0.0 and math.isfinite(diamond_coefficient):
+                ratio = diamond_coefficient / bag_coefficient
+        if ratio is not None and not _diamond_premium_valid(ratio):
+            warnings.append(
+                f"unconstrained per-bet diamond/bag coefficient ratio {ratio:.4f} is outside "
+                f"[{_DIAMOND_DIAGNOSTIC_MIN}, {_DIAMOND_DIAGNOSTIC_MAX}]; the constrained "
+                "1.18 diamond multiplier is an approximation"
+            )
+        return DiamondComparison(
+            constrained_multiplier=float(_DIAMOND_MULTIPLIER),
+            constrained_rmse=fitted_rmse,
+            constrained_r_squared=fitted_r_squared,
+            unconstrained_multiplier=ratio,
+            unconstrained_rmse=unconstrained_rmse,
+            unconstrained_r_squared=unconstrained_r_squared,
+            preferred="constrained",
+        )
+
+    constrained = _fit_ratio_design(
+        np.column_stack([ones, legacy_bag_equivalent, perfect]),
+        ratios,
+        bets,
+        payouts,
+    )
+    constrained_rmse: float | None = None
+    constrained_r_squared: float | None = None
+    if constrained is not None:
+        _coefficients, constrained_rmse, constrained_r_squared = constrained
+    interval = _diamond_ratio_bootstrap_ci(bags, diamonds, perfect, ratios)
+    interval_low = None if interval is None else interval[0]
+    interval_high = None if interval is None else interval[1]
+    if not _diamond_premium_valid(fitted_diamond_multiplier):
+        if interval is None:
+            interval_text = "bootstrap interval unavailable"
+        else:
+            interval_text = f"bootstrap 95% CI {interval_low:.3f} to {interval_high:.3f}"
+        alternative_text = (
+            ""
+            if constrained_rmse is None or constrained_r_squared is None
+            else f"; the constrained 1.18 model has R-squared {constrained_r_squared:.4f} "
+            f"and RMSE {constrained_rmse:.2f}"
+        )
+        warnings.append(
+            f"fitted diamond multiplier {fitted_diamond_multiplier:.4f} is outside the legacy "
+            f"[{_DIAMOND_DIAGNOSTIC_MIN}, {_DIAMOND_DIAGNOSTIC_MAX}] premium band and conflicts "
+            f"with the developer's 16.7%-20% statement; the all-8 data support about "
+            f"{fitted_diamond_multiplier:.2f}x ({interval_text}){alternative_text}"
+        )
+    return DiamondComparison(
+        constrained_multiplier=float(_DIAMOND_MULTIPLIER),
+        constrained_rmse=constrained_rmse,
+        constrained_r_squared=constrained_r_squared,
+        unconstrained_multiplier=fitted_diamond_multiplier,
+        unconstrained_rmse=fitted_rmse,
+        unconstrained_r_squared=fitted_r_squared,
+        unconstrained_ratio_ci_low=interval_low,
+        unconstrained_ratio_ci_high=interval_high,
+        preferred="unconstrained",
+    )
 
 
 def _estimate_diamond_probability(
@@ -142,20 +316,52 @@ def _estimate_diamond_probability(
     return min(1.0, max(0.0, diamond_count / opened_cells)), []
 
 
-def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit diagnostics
+def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnostics
     dataset: FeatureDataset,
+    *,
+    feature_mode: RewardFeatureMode = RewardFeatureMode.LEGACY,
+    diamond_probability: float | None = None,
 ) -> RewardConfigFit:
     """Fit the per-bet cash-out reward model to observed non-bomb wins.
 
-    The regression is ``payout / bet ~ base + bag_fraction * (bags + 1.18 * diamonds)
-    + perfect_bonus * perfect_clear + mine9_bonus * [mine_count == 9]``. Bomb rows are excluded
-    because a bomb pays zero by rule and carries no cell-value information. Rows with unknown
-    payout semantics are excluded as well. Fewer than five usable rows, a non-positive bag
-    coefficient, or a singular design returns ``config=None`` with warnings instead of raising.
+    In ``LEGACY`` mode the regression is
+    ``payout / bet ~ base + bag_fraction * (bags + 1.18 * diamonds)
+    + perfect_bonus * perfect_clear + mine9_bonus * [mine_count == 9]``. This mode keeps the
+    historical nine-mine term and constrained diamond premium, so old datasets reproduce their
+    previous fit exactly.
+
+    In ``ALL8`` mode the nine-mine term is omitted because the 2026-12-07 live version always
+    has eight mines; an all-zero indicator would make the design singular. The diamond
+    multiplier is estimated as the ratio of the unconstrained diamond and bag coefficients,
+    because the all-8 and all-9 new-era samples both reject the legacy 1.18 premium. The
+    constrained 1.18 alternative is still fitted and reported in ``diamond_comparison``.
+
+    Bomb rows are excluded because a bomb pays zero by rule and carries no cell-value
+    information. Rows with unknown payout semantics are excluded as well. Fewer than five
+    usable rows, a non-positive bag coefficient, or a singular design returns ``config=None``
+    with warnings instead of raising.
 
     The fixed/fraction split is resolved directly in per-bet terms, so the returned config has
     zero fixed components and a possibly negative base bet fraction. Money is converted to
     ``float`` only for the least-squares call and converted back to ``Decimal`` in the config.
+
+    The simulator assigns a reward to every safe cell, so the config's ``diamond_probability``
+    should be the unconditional final-board safe-cell rate. Callers can pass that rate with
+    ``diamond_probability``; otherwise the opened-cell rate is used, and all-8 mode warns that
+    it is biased by the player's opening choices.
+
+    Args:
+        dataset: Features derived from the observed games.
+        feature_mode: Feature set to fit; defaults to the legacy nine-mine model.
+        diamond_probability: Optional unconditional safe-cell diamond rate in ``[0, 1]``. When
+            omitted, the opened-reward rate is estimated from ``dataset``.
+
+    Returns:
+        The fitted reward config plus fit statistics, diamond diagnostics, and warnings. A fit
+        that cannot be identified returns ``config=None`` and the reasons in ``warnings``.
+
+    Raises:
+        ValueError: If ``diamond_probability`` is outside ``[0, 1]``.
     """
     usable = [
         game
@@ -176,17 +382,31 @@ def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit 
         warnings.append(f"excluded {missing_rows} {noun} with unknown payout")
 
     defaults = RewardPayoutConfig()
-    diamond_probability, probability_warnings = _estimate_diamond_probability(
+    opened_probability, probability_warnings = _estimate_diamond_probability(
         dataset,
         defaults.diamond_probability,
     )
-    warnings.extend(probability_warnings)
+    if diamond_probability is None:
+        diamond_probability = opened_probability
+        warnings.extend(probability_warnings)
+        if feature_mode is RewardFeatureMode.ALL8:
+            warnings.append(
+                "all8 mode was not given an unconditional final-board diamond rate; using the "
+                "opened-cell rate, which is biased by the player's opening choices"
+            )
+    elif not 0.0 <= diamond_probability <= 1.0:
+        raise ValueError("diamond_probability must be in [0, 1]")
 
     if len(usable) < _MIN_FIT_ROWS:
         warnings.append(
             f"only {len(usable)} usable rows; need at least {_MIN_FIT_ROWS} to fit rewards"
         )
-        return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
+        return RewardConfigFit(
+            config=None,
+            n_obs=len(usable),
+            feature_mode=feature_mode,
+            warnings=warnings,
+        )
 
     unknown_mine_rows = sum(game.mine_count is None for game in usable)
     if unknown_mine_rows:
@@ -211,32 +431,100 @@ def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit 
         payout_values.append(float(game.payout))
     payouts = np.asarray(payout_values, dtype=np.float64)
     ratios = payouts / bets
+    ones = np.ones_like(bags)
+    legacy_bag_equivalent = bags + float(_DIAMOND_MULTIPLIER) * diamonds
 
-    bag_equivalent = bags + float(_DIAMOND_MULTIPLIER) * diamonds
-    design = np.column_stack([np.ones_like(bag_equivalent), bag_equivalent, perfect, mine_nine])
-    coefficients = _least_squares(design, ratios)
-    if coefficients is None:
+    if feature_mode is RewardFeatureMode.ALL8 and np.any(mine_nine):
+        nine_rows = int(mine_nine.sum())
+        noun = "row" if nine_rows == 1 else "rows"
         warnings.append(
-            "reward fit is degenerate: the per-bet design matrix is singular, underdetermined, "
-            "or produced non-finite coefficients"
+            f"all8 mode has no nine-mine term; {nine_rows} usable {noun} are nine-mine and are "
+            "treated like eight-mine rows"
         )
-        return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
 
-    base_coefficient = float(coefficients[0])
-    bag_coefficient = float(coefficients[1])
-    perfect_coefficient = float(coefficients[2])
-    mine_nine_coefficient = float(coefficients[3])
+    if feature_mode is RewardFeatureMode.LEGACY:
+        design = np.column_stack([ones, legacy_bag_equivalent, perfect, mine_nine])
+        coefficients = _least_squares(design, ratios)
+        if coefficients is None:
+            warnings.append(
+                "reward fit is degenerate: the per-bet design matrix is singular, "
+                "underdetermined, or produced non-finite coefficients"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        base_coefficient = float(coefficients[0])
+        bag_coefficient = float(coefficients[1])
+        perfect_coefficient = float(coefficients[2])
+        mine_nine_coefficient = float(coefficients[3])
+        diamond_multiplier = float(_DIAMOND_MULTIPLIER)
+        predicted_ratios = design @ coefficients
+    else:
+        # ALL8: bags and diamonds enter as separate coefficients so their ratio is estimable
+        # without assuming the legacy premium.
+        unconstrained_design = np.column_stack([ones, bags, diamonds, perfect])
+        unconstrained_coefficients = _least_squares(unconstrained_design, ratios)
+        if unconstrained_coefficients is None:
+            warnings.append(
+                "all8 reward fit is degenerate: the unconstrained per-bet design matrix is "
+                "singular, underdetermined, or produced non-finite coefficients"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        base_coefficient = float(unconstrained_coefficients[0])
+        bag_coefficient = float(unconstrained_coefficients[1])
+        diamond_coefficient = float(unconstrained_coefficients[2])
+        perfect_coefficient = float(unconstrained_coefficients[3])
+        if bag_coefficient <= 0.0 or not math.isfinite(diamond_coefficient):
+            warnings.append(
+                f"fitted bag bet fraction is {bag_coefficient:.6g}; the unconstrained "
+                "diamond/bag ratio cannot be formed"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        diamond_multiplier = diamond_coefficient / bag_coefficient
+        if not math.isfinite(diamond_multiplier) or diamond_multiplier <= 0.0:
+            warnings.append(
+                f"fitted diamond multiplier is {diamond_multiplier:.6g}; it must be positive"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        mine_nine_coefficient = 0.0
+        design = np.column_stack([ones, bags + diamond_multiplier * diamonds, perfect])
+        predicted_ratios = design @ np.asarray(
+            [base_coefficient, bag_coefficient, perfect_coefficient]
+        )
 
     if not math.isfinite(bag_coefficient) or bag_coefficient <= 0.0:
         warnings.append(
             f"fitted bag bet fraction is {bag_coefficient:.6g}; a non-positive value cannot "
             "describe observed payouts"
         )
-        return RewardConfigFit(config=None, n_obs=len(usable), warnings=warnings)
+        return RewardConfigFit(
+            config=None,
+            n_obs=len(usable),
+            feature_mode=feature_mode,
+            warnings=warnings,
+        )
 
     rmse, mae, r_squared, mean_payout = _payout_fit_statistics(
         bets,
-        design @ coefficients,
+        predicted_ratios,
         payouts,
     )
 
@@ -265,27 +553,40 @@ def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit 
         warnings.append(
             f"fitted perfect-clear bet fraction is near zero ({perfect_coefficient:.6g})"
         )
-    if mine_nine_coefficient < 0.0:
-        warnings.append(f"fitted nine-mine bet fraction is negative ({mine_nine_coefficient:.6g})")
-    elif abs(mine_nine_coefficient) < _NEAR_ZERO_COEFFICIENT:
-        warnings.append(f"fitted nine-mine bet fraction is near zero ({mine_nine_coefficient:.6g})")
 
-    diagnostic_ratio = _diamond_diagnostic_ratio(bags, diamonds, perfect, mine_nine, ratios)
-    if diagnostic_ratio is not None and not (
-        _DIAMOND_DIAGNOSTIC_MIN <= diagnostic_ratio <= _DIAMOND_DIAGNOSTIC_MAX
-    ):
-        warnings.append(
-            f"unconstrained per-bet diamond/bag coefficient ratio {diagnostic_ratio:.4f} is "
-            f"outside [{_DIAMOND_DIAGNOSTIC_MIN}, {_DIAMOND_DIAGNOSTIC_MAX}]; the constrained "
-            "1.18 diamond multiplier is an approximation"
-        )
+    if feature_mode is RewardFeatureMode.LEGACY:
+        if mine_nine_coefficient < 0.0:
+            warnings.append(
+                f"fitted nine-mine bet fraction is negative ({mine_nine_coefficient:.6g})"
+            )
+        elif abs(mine_nine_coefficient) < _NEAR_ZERO_COEFFICIENT:
+            warnings.append(
+                f"fitted nine-mine bet fraction is near zero ({mine_nine_coefficient:.6g})"
+            )
+
+    diamond_comparison = _diamond_comparison(
+        feature_mode=feature_mode,
+        bags=bags,
+        diamonds=diamonds,
+        perfect=perfect,
+        mine_nine=mine_nine,
+        legacy_bag_equivalent=legacy_bag_equivalent,
+        ratios=ratios,
+        bets=bets,
+        payouts=payouts,
+        fitted_diamond_multiplier=diamond_multiplier,
+        fitted_rmse=rmse,
+        fitted_r_squared=r_squared,
+        warnings=warnings,
+    )
 
     config = RewardPayoutConfig(
+        era="new" if feature_mode is RewardFeatureMode.ALL8 else "legacy",
         base_fixed=Decimal("0"),
         base_bet_fraction=Decimal(str(base_coefficient)),
         bag_fixed=Decimal("0"),
         bag_bet_fraction=Decimal(str(bag_coefficient)),
-        diamond_multiplier=_DIAMOND_MULTIPLIER,
+        diamond_multiplier=Decimal(str(diamond_multiplier)),
         diamond_probability=diamond_probability,
         perfect_clear_bonus_fixed=Decimal("0"),
         perfect_clear_bonus_bet_fraction=Decimal(str(max(0.0, perfect_coefficient))),
@@ -295,9 +596,12 @@ def fit_reward_config(  # noqa: PLR0912, PLR0915 - one linear fit with explicit 
     return RewardConfigFit(
         config=config,
         n_obs=len(usable),
+        feature_mode=feature_mode,
         rmse=rmse,
         mae=mae,
         r_squared=r_squared,
+        diamond_probability_opened=opened_probability,
+        diamond_comparison=diamond_comparison,
         warnings=warnings,
     )
 
@@ -497,9 +801,11 @@ def kelly_bet(
 
 
 __all__ = [
+    "DiamondComparison",
     "ObservedProfitability",
     "ProfitabilityConfig",
     "RewardConfigFit",
+    "RewardFeatureMode",
     "SimulatedProfitability",
     "compute_observed_profitability",
     "fit_reward_config",

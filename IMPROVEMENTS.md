@@ -20,11 +20,13 @@ prioritized by the user later.
 ## Solver
 - **All-8 live refit is partially done.** The live rule changed to exactly 8 mines on
   2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is now `(1.0, 0.0)`, the exact fallback uses
-  `mine_count=8`, and the 103-game all-8 generator fit now selects H8 (`niko generator-audit`).
-  The new-era payout fit, H8-aware live belief, first-click tournament, and `TARGET_MEAN_NET`
-  still come from the legacy all-9/H6 sample. Do not treat the current Session target or live
-  probabilities as valid for all-8 play; refit after more new sample. Historical recordings and
-  stored games still contain both counts.
+  `mine_count=8`, the 103-game all-8 generator fit selects H8 (`niko generator-audit`), and the
+  all-8 payout config now exists (`NEW_ERA_ALL8_REWARD_CONFIG`, `--payout-mode all8`). The
+  H8-aware live belief, first-click tournament, and `TARGET_MEAN_NET` still come from the legacy
+  all-9/H6 sample, and the live solver default intentionally still uses the all-9 config. Do not
+  treat the current Session target or live probabilities as valid for all-8 play; the strategy
+  stage must select the new config explicitly. Historical recordings and stored games still
+  contain both counts.
 
 - **Fully revealed boards.** A board with zero hidden cells currently raises
   `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed
@@ -193,9 +195,16 @@ prioritized by the user later.
 
 - **Real data is local, not in the repo.** Payout/generator fits are unstable on 31 non-bomb
   wins; the report warnings matter. The public repo has no dataset.
-- **Per-bet fit is constrained and approximate.** The model uses a fixed 1.18 diamond multiplier;
-  the sample diagnostic ratio is ~1.32. Small-sample warnings and the negative base are real and
-  must be read before treating EV/hour as final.
+- **Per-bet fit is constrained and approximate.** The legacy model uses a fixed 1.18 diamond
+  multiplier; the old sample diagnostic ratio is ~1.32. The new all-8 mode estimates the
+  multiplier (3.92, bootstrap 95% CI 3.77–4.15) from only 13 winning-row diamonds, and the all-9
+  new-era sample independently gives ~4.0. This conflicts with the developer's 16.7%–20%
+  statement and needs more independent data before live use. Small-sample warnings and the
+  negative base are real and must be read before treating EV/hour as final. The all-8 config now
+  stores the unconditional final-board safe-cell diamond rate, 36/2060 (1.7476%), because the
+  simulator samples every safe cell. The opened-cell rate, 16/1192 (1.3422%), is biased by
+  opening choices and remains only a secondary audit diagnostic. Legacy mode still uses its
+  opened-cell convention so old fits stay unchanged.
 - **Sample EV is negative.** Observed mean net is about -12.5k/game at ~22k average bet. On the
   verified 131 boards, the best H5 EVGreedyCashOut is about -7.6k/game (-152k/hour at 20/h);
   the payout fit still has a small-sample warning. This is a sample estimate, not a proof about

@@ -7,6 +7,7 @@ import pytest
 from niko_sweeper.analytics.features import FeatureDataset, GameEndReason, GameFeatures
 from niko_sweeper.analytics.profitability import (
     ProfitabilityConfig,
+    RewardFeatureMode,
     compute_observed_profitability,
     fit_reward_config,
     kelly_bet,
@@ -36,6 +37,20 @@ KNOWN_REWARDS = RewardPayoutConfig(
     perfect_clear_bonus_bet_fraction=Decimal("0.3"),
     mine_count_9_bonus_fixed=Decimal("0"),
     mine_count_9_bonus_bet_fraction=Decimal("0.35"),
+)
+
+ALL8_REWARDS = RewardPayoutConfig(
+    era="new",
+    base_fixed=Decimal("0"),
+    base_bet_fraction=Decimal("-0.08"),
+    bag_fixed=Decimal("0"),
+    bag_bet_fraction=Decimal("0.11"),
+    diamond_multiplier=Decimal("2.5"),
+    diamond_probability=0.2,
+    perfect_clear_bonus_fixed=Decimal("0"),
+    perfect_clear_bonus_bet_fraction=Decimal("0.4"),
+    mine_count_9_bonus_fixed=Decimal("0"),
+    mine_count_9_bonus_bet_fraction=Decimal("0"),
 )
 
 
@@ -146,6 +161,40 @@ def config_rows(count: int, config: RewardPayoutConfig, seed: int = 42) -> list[
     return rows
 
 
+def all8_rows(
+    count: int,
+    config: RewardPayoutConfig = ALL8_REWARDS,
+    seed: int = 7,
+) -> list[GameFeatures]:
+    rng = random.Random(seed)
+    rows: list[GameFeatures] = []
+    total_safe = CELL_COUNT - 8
+    for index in range(count):
+        bet = Decimal(str(round(rng.uniform(100.0, 5000.0), 2)))
+        perfect_clear = index % 3 == 0
+        opened_safe = total_safe if perfect_clear else rng.randint(4, total_safe - 1)
+        diamonds = sum(rng.random() < config.diamond_probability for _ in range(opened_safe))
+        payout = expected_payout(
+            config,
+            bet=bet,
+            mine_count=8,
+            perfect_clear=perfect_clear,
+            opened_safe=opened_safe,
+            diamonds=diamonds,
+        )
+        rows.append(
+            make_win_features(
+                bet=bet,
+                payout=payout,
+                mine_count=8,
+                perfect_clear=perfect_clear,
+                opened_safe=opened_safe,
+                diamonds=diamonds,
+            )
+        )
+    return rows
+
+
 def test_fit_reward_config_recovers_known_parameters() -> None:
     rows = config_rows(120, KNOWN_REWARDS)
     result = fit_reward_config(FeatureDataset(games=tuple(rows)))
@@ -161,10 +210,123 @@ def test_fit_reward_config_recovers_known_parameters() -> None:
     assert float(result.config.perfect_clear_bonus_bet_fraction) == pytest.approx(0.3, abs=1e-9)
     assert result.config.mine_count_9_bonus_fixed == Decimal("0")
     assert float(result.config.mine_count_9_bonus_bet_fraction) == pytest.approx(0.35, abs=1e-9)
+    assert result.feature_mode is RewardFeatureMode.LEGACY
+    assert result.diamond_comparison is not None
+    assert result.diamond_comparison.preferred == "constrained"
     assert result.r_squared is not None
     assert result.r_squared > 0.999
     assert result.rmse is not None
     assert result.rmse < 1e-6
+
+
+def test_all8_dataset_is_singular_in_legacy_mode_but_fits_in_all8_mode() -> None:
+    rows = all8_rows(80)
+
+    legacy = fit_reward_config(FeatureDataset(games=tuple(rows)))
+    assert legacy.config is None
+    assert any("degenerate" in warning for warning in legacy.warnings)
+
+    all8 = fit_reward_config(
+        FeatureDataset(games=tuple(rows)),
+        feature_mode=RewardFeatureMode.ALL8,
+    )
+    assert all8.config is not None
+    assert all8.feature_mode is RewardFeatureMode.ALL8
+    assert not any("degenerate" in warning for warning in all8.warnings)
+
+
+def test_all8_fit_recovers_known_coefficients_and_constrained_diagnostic() -> None:
+    rows = all8_rows(160)
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(rows)),
+        feature_mode=RewardFeatureMode.ALL8,
+    )
+
+    assert result.config is not None
+    assert result.config.era == "new"
+    assert float(result.config.base_bet_fraction) == pytest.approx(-0.08, abs=1e-9)
+    assert float(result.config.bag_bet_fraction) == pytest.approx(0.11, abs=1e-9)
+    assert float(result.config.diamond_multiplier) == pytest.approx(2.5, abs=1e-9)
+    assert float(result.config.perfect_clear_bonus_bet_fraction) == pytest.approx(0.4, abs=1e-9)
+    assert result.config.mine_count_9_bonus_fixed == Decimal("0")
+    assert result.config.mine_count_9_bonus_bet_fraction == Decimal("0")
+    assert result.r_squared is not None and result.r_squared > 0.999
+    assert result.rmse is not None and result.rmse < 1e-6
+
+    comparison = result.diamond_comparison
+    assert comparison is not None
+    assert comparison.constrained_multiplier == pytest.approx(1.18)
+    assert comparison.unconstrained_multiplier == pytest.approx(2.5, abs=1e-9)
+    assert comparison.preferred == "unconstrained"
+    assert comparison.unconstrained_ratio_ci_low is not None
+    assert comparison.unconstrained_ratio_ci_high is not None
+    assert (
+        comparison.unconstrained_ratio_ci_low
+        <= comparison.unconstrained_multiplier
+        <= comparison.unconstrained_ratio_ci_high
+    )
+
+
+def test_all8_config_preserves_decimal_money_and_zero_mine9_bonus() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(60))),
+        feature_mode=RewardFeatureMode.ALL8,
+    )
+
+    assert result.config is not None
+    config = result.config
+    assert isinstance(config.base_bet_fraction, Decimal)
+    assert isinstance(config.bag_bet_fraction, Decimal)
+    assert isinstance(config.diamond_multiplier, Decimal)
+    assert isinstance(config.perfect_clear_bonus_bet_fraction, Decimal)
+    assert config.mine_count_bonus(Decimal("1000"), 8) == Decimal("0")
+    assert config.mine_count_bonus(Decimal("1000"), 9) == Decimal("0")
+
+
+def test_all8_fit_uses_supplied_unconditional_diamond_probability() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(60))),
+        feature_mode=RewardFeatureMode.ALL8,
+        diamond_probability=0.75,
+    )
+
+    assert result.config is not None
+    assert result.config.diamond_probability == pytest.approx(0.75)
+    assert result.diamond_probability_opened is not None
+    assert result.diamond_probability_opened != pytest.approx(0.75)
+    assert not any("opened-cell rate, which is biased" in warning for warning in result.warnings)
+
+
+def test_all8_fit_without_override_warns_the_opened_rate_is_biased() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(60))),
+        feature_mode=RewardFeatureMode.ALL8,
+    )
+
+    assert result.config is not None
+    assert any("opened-cell rate, which is biased" in warning for warning in result.warnings)
+
+
+def test_fit_reward_config_rejects_invalid_diamond_probability() -> None:
+    with pytest.raises(ValueError, match="diamond_probability"):
+        fit_reward_config(
+            FeatureDataset(games=tuple(all8_rows(60))),
+            feature_mode=RewardFeatureMode.ALL8,
+            diamond_probability=1.1,
+        )
+
+
+def test_all8_fit_warns_when_diamond_multiplier_conflicts_with_legacy_prior() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(120))),
+        feature_mode=RewardFeatureMode.ALL8,
+    )
+
+    assert result.config is not None
+    assert float(result.config.diamond_multiplier) > 1.20
+    assert any(
+        "outside the legacy" in warning and "16.7%-20%" in warning for warning in result.warnings
+    )
 
 
 def test_fit_reward_config_estimates_diamond_probability() -> None:

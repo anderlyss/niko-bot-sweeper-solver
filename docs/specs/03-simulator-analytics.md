@@ -270,19 +270,59 @@ Candidate models, compared by fit and residual structure:
 5. **Per-bet.** `payout/bet ~ bags + diamonds + perfect_clear`; reported as a diagnostic because
    its response variable is not comparable by BIC with payout models.
 
-The **fitted per-bet model** from `fit_reward_config` is the model used for simulation:
+The **fitted per-bet model** from `fit_reward_config` is the model used for simulation. It has
+two explicit **feature modes**; the mode is part of the fit result and the report manifest:
 
 ```
-payout = bet * max(0, base + bag_fraction * (bags + 1.18 * diamonds)
+payout = bet * max(0, base + bag_fraction * (bags + diamond_multiplier * diamonds)
                       + perfect_bonus * perfect_clear
-                      + mine9_bonus * [mine_count == 9])
+                      + mine9_bonus * [mine_count == 9])   # legacy mode only
 ```
+
+- **`legacy` (default).** Includes the `[mine_count == 9]` term and fixes
+  `diamond_multiplier = 1.18` within `[1.167, 1.20]`. This reproduces the old hardened-era fits
+  exactly, including the legacy all-9 datasets. The unconstrained per-bet bags/diamonds ratio is
+  still reported as a diagnostic and warned when it leaves the band.
+- **`all8`.** For the 2026-12-07 version, which always has eight mines. The nine-mine indicator
+  is omitted because an all-zero column makes the design singular, and `mine9_bonus` is zero.
+  The diamond multiplier is estimated as the ratio of the unconstrained diamond and bag
+  coefficients because the new-era data reject 1.18. The constrained 1.18 alternative is still
+  fitted and reported in `diamond_comparison`; the fit warns when the estimated multiplier
+  conflicts with the developer's 16.7%–20% prior.
 
 `base` may be negative because an early cash-out can pay less than the bet; it is paid on a
 cash-out or perfect clear, never on a bomb. The nine-mine bonus is paid on a cash-out or perfect
-clear; a bomb pays 0. The diamond multiplier is constrained to the developer's 1.18 middle
-(within `[1.167, 1.20]`); the unconstrained per-bet bags/diamonds diagnostic is reported and
-warned when it falls outside that band. The config also stores the observed diamond probability.
+clear; a bomb pays 0. The config also stores the observed diamond probability, estimated over
+opened safe cells (the existing convention; the all-safe final-board rate is reported as a
+caveat).
+
+**All-8 fit (2026-12-07).** 103 games, exactly 8 mines: 53 non-bomb wins (39 cash-outs, 14
+perfect clears) and 50 excluded bombs. Fitted with `feature_mode=all8`:
+
+| Term | Value |
+|---|---:|
+| base bet fraction | −0.05030675 |
+| bag bet fraction | 0.09356727 |
+| diamond multiplier | **3.92293272** |
+| diamond probability (all safe cells) | 0.01747573 = 36/2060 |
+| diamond probability (opened, audit) | 0.01342282 = 16/1192 |
+| perfect-clear bonus bet fraction | 0.13167075 |
+| mine9 bonus | 0 (not modelled) |
+
+The config uses the unconditional final-board safe-cell rate because the simulator samples every
+safe cell when it assigns rewards (`generator.py`). The opened-cell rate is kept as a secondary
+audit only: it is biased by the player's opening choices. Verified from the 103-game DB: 824
+mines, 2884 total cells, 1192 revealed + 868 post-loss = 2060 safe cells, 36 diamonds; opened
+safe cells are 1192 with 16 diamonds.
+
+Fit statistics in payout space: R² 0.99983, RMSE 321.32, MAE 181.61. The unconstrained
+diamond/bag ratio is 3.9229 with a seeded bootstrap 95% CI of 3.769–4.154; the constrained 1.18
+alternative has R² 0.99146 and RMSE 2261.11. Only 13 diamonds occur in the winning rows, so the
+multiplier is a small-sample estimate. The conflict with the documented 1.167–1.20 premium is a
+real data finding, not hidden: the all-9 new-era fit is also near 4.0, while the legacy hardened
+era was 1.18. The fitted all-8 config is stored separately as `NEW_ERA_ALL8_REWARD_CONFIG`;
+`NEW_ERA_REWARD_CONFIG` (all-9) and the default legacy fit remain available and unchanged. The
+live default is not switched here; a later strategy/live stage must select it explicitly.
 
 Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a cell-reward
 formula; they are counted in `excluded_bomb_rows`. OLS candidates below are exploratory
@@ -292,7 +332,9 @@ provided; the resolved bet is written to the manifest.
 Constraints and checks:
 
 - Diamond premium is estimated separately for the fixed and bet-scaled components; report both
-  and warn when they disagree. Reject values outside `[1.167, 1.20]` or explain the discrepancy.
+  and warn when they disagree. In legacy mode reject values outside `[1.167, 1.20]` or explain
+  the discrepancy; in all-8 mode report the constrained and unconstrained multipliers side by
+  side and warn when the fitted value conflicts with the documented prior.
 - If data spans game versions, add a version or time indicator so the "general gain increased"
   change is not smeared into the coefficients.
 - Bet is bounded to `[100, 30000]`; any policy (fixed or Kelly) is clipped to these bounds.
@@ -347,11 +389,26 @@ selection and comparable distances. The desktop Analytics screen still calls the
 comparison. The dedicated `niko generator-audit` command writes the fuller structural audit
 described above.
 
+`niko report --payout-mode all8` fits the eight-mine reward model (and prints the constrained
+vs unconstrained diamond diagnostic). The default remains `legacy`, so old datasets and the
+desktop Analytics screen keep the old fit. The reproducible 2026-12-07 payout artifact is:
+
+```bash
+uv run niko report --jsonl data/games_2026-12-07.jsonl \
+  --out data/reports/payout_2026-12-07 --payout-mode all8 --generator-era new \
+  --simulations 500 --seed 0
+```
+
+It writes `report.md`, `manifest.json`, and charts under `data/reports/payout_2026-12-07/`
+(git-ignored).
+
 ## Testing
 
 - Unit tests for each payout parser and candidate model on synthetic data with known
   coefficients; physically valid feature rows (`bags + diamonds == opened_safe`; perfect clear
-  only at a full clear).
+  only at a full clear). Synthetic all-8 rows must be singular in legacy mode but recover the
+  known base/bag/perfect coefficients in all-8 mode without a nine-mine column; the legacy
+  all-9 constants are a regression test.
 - Simulator determinism with fixed seed; statistical sanity (empirical frequencies converge to
   analytic probabilities on toy boards); a zero opens only itself, and `CLEAR_SET` opens exactly
   the 3 clear cells without neighbours; cash-out, bomb, and perfect-clear end reasons all

@@ -17,7 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from niko_sweeper import __version__
 from niko_sweeper.analytics.dataset import dataset_fingerprint
-from niko_sweeper.analytics.features import FeatureDataset, GameEndReason
+from niko_sweeper.analytics.features import (
+    FeatureDataset,
+    GameEndReason,
+    all_safe_diamond_probability,
+    all_safe_reward_counts,
+)
 from niko_sweeper.analytics.generator_fitting import (
     GeneratorEra,
     GeneratorFitReport,
@@ -32,9 +37,11 @@ from niko_sweeper.analytics.payout import (
     predict_payout,
 )
 from niko_sweeper.analytics.profitability import (
+    DiamondComparison,
     ObservedProfitability,
     ProfitabilityConfig,
     RewardConfigFit,
+    RewardFeatureMode,
     SimulatedProfitability,
     compute_observed_profitability,
     fit_reward_config,
@@ -75,6 +82,7 @@ class ReportConfig(BaseModel):
     generator_hypothesis: GeneratorHypothesis | None = None
     generator_era: GeneratorEra = "legacy"
     generator_simulations: int = Field(default=100, ge=1)
+    payout_mode: RewardFeatureMode = RewardFeatureMode.LEGACY
 
     @field_validator("bet", mode="before")
     @classmethod
@@ -381,6 +389,63 @@ def _section_dataset(ctx: _ReportContext) -> str:
     return "\n".join(lines)
 
 
+def _diamond_comparison_lines(comparison: DiamondComparison) -> list[str]:
+    """Render the constrained-versus-unconstrained diamond diagnostic as a table."""
+    unconstrained = (
+        "n/a"
+        if comparison.unconstrained_multiplier is None
+        else (f"{comparison.unconstrained_multiplier:.4f}")
+    )
+    if (
+        comparison.unconstrained_ratio_ci_low is not None
+        and comparison.unconstrained_ratio_ci_high is not None
+    ):
+        unconstrained += (
+            f" (bootstrap 95% CI {comparison.unconstrained_ratio_ci_low:.3f} to "
+            f"{comparison.unconstrained_ratio_ci_high:.3f})"
+        )
+    return [
+        "### Diamond multiplier comparison",
+        "",
+        "| Model | Multiplier | R-squared | RMSE | Preferred |",
+        "|---|---:|---:|---:|---:|",
+        f"| constrained | {comparison.constrained_multiplier:.4f} | "
+        f"{_format_optional(comparison.constrained_r_squared)} | "
+        f"{_format_optional(comparison.constrained_rmse)} | "
+        f"{'yes' if comparison.preferred == 'constrained' else ''} |",
+        f"| unconstrained | {unconstrained} | "
+        f"{_format_optional(comparison.unconstrained_r_squared)} | "
+        f"{_format_optional(comparison.unconstrained_rmse)} | "
+        f"{'yes' if comparison.preferred == 'unconstrained' else ''} |",
+    ]
+
+
+def _format_optional(value: float | None, digits: int = 4) -> str:
+    return "n/a" if value is None else f"{value:.{digits}f}"
+
+
+def _diamond_probability_audit_lines(ctx: _ReportContext) -> list[str]:
+    """Show the unconditional safe-cell rate beside the opened-cell audit rate."""
+    all_diamonds, all_cells = all_safe_reward_counts(ctx.games)
+    opened_cells = sum(game.opened_safe for game in ctx.dataset.games)
+    opened_diamonds = sum(game.diamonds for game in ctx.dataset.games)
+    lines = ["Diamond-probability audit:"]
+    if all_cells:
+        lines.append(
+            f"- all safe cells: {all_diamonds}/{all_cells} = {all_diamonds / all_cells:.6f}"
+        )
+    else:
+        lines.append("- all safe cells: n/a")
+    if opened_cells:
+        lines.append(
+            f"- opened cells (secondary): {opened_diamonds}/{opened_cells} = "
+            f"{opened_diamonds / opened_cells:.6f}"
+        )
+    else:
+        lines.append("- opened cells (secondary): n/a")
+    return lines
+
+
 def _section_payout(ctx: _ReportContext) -> str:
     best = _best_candidate(ctx.payout)
     lines = [
@@ -393,15 +458,22 @@ def _section_payout(ctx: _ReportContext) -> str:
         lines.append("No reward config could be fitted.")
     else:
         config = ctx.reward.config
+        mine_term = (
+            " + mine9_bonus * [mine_count == 9]"
+            if ctx.reward.feature_mode is RewardFeatureMode.LEGACY
+            else ""
+        )
         lines.extend(
             [
+                f"- Feature mode: `{ctx.reward.feature_mode.value}`",
                 f"- Fit observations: {ctx.reward.n_obs}",
                 f"- RMSE (payout space): {ctx.reward.rmse}",
                 f"- MAE (payout space): {ctx.reward.mae}",
                 f"- R-squared: {ctx.reward.r_squared}",
                 "",
-                "Per-bet model: `payout / bet ~ base + bag_fraction * (bags + 1.18 * diamonds) "
-                "+ perfect_bonus * perfect_clear + mine9_bonus * [mine_count == 9]`",
+                f"Per-bet model: `payout / bet ~ base + bag_fraction * (bags + "
+                f"{config.diamond_multiplier} * diamonds) + perfect_bonus * perfect_clear"
+                f"{mine_term}`",
                 "",
                 "| Parameter | Value |",
                 "|---|---:|",
@@ -417,6 +489,9 @@ def _section_payout(ctx: _ReportContext) -> str:
                 f"| mine_count_9_bonus_bet_fraction | {config.mine_count_9_bonus_bet_fraction} |",
             ]
         )
+        lines.extend(["", *_diamond_probability_audit_lines(ctx)])
+        if ctx.reward.diamond_comparison is not None:
+            lines.extend(["", *_diamond_comparison_lines(ctx.reward.diamond_comparison)])
         if ctx.reward.warnings:
             lines.extend(["", "Reward-fit warnings: " + "; ".join(ctx.reward.warnings)])
 
@@ -567,6 +642,7 @@ def _markdown(ctx: _ReportContext, chart_paths: Sequence[Path]) -> str:
         f"- Seed: {ctx.config.seed}",
         f"- Games per hour: {ctx.config.games_per_hour}",
         f"- Bet: {ctx.config.bet}",
+        f"- Payout feature mode: `{ctx.config.payout_mode.value}`",
         "",
         "## Executive summary",
         "",
@@ -630,7 +706,16 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
 
     payout_report = fit_payout_models(dataset)
     warnings.extend(payout_report.warnings)
-    reward_fit = fit_reward_config(dataset)
+    diamond_probability = (
+        all_safe_diamond_probability(games)
+        if config.payout_mode is RewardFeatureMode.ALL8
+        else None
+    )
+    reward_fit = fit_reward_config(
+        dataset,
+        feature_mode=config.payout_mode,
+        diamond_probability=diamond_probability,
+    )
     warnings.extend(reward_fit.warnings)
 
     observed: ObservedProfitability | None = None

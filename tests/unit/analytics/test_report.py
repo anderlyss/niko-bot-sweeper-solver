@@ -16,6 +16,7 @@ from niko_sweeper.analytics.dataset import (
 from niko_sweeper.analytics.features import FeatureDataset, GameEndReason
 from niko_sweeper.analytics.generator_fitting import ObservedBoard
 from niko_sweeper.analytics.payout import fit_payout_models
+from niko_sweeper.analytics.profitability import RewardFeatureMode
 from niko_sweeper.analytics.report import (
     ReportConfig,
     _generator_section,
@@ -96,8 +97,10 @@ def make_win_game(
     *,
     with_payout: bool = True,
     bet: Decimal | None = None,
+    mine_count: int | None = None,
 ) -> Game:
-    mine_count = 8 if index % 2 == 0 else 9
+    if mine_count is None:
+        mine_count = 8 if index % 2 == 0 else 9
     total_safe = CELL_COUNT - mine_count
     perfect = index % 3 == 0
     opened_safe = total_safe if perfect else min(6 + 2 * index, total_safe - 1)
@@ -486,3 +489,27 @@ def test_report_default_bet_tie_uses_median(tmp_path: Path) -> None:
 
     assert any("using observed modal bet 3000" in warning for warning in result.warnings)
     assert manifest["config"]["bet"] == "3000"
+
+
+def test_build_report_all8_payout_mode(tmp_path: Path) -> None:
+    games = [make_win_game(index, mine_count=8) for index in range(8)]
+    games += [make_loss_game(20)]
+    config = ReportConfig(
+        out_dir=tmp_path / "all8-report",
+        simulations=5,
+        seed=3,
+        generator_simulations=5,
+        payout_mode=RewardFeatureMode.ALL8,
+    )
+
+    result = build_report(games, config)
+    markdown = result.markdown_path.read_text(encoding="utf-8")
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+
+    assert "Feature mode: `all8`" in markdown
+    assert "Diamond multiplier comparison" in markdown
+    assert "Diamond-probability audit:" in markdown
+    assert "all safe cells:" in markdown
+    assert "opened cells (secondary):" in markdown
+    assert "mine_count_9_bonus_bet_fraction | 0" in markdown
+    assert manifest["config"]["payout_mode"] == "all8"

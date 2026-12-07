@@ -59,18 +59,33 @@ def version() -> None:
 
 
 @app.command()
-def analyze(
+def analyze(  # noqa: PLR0915 - CLI prints several tables
     jsonl: JsonlOption = None,
     db: DbOption = None,
     games_per_hour: Annotated[
         int, typer.Option("--games-per-hour", min=1, help="Games played per hour.")
     ] = 20,
+    payout_mode: Annotated[
+        Literal["legacy", "all8"],
+        typer.Option(
+            "--payout-mode",
+            help=(
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
+                "'all8' (eight-mine data, estimated diamond multiplier)."
+            ),
+        ),
+    ] = "legacy",
 ) -> None:
     """Summarize a dataset, payout fit, and observed profitability."""
-    from niko_sweeper.analytics.features import FeatureDataset  # noqa: PLC0415
+    from niko_sweeper.analytics.features import (  # noqa: PLC0415
+        FeatureDataset,
+        all_safe_diamond_probability,
+    )
     from niko_sweeper.analytics.payout import fit_payout_models  # noqa: PLC0415
     from niko_sweeper.analytics.profitability import (  # noqa: PLC0415
+        RewardFeatureMode,
         compute_observed_profitability,
+        fit_reward_config,
     )
 
     games = _load_or_exit(jsonl, db)
@@ -107,6 +122,41 @@ def analyze(
         payout_table.add_row("Diamond premium", str(best.diamond_premium))
     console.print(payout_table)
     for warning in payout.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+    mode = RewardFeatureMode(payout_mode)
+    diamond_probability = (
+        all_safe_diamond_probability(games) if mode is RewardFeatureMode.ALL8 else None
+    )
+    reward = fit_reward_config(
+        dataset,
+        feature_mode=mode,
+        diamond_probability=diamond_probability,
+    )
+    reward_table = Table(title=f"Reward config ({mode.value})")
+    reward_table.add_column("Field")
+    reward_table.add_column("Value", justify="right")
+    reward_table.add_row("Fit observations", str(reward.n_obs))
+    if reward.config is None:
+        reward_table.add_row("Config", "not fitted")
+    else:
+        config = reward.config
+        reward_table.add_row("base_bet_fraction", str(config.base_bet_fraction))
+        reward_table.add_row("bag_bet_fraction", str(config.bag_bet_fraction))
+        reward_table.add_row("diamond_multiplier", str(config.diamond_multiplier))
+        reward_table.add_row("diamond_probability", f"{config.diamond_probability:.6f}")
+        reward_table.add_row(
+            "perfect_clear_bonus_bet_fraction",
+            str(config.perfect_clear_bonus_bet_fraction),
+        )
+        reward_table.add_row(
+            "mine_count_9_bonus_bet_fraction",
+            str(config.mine_count_9_bonus_bet_fraction),
+        )
+        reward_table.add_row("R-squared", str(reward.r_squared))
+        reward_table.add_row("RMSE (payout space)", str(reward.rmse))
+    console.print(reward_table)
+    for warning in reward.warnings:
         console.print(f"[yellow]Warning:[/yellow] {warning}")
 
     if any(game.payout_known for game in dataset.games):
@@ -166,8 +216,19 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             ),
         ),
     ] = "legacy",
+    payout_mode: Annotated[
+        Literal["legacy", "all8"],
+        typer.Option(
+            "--payout-mode",
+            help=(
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
+                "'all8' (eight-mine data, estimated diamond multiplier)."
+            ),
+        ),
+    ] = "legacy",
 ) -> None:
     """Write a reproducible Markdown report, charts, and manifest."""
+    from niko_sweeper.analytics.profitability import RewardFeatureMode  # noqa: PLC0415
     from niko_sweeper.analytics.report import (  # noqa: PLC0415
         ReportConfig,
         build_report,
@@ -183,6 +244,7 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             seed=seed,
             generator_hypothesis=generator_hypothesis,
             generator_era=generator_era,
+            payout_mode=RewardFeatureMode(payout_mode),
         )
         result = build_report(games, config)
     except (OSError, ValueError) as exc:
@@ -882,15 +944,30 @@ def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public in
         typer.Option("--pimc-max-steps", min=1, help="Rollout step cap per PIMC world."),
     ] = 24,
     games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
+    payout_mode: Annotated[
+        Literal["legacy", "all8"],
+        typer.Option(
+            "--payout-mode",
+            help=(
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
+                "'all8' (eight-mine data, estimated diamond multiplier)."
+            ),
+        ),
+    ] = "legacy",
 ) -> None:
     """Compare H6 baseline, H6-aware belief play, PIMC lookahead, and the oracle."""
-    from niko_sweeper.analytics.features import FeatureDataset, GameEndReason  # noqa: PLC0415
+    from niko_sweeper.analytics.features import (  # noqa: PLC0415
+        FeatureDataset,
+        GameEndReason,
+        all_safe_diamond_probability,
+    )
     from niko_sweeper.analytics.generator_fitting import (  # noqa: PLC0415
         ObservedBoard,
         laplace_mine_prior,
     )
     from niko_sweeper.analytics.profitability import (  # noqa: PLC0415
         ProfitabilityConfig,
+        RewardFeatureMode,
         compute_observed_profitability,
         fit_reward_config,
         simulate_profitability,
@@ -920,7 +997,15 @@ def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public in
 
     games = _load_or_exit(jsonl, db)
     dataset = FeatureDataset.from_games(games)
-    reward_fit = fit_reward_config(dataset)
+    mode = RewardFeatureMode(payout_mode)
+    diamond_probability = (
+        all_safe_diamond_probability(games) if mode is RewardFeatureMode.ALL8 else None
+    )
+    reward_fit = fit_reward_config(
+        dataset,
+        feature_mode=mode,
+        diamond_probability=diamond_probability,
+    )
     if reward_fit.config is None:
         _fail("could not fit a reward config; strategy comparison needs known payouts")
     reward_config = reward_fit.config

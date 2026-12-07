@@ -311,6 +311,28 @@ statistical model, not a confirmed original algorithm.
 legacy H5/H6 selection unchanged; audit artifact reproducible from fixed seeds; ruff, mypy and
 the fast suite pass.
 
+## Stage 5.14 — All-8 payout model (2026-12-07)
+
+The live version always has eight mines, so the all-9 per-bet reward fit does not apply. Add an
+explicit `legacy|all8` reward feature mode that omits the unidentifiable nine-mine column on
+all-8 data, keep both old configs as legacy, fit the new all-8 config, and make the fit
+reproducible from the report/CLI. Do not switch the live default in this stage.
+
+**Status:** implemented. 103 games, 53 non-bomb wins (39 cash-outs, 14 perfect clears), 50 bombs
+excluded. `fit_reward_config(..., feature_mode=all8)` gives base −0.05031, bag fraction 0.09357,
+diamond multiplier 3.92293, diamond probability 0.01747573 (36/2060 all safe cells; opened
+16/1192 is the secondary audit), perfect bonus 0.13167, mine9 bonus 0; R² 0.99983, RMSE 321.32,
+MAE 181.61. The unconstrained diamond/bag ratio is 3.9229 (seeded bootstrap 95% CI 3.769–4.154)
+versus constrained 1.18 with R² 0.99146 and RMSE 2261.11. Only 13 diamonds occur in the winning
+rows, so the multiplier is a small-sample estimate that conflicts with the documented 1.167–1.20
+premium but agrees with the all-9 new-era estimate near 4.0. `NEW_ERA_ALL8_REWARD_CONFIG` is
+separate from `NEW_ERA_REWARD_CONFIG`; legacy and all-9 fits are unchanged. `niko report
+--payout-mode all8` writes `data/reports/payout_2026-12-07/`.
+
+**Acceptance:** synthetic all-8 recovery without a singular mine9 column; zero all-8 mine9 bonus
+with Decimal money; legacy fit regression; diamond diagnostic and small-sample warnings; report
+artifact reproducible; ruff, mypy, and the fast suite pass.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:

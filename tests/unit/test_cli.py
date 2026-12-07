@@ -331,3 +331,43 @@ def test_strategy_command_runs_pimc_lookahead(tmp_path: Path) -> None:
     assert "PIMC headroom" in result.output
     assert "Verdict (PIMC)" in result.output
     assert "not the exact optimal POMDP" in result.output
+
+
+def write_all8_games(path: Path) -> None:
+    revealed = (5, 8, 11, 14, 17, 20, 20, 7)
+    games = [
+        make_fitted_win_game(index, mines=8, revealed=count) for index, count in enumerate(revealed)
+    ]
+    games += [make_loss_game(20), make_loss_game(21)]
+    path.write_text(
+        "\n".join(game.model_dump_json() for game in games) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_report_command_runs_all8_payout_mode(tmp_path: Path) -> None:
+    path = tmp_path / "all8.jsonl"
+    out_dir = tmp_path / "all8-report"
+    write_all8_games(path)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "report",
+            "--jsonl",
+            str(path),
+            "--out",
+            str(out_dir),
+            "--payout-mode",
+            "all8",
+            "--simulations",
+            "2",
+            "--seed",
+            "1",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    markdown = (out_dir / "report.md").read_text(encoding="utf-8")
+    assert "Feature mode: `all8`" in markdown
+    assert "Diamond multiplier comparison" in markdown
