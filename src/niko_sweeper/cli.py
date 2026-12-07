@@ -882,6 +882,169 @@ def h6_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     console.print(f"Report: {out / 'report.md'}")
 
 
+@app.command("h8-pilot")
+def h8_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public interface
+    boards: Annotated[
+        int,
+        typer.Option("--boards", min=1, help="Number of paired generated boards."),
+    ] = 2_000,
+    variants: Annotated[
+        str,
+        typer.Option(
+            "--variants",
+            help=("Comma-separated variants: h8_aware_200,h8_aware_1000,h8_ev_200,h8_ev_1000."),
+        ),
+    ] = "h8_aware_200,h8_aware_1000,h8_ev_200,h8_ev_1000",
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", min=1, help="Worker processes; default: all CPU cores."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_207,
+    bet: Annotated[
+        Decimal,
+        typer.Option("--bet", help="Fixed bet; default: 25000."),
+    ] = Decimal("25000"),
+    first_click: Annotated[
+        str,
+        typer.Option("--first-click", help="First click as COL,ROW; default: 3,3."),
+    ] = "3,3",
+    burn_in: Annotated[
+        int,
+        typer.Option("--burn-in", min=0, help="MCMC burn-in per chain."),
+    ] = 500,
+    thinning: Annotated[
+        int,
+        typer.Option("--thinning", min=1, help="Keep every k-th post-burn-in state."),
+    ] = 5,
+    chains: Annotated[
+        int,
+        typer.Option("--chains", min=1, help="Independent MCMC chains."),
+    ] = 4,
+    games_per_hour: Annotated[
+        int, typer.Option("--games-per-hour", min=1, help="Games played per hour.")
+    ] = 20,
+    soft_mine_edge_lambda: Annotated[
+        float,
+        typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
+    ] = 0.45,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Directory for results.json and report.md."),
+    ] = Path("data/reports/strategy_h8_2026-12-07"),
+) -> None:
+    """Compare H8-aware and H8 EV strategies on the same paired all-8 boards."""
+    from niko_sweeper.analytics.h8_pilot import (  # noqa: PLC0415
+        H8PilotConfig,
+        default_workers,
+        result_to_dict,
+        result_to_markdown,
+        run_h8_pilot,
+    )
+    from niko_sweeper.analytics.new_era import (  # noqa: PLC0415
+        NEW_ERA_ALL8_REWARD_CONFIG,
+    )
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    parsed_variants = tuple(part.strip() for part in variants.split(",") if part.strip())
+    if not parsed_variants:
+        _fail("--variants must contain at least one variant")
+    try:
+        click_parts = [int(part.strip()) for part in first_click.split(",")]
+    except ValueError:
+        _fail("--first-click must be COL,ROW")
+    if len(click_parts) != _POMCP_CLICK_PARTS:
+        _fail("--first-click must be COL,ROW")
+    col, row = click_parts
+    if not (0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS):
+        _fail("--first-click must be inside the 4x7 board")
+    click = CellCoord(col=col, row=row)
+
+    generator = GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H8,
+        mine_prior=(1.0, 0.0),
+        soft_mine_edge_lambda=soft_mine_edge_lambda,
+    )
+    resolved_workers = workers if workers is not None else default_workers()
+    try:
+        config = H8PilotConfig(
+            boards=boards,
+            variants=parsed_variants,
+            seed=seed,
+            workers=resolved_workers,
+            first_click=click,
+            mcmc_burn_in=burn_in,
+            thinning=thinning,
+            chains=chains,
+            games_per_hour=games_per_hour,
+            soft_mine_edge_lambda=soft_mine_edge_lambda,
+        )
+        last_reported = 0
+
+        def progress(completed: int, total: int) -> None:
+            nonlocal last_reported
+            interval = max(1, total // 8)
+            if completed == total or completed - last_reported >= interval:
+                last_reported = completed
+                console.print(f"Progress {completed}/{total} boards")
+
+        result = run_h8_pilot(
+            generator,
+            NEW_ERA_ALL8_REWARD_CONFIG,
+            bet,
+            config,
+            progress=progress,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(
+        json.dumps(result_to_dict(result), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(result_to_markdown(result), encoding="utf-8")
+
+    console.print(
+        f"H8 benchmark: {boards} boards; bet {bet}; first click {click.col},{click.row}; "
+        f"P(8)={generator.mine_prior[0]:.4f}; lambda_edges={soft_mine_edge_lambda}; "
+        f"{resolved_workers} workers; {result.elapsed_s:.1f} s."
+    )
+    table = Table(title="H8-aware strategy benchmark")
+    table.add_column("Policy")
+    table.add_column("Particles", justify="right")
+    table.add_column("Mean net", justify="right")
+    table.add_column("95% CI", justify="right")
+    table.add_column("Net/hour", justify="right")
+    table.add_column("Paired Δ", justify="right")
+    table.add_column("Δ 95% CI", justify="right")
+    table.add_column("Improved")
+    table.add_column("Bomb", justify="right")
+    table.add_column("Cash", justify="right")
+    table.add_column("Perfect", justify="right")
+    table.add_column("Mean s/round", justify="right")
+    for policy in result.policies:
+        table.add_row(
+            policy.policy,
+            str(policy.particles),
+            f"{policy.mean_net:,.2f}",
+            f"{policy.ci_low:,.2f} to {policy.ci_high:,.2f}",
+            f"{policy.net_per_hour:,.2f}",
+            f"{policy.paired_mean_difference:,.2f}",
+            f"{policy.paired_ci_low:,.2f} to {policy.paired_ci_high:,.2f}",
+            f"{policy.improved_boards}/{policy.games}",
+            f"{policy.bomb_rate:.3f}",
+            f"{policy.cash_out_rate:.3f}",
+            f"{policy.perfect_clear_rate:.3f}",
+            f"{policy.mean_seconds:.3f}",
+        )
+    console.print(table)
+    console.print(f"Results: {out / 'results.json'}")
+    console.print(f"Report: {out / 'report.md'}")
+
+
 @app.command()
 def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public interface
     jsonl: JsonlOption = None,

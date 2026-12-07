@@ -333,6 +333,34 @@ separate from `NEW_ERA_REWARD_CONFIG`; legacy and all-9 fits are unchanged. `nik
 with Decimal money; legacy fit regression; diamond diagnostic and small-sample warnings; report
 artifact reproducible; ruff, mypy, and the fast suite pass.
 
+## Stage 5.15 — H8-aware belief and all-8 strategy benchmark (2026-12-07)
+
+Implement an `H8MCMCSampler` belief for the new era and a paired benchmark. The sampler receives
+only the visible `Board`, samples exactly eight mines, enforces H7 safe-cell connectivity, and
+weights placements by `exp(-0.45·E)` over orthogonal mine-mine edges. It deliberately does not
+apply the legacy H5 no-four-run/no-3-adjacent rules, reuses the solver constraint machinery and
+shared pattern helpers, is deterministic with a seed, and returns empty rather than guessing.
+The H6 sampler and live defaults are untouched. The benchmark reuses `H6AwareGreedy`,
+`H6EVCashOut`, and `H6EVAction` with the H8 sampler and labels the results H8-aware.
+
+`niko h8-pilot` generates each H8 board once (`mine_prior=(1.0, 0.0)`,
+`soft_mine_edge_lambda=0.45`) at first click `(3,3)` and replays four policies on the same
+boards: H8-aware 200/1,000 particles and H8 EV 200/1,000 particles. It uses
+`NEW_ERA_ALL8_REWARD_CONFIG`, bet 25,000, 20 games/hour, shards across all CPU cores, and writes
+`data/reports/strategy_h8_2026-12-07/results.json` and `report.md`.
+
+**Status:** implemented and run (2,000 boards, seed 20,261,207, 16 workers, 14m56s wall). Mean
+net/game: H8-aware 200 **+4,704** (95% CI +3,761…+5,644), H8-aware 1,000 **+5,207**
+(+4,312…+6,055), H8 EV 200 **+4,495** (+3,540…+5,370), H8 EV 1,000 **+4,552**
+(+3,665…+5,385). All CIs are above zero, but the 1,000-particle and EV variants are not
+significantly better than H8-aware 200 (paired CIs include zero). This is a model-derived,
+in-sample result: H8 and the all-8 payout are fitted, `(3,3)` was selected earlier, and the
+sampler drops the H2/first-click prior. The live Solver is not switched.
+
+**Acceptance:** H8 sampler no-leak/determinism/exactly-8/H7/3-safe-and-four-run/edge-direction/
+empty-seed tests; H8-aware policy and benchmark tests; H6 tests unchanged; reproducible paired
+artifact; ruff, mypy, and the fast suite pass.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:

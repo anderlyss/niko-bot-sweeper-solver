@@ -154,6 +154,23 @@ KPI: expected net per game and per hour, using `games_per_hour` (default 20).
   mixture, not exact posterior mine-count mass. The H2 clear-set/first-click prior is **not**
   separately modelled in this approximation. If no total can be seeded, the sampler returns an
   empty tuple and the policy falls back; it never guesses.
+- **`H8MCMCSampler`** (5.15) is the new-era all-8 belief. It receives only the visible `Board`,
+  conditions on every opened number and known bomb, and builds chains at a fixed total of eight
+  mines. Chains are seeded from the same `build_constraints`/`propagate`/`RandomSampler`
+  machinery, rejecting seeds whose non-mine cells are not one 4-connected component (H7). A
+  proposal swaps one variable hidden mine with one variable hidden safe cell and is rejected
+  unless the opened numbers and H7 connectivity still hold; otherwise it is accepted with
+  probability `exp(-lambda_edges * (E_new - E_old))`, where `E` is the number of unordered
+  orthogonal mine-mine edges (default `lambda_edges=0.45`). The stationary target is
+
+      P(mines) proportional to exp(-lambda_edges * E(mines))
+
+  over visible-consistent, H7-connected eight-mine placements. The legacy H5 no-four-run and
+  no-3-adjacent rules are deliberately **not** enforced, so the sampler allows the three-adjacent
+  safe cells and rare four-runs observed after 2026-12-07. It drops the H2 clear-set/first-click
+  prior, assumes the player knows the count is eight, and returns an empty tuple when no H7 seed
+  can be found. `lambda_edges=0` reproduces the H7 baseline. `H8MCMCSample` requires exactly eight
+  mines. The H6 sampler keeps its existing H5 target and is unchanged.
 - **Probability smoothing.** `smoothed_mine_probabilities` applies a Beta prior with mean equal
   to the sampled hidden mine density and default strength 4.0. A cell seen safe in every particle
   gets a small positive mine probability instead of an overconfident 0%; strength 0 reproduces
@@ -232,6 +249,41 @@ because edge-orbit confidence intervals overlap. `(1,6)` belongs to the `(1,0)` 
 A plausible mechanism is information: a corner first click always reveals number 0 because both
 orthogonal neighbours are cleared, while an edge click can reveal a 1 and identify a mine. The
 result is model- and policy-specific, not an optimality proof.
+
+### H8-aware 2026-12-07 strategy benchmark (5.15)
+
+`niko h8-pilot` compares four policies on the same paired boards: H8-aware greedy/cash-out with
+200 and 1,000 particles, and H8 EV action with 200 and 1,000 particles. It generates each board
+once with H8 (`mine_prior=(1.0, 0.0)`, `soft_mine_edge_lambda=0.45`) at first click `(3,3)`,
+replays every policy on that board, and shards the 2,000 boards across all CPU cores. The payout
+model is `NEW_ERA_ALL8_REWARD_CONFIG`; bet 25,000; 20 games/hour. The H8-aware variants reuse
+`H6AwareGreedy`/`H6EVCashOut`/`H6EVAction` with the `H8MCMCSampler`; the legacy H6 classes and
+live defaults are unchanged. The sampler uses 200/1,000 samples, burn-in 500, thinning 5, and
+four chains.
+
+Reproduce:
+
+```bash
+uv run niko h8-pilot --boards 2000 --out data/reports/strategy_h8_2026-12-07
+```
+
+Full 2,000-board paired run (seed 20,261,207; 16 workers; wall time 14m56s):
+
+| Policy | Particles | Mean net/game | 95% CI | Net/hour | Paired Δ vs 200 | Δ 95% CI | Bomb | Cash-out | Perfect |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| H8-aware | 200 | **+4,704** | +3,761…+5,644 | +94,086 | 0 | — | 0.271 | 0.449 | 0.281 |
+| H8-aware | 1,000 | **+5,207** | +4,312…+6,055 | +104,141 | +503 | −412…+1,431 | 0.227 | 0.498 | 0.276 |
+| H8 EV | 200 | **+4,495** | +3,540…+5,370 | +89,897 | −209 | −1,199…+774 | 0.280 | 0.435 | 0.286 |
+| H8 EV | 1,000 | **+4,552** | +3,665…+5,385 | +91,034 | −153 | −1,101…+797 | 0.245 | 0.476 | 0.279 |
+
+All four policies have a positive mean with a 95% CI entirely above zero on this synthetic
+paired benchmark, and the simpler H8-aware 200-particle policy is not beaten significantly by
+the larger or EV variants. This is a model-derived result, not a live profitability proof: H8
+and the all-8 payout are fitted statistical models, `(3,3)` was selected from an earlier
+candidate search, the payout diamond multiplier rests on few winning diamonds, and the sampler
+drops the H2/first-click prior. The live Solver default remains the legacy H6 belief in this
+stage. Results and the paired-round dump are written to
+`data/reports/strategy_h8_2026-12-07/results.json` and `report.md` (git-ignored).
 
 ## Reward and payout model for simulation
 

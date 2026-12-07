@@ -20,13 +20,21 @@ estimates, but no cell's 95% CI is entirely above zero.**
 - New-era EV/200:
   - random first click: **−2,153/game**, CI −3,472…−834;
   - best cell `(3,3)`: **+158/game**, CI −831…+1,148.
+- New 2026-12-07 **H8-aware synthetic benchmark** at `(3,3)` (H8 generator, all-8 payout,
+  2,000 paired boards): **+4,704 to +5,207/game**, and every 95% CI is above zero.
 - Full-information oracle: **+29,339/game**, but it sees the real mines and is not achievable.
 
-The game is not proven profitable: random starts are clearly negative, and the best-cell
-estimates are in-sample candidates whose intervals still include zero.
+The legacy H5/H6 estimates are not proven profitable: random starts are clearly negative, and
+their best-cell intervals include zero. The newer H8-aware benchmark is positive but is a
+model-derived, in-sample result (H8 and the all-8 payout are fitted, and `(3,3)` came from an
+earlier candidate search), not a live profitability proof. The live Solver still uses H6.
 
 ## Unreleased
 
+- Added the H8-aware MCMC belief and a paired `niko h8-pilot` benchmark for the 2026-12-07
+  all-8 era. On 2,000 synthetic H8 boards at `(3,3)` with the all-8 payout, H8-aware 200/1,000
+  and H8 EV 200/1,000 all have positive means with CIs above zero; the simpler H8-aware 200
+  policy is not significantly beaten. Live defaults are unchanged (H6).
 - Live Solver now assumes exactly 8 mines, matching the 2026-12-07 game version. Historical
   recordings and stored games still support both 8 and 9. The payout fit, generator prior, and
   Session benchmark are awaiting a new all-8 sample.
@@ -63,7 +71,8 @@ intervals are wide.*
 
 ### 1. Is the game profitable?
 
-No under tested legitimate play.
+No under the legacy observed data and H5/H6 models; the new H8 synthetic benchmark is positive
+but not yet validated on live play.
 
 | Sample / policy | Games | Mean net | 95% CI |
 |---|---:|---:|---:|
@@ -75,8 +84,21 @@ No under tested legitimate play.
 | EV/200, best cell `(3,3)` | 2,000 | **+158** | −831…+1,148 |
 | Full-information oracle | — | +29,339 | upper bound, not playable |
 
-Random starts are negative with CIs entirely below zero. Best-cell point estimates are positive,
-but their CIs still include zero. The 300-game first-click positives were mostly noise.
+Random starts are negative with CIs entirely below zero. Legacy best-cell point estimates are
+positive, but their CIs still include zero. The 300-game first-click positives were mostly noise.
+
+The newer all-8 H8 benchmark (H8 generator, `NEW_ERA_ALL8_REWARD_CONFIG`, 2,000 paired boards,
+bet 25,000, 20 games/hour) is different:
+
+| Policy | Particles | Mean net/game | 95% CI | Net/hour | Bomb | Cash-out | Perfect |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| H8-aware | 200 | **+4,704** | +3,761…+5,644 | +94,086 | 0.271 | 0.449 | 0.281 |
+| H8-aware | 1,000 | **+5,207** | +4,312…+6,055 | +104,141 | 0.227 | 0.498 | 0.276 |
+| H8 EV | 200 | **+4,495** | +3,540…+5,370 | +89,897 | 0.280 | 0.435 | 0.286 |
+| H8 EV | 1,000 | **+4,552** | +3,665…+5,385 | +91,034 | 0.245 | 0.476 | 0.279 |
+
+All four CIs are above zero on the synthetic pair, but this is model-derived: H8 and the all-8
+payout are fitted statistical models, and `(3,3)` was selected from an earlier candidate search.
 
 ![Observed net distribution](docs/images/observed_net.png)
 
@@ -206,6 +228,10 @@ The live default is **H6-aware v2/200**:
 EV/200 is faster but did not beat H6-aware v2/200 consistently. H6-aware v2/1000 is best on
 some positive-cell pools but costs about 2.3× more time. POMCP was tested and was worse.
 
+For the 2026-12-07 all-8 era, the H8-aware 200-particle policy is the simplest positive
+candidate: all four tested H8 variants were positive with CIs above zero at `(3,3)`, and the
+1,000-particle and EV variants were not significantly better. It is not the live default yet.
+
 ![Strategy comparison](docs/images/strategy_comparison.png)
 
 *Random first click vs best cell, new-era payout. Random starts are negative; best cells are
@@ -214,7 +240,8 @@ from the 2,000-game positive-cell follow-up.*
 
 ## Live Solver
 
-- H6 MCMC belief with sampler v2 defaults.
+- H6 MCMC belief with sampler v2 defaults. The H8-aware belief exists as a separate research
+  path and is not wired into the live Solver yet.
 - Exact-8 live rule (`P(8)=1`, `P(9)=0`), H6 λ=1.0.
 - New-era payout model for probabilities and cash-out hints.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
@@ -255,7 +282,10 @@ install starts empty.
   has only 13 winning-row diamonds and needs more independent data. The live Solver still uses
   the legacy H6 belief and did not switch to the all-8 payout config in this stage.
 - Live number/amount entry is manual; OCR of the game header/nonzero digits remains future work.
-- First-click and strategy rankings have wide confidence intervals; no positive policy is proven.
+- First-click and strategy rankings have wide confidence intervals; no policy is proven against
+  live outcomes. The H8 benchmark is an in-sample synthetic result on fitted models.
+- The H8 sampler assumes exactly eight mines and drops the H2 clear-set/first-click prior, and
+  the benchmark uses only the single first click `(3,3)`.
 - Session confidence intervals show sampling noise, not model uncertainty.
 
 ## Reproduce
@@ -269,6 +299,7 @@ uv run niko report --jsonl data/games_2026-12-07.jsonl --out data/reports/payout
   --payout-mode all8 --generator-era new --simulations 500
 uv run niko h6-pilot --db data/niko.db --boards 1000
 uv run niko first-click-tournament --db data/niko.db --games 2000
+uv run niko h8-pilot --boards 2000 --out data/reports/strategy_h8_2026-12-07
 ```
 
 Local verified data and experiment chunks stay in `data/` and are not committed. The charts in

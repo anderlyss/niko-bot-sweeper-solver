@@ -36,6 +36,9 @@ from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.generator import generate_round
 from niko_sweeper.simulator.patterns import (
+    count_mine_edges as _count_mine_edges,
+)
+from niko_sweeper.simulator.patterns import (
     count_three_runs as _count_three_runs,
 )
 from niko_sweeper.simulator.patterns import (
@@ -43,6 +46,9 @@ from niko_sweeper.simulator.patterns import (
 )
 from niko_sweeper.simulator.patterns import (
     has_three_adjacent_safe_cell as _has_three_adjacent_safe_cell,
+)
+from niko_sweeper.simulator.patterns import (
+    safe_component_count as _safe_component_count,
 )
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
 from niko_sweeper.solver.constraints import (
@@ -61,6 +67,8 @@ DEFAULT_MCMC_SAMPLES = 200
 DEFAULT_MCMC_BURN_IN = 200
 DEFAULT_MCMC_SEED_ATTEMPTS = 200
 DEFAULT_PROBABILITY_PRIOR_STRENGTH = 4.0
+DEFAULT_H8_EDGE_LAMBDA = 0.45
+_H8_MINE_COUNT = 8
 _PRIOR_LENGTH = 2
 _OPENED_STATES = frozenset({CellState.REVEALED, CellState.POST_LOSS})
 _KNOWN_MINE_STATE = CellState.BOMB
@@ -135,6 +143,26 @@ class H6MCMCSample:
     def __post_init__(self) -> None:
         if self.mine_count not in _MINE_COUNTS:
             raise ValueError("mine_count must be 8 or 9")
+        if len(self.mines) != self.mine_count:
+            raise ValueError("mine set size does not match mine_count")
+
+
+@dataclass(frozen=True)
+class H8MCMCSample:
+    """One mine placement drawn from the all-8 H8 MCMC belief.
+
+    ``mines`` contains every mine (hidden and known bombs). The 2026-12-07 era always has
+    exactly eight mines, and H8 keeps the H7 safe-cell connectivity constraint while weighting
+    placements by ``exp(-lambda * E)`` over orthogonal mine-mine edges. It deliberately does
+    not enforce the legacy H5 no-four-run or no-3-adjacent rules.
+    """
+
+    mines: frozenset[CellCoord]
+    mine_count: int = _H8_MINE_COUNT
+
+    def __post_init__(self) -> None:
+        if self.mine_count != _H8_MINE_COUNT:
+            raise ValueError(f"H8 mine_count must be {_H8_MINE_COUNT}")
         if len(self.mines) != self.mine_count:
             raise ValueError("mine set size does not match mine_count")
 
@@ -430,6 +458,149 @@ class H6MCMCSampler:
         return tuple(samples)
 
 
+@dataclass(frozen=True)
+class H8MCMCSampler:
+    """Metropolis-Hastings sampler for the new-era H8 posterior over hidden mines.
+
+    The 2026-12-07 era always has exactly eight mines, so unlike :class:`H6MCMCSampler` this
+    sampler builds chains at a fixed total of eight. Every chain is seeded from the solver's
+    constraint machinery, rejecting seeds whose non-mine cells are not one 4-connected
+    component (H7). A proposal swaps one variable hidden mine with one variable hidden safe
+    cell. It is rejected unless the opened numbers and the H7 connectivity constraint still
+    hold; otherwise it is accepted with probability ``exp(-lambda * (E_new - E_old))``, where
+    ``E`` is the number of unordered orthogonal mine-mine edges.
+
+    The legacy H5 hard rules (no four-run, no safe cell with three or more adjacent mines) are
+    deliberately **not** enforced: the new era re-allows three-adjacent safe cells and rare
+    four-runs. The stationary target is therefore
+
+        P(mines) proportional to exp(-lambda * E(mines))
+
+    over visible-consistent, H7-connected eight-mine placements. ``lambda = 0`` reproduces the
+    H7 baseline. Like the H6 sampler this drops the H2 clear-set/first-click prior and assumes
+    the player knows the mine count is eight.
+
+    ``burn_in`` steps are discarded per chain. ``sample_count`` is the total number of states
+    returned after burn-in. ``thinning`` retains every k-th post-burn-in state. ``chains``
+    builds independent chains and splits the samples across them. If no chain can be seeded,
+    an empty tuple is returned; callers must fall back rather than guess.
+    """
+
+    sample_count: int = DEFAULT_MCMC_SAMPLES
+    burn_in: int = DEFAULT_MCMC_BURN_IN
+    thinning: int = 1
+    chains: int = 1
+    soft_mine_edge_lambda: float = DEFAULT_H8_EDGE_LAMBDA
+    seed: int | None = None
+    max_seed_attempts: int = DEFAULT_MCMC_SEED_ATTEMPTS
+
+    def __post_init__(self) -> None:
+        if self.sample_count < 1:
+            raise ValueError("sample_count must be at least 1")
+        if self.burn_in < 0:
+            raise ValueError("burn_in must be non-negative")
+        if self.thinning < 1:
+            raise ValueError("thinning must be at least 1")
+        if self.chains < 1:
+            raise ValueError("chains must be at least 1")
+        if self.max_seed_attempts < 1:
+            raise ValueError("max_seed_attempts must be at least 1")
+        _validate_lambda(self.soft_mine_edge_lambda)
+
+    def sample(
+        self,
+        board: Board,
+        rng: random.Random | None = None,
+    ) -> tuple[H8MCMCSample, ...]:
+        """Return MCMC draws from the visible-constrained H8 belief.
+
+        Args:
+            board: Player-visible board. It is never combined with a generated true mine set.
+            rng: Optional random source. When omitted, ``seed`` seeds a fresh generator.
+
+        Returns:
+            Post-burn-in states, possibly with repeated mine sets. Empty when no H7-valid
+            eight-mine placement can be seeded from the visible constraints.
+        """
+        source = rng if rng is not None else random.Random(self.seed)
+        hidden = hidden_cells(board)
+        if not hidden:
+            return ()
+        bombs = frozenset(known_bombs(board))
+        hidden_positions = {coord: position for position, coord in enumerate(hidden)}
+
+        try:
+            raw_constraints = build_constraints(board, hidden_positions, bombs)
+            propagation = propagate(raw_constraints)
+        except UnsatisfiableBoardError:
+            return ()
+
+        fixed = propagation.fixed
+        fixed_mines = frozenset(hidden[position] for position, is_mine in fixed.items() if is_mine)
+        variable_positions = tuple(
+            position for position in range(len(hidden)) if position not in fixed
+        )
+        variable_coords = tuple(hidden[position] for position in variable_positions)
+        constraints = tuple(
+            (tuple(sorted(constraint.cells)), constraint.required)
+            for constraint in propagation.constraints
+        )
+        seed_sampler = RandomSampler(variable_positions, propagation.constraints)
+        target_variable = _H8_MINE_COUNT - len(bombs) - len(fixed_mines)
+        if target_variable < 0 or target_variable > len(variable_positions):
+            return ()
+
+        seeded_chains: list[frozenset[CellCoord]] = []
+        for _chain in range(self.chains):
+            seeded = _seed_h8_chain(
+                target_variable=target_variable,
+                seed_sampler=seed_sampler,
+                variable_coords=variable_coords,
+                fixed_mines=fixed_mines,
+                bombs=bombs,
+                rng=source,
+                attempts=self.max_seed_attempts,
+            )
+            if seeded is not None:
+                seeded_chains.append(seeded)
+        if not seeded_chains:
+            return ()
+
+        allocations = _allocate_samples(
+            self.sample_count,
+            [1.0] * len(seeded_chains),
+        )
+        samples: list[H8MCMCSample] = []
+        for seed_mines, chain_samples in zip(seeded_chains, allocations, strict=True):
+            if chain_samples <= 0:
+                continue
+            current = seed_mines
+            current_edges = _count_mine_edges(current)
+            for _ in range(self.burn_in):
+                current, current_edges = _h8_mcmc_step(
+                    current,
+                    current_edges,
+                    source,
+                    variable_coords,
+                    hidden,
+                    constraints,
+                    self.soft_mine_edge_lambda,
+                )
+            for _ in range(chain_samples * self.thinning):
+                current, current_edges = _h8_mcmc_step(
+                    current,
+                    current_edges,
+                    source,
+                    variable_coords,
+                    hidden,
+                    constraints,
+                    self.soft_mine_edge_lambda,
+                )
+                if _ % self.thinning == self.thinning - 1:
+                    samples.append(H8MCMCSample(mines=current))
+        return tuple(samples)
+
+
 def _seed_chain(  # noqa: PLR0913 - explicit sampler context
     *,
     total: int,
@@ -510,6 +681,75 @@ def _constraints_hold(
 def _is_h5_valid(mines: frozenset[CellCoord]) -> bool:
     """Return whether a placement satisfies both H5 hard constraints."""
     return not _has_four_run(mines) and not _has_three_adjacent_safe_cell(mines)
+
+
+def _is_h7_valid(mines: frozenset[CellCoord]) -> bool:
+    """Return whether the non-mine cells form exactly one 4-connected component."""
+    return _safe_component_count(mines) == 1
+
+
+def _seed_h8_chain(  # noqa: PLR0913 - explicit sampler context
+    *,
+    target_variable: int,
+    seed_sampler: RandomSampler,
+    variable_coords: tuple[CellCoord, ...],
+    fixed_mines: frozenset[CellCoord],
+    bombs: frozenset[CellCoord],
+    rng: random.Random,
+    attempts: int,
+) -> frozenset[CellCoord] | None:
+    """Draw a visible-consistent H7-connected eight-mine seed, or ``None`` on failure."""
+    for _ in range(attempts):
+        assignment = seed_sampler.sample(
+            target_variable,
+            rng,
+            max_nodes=_MCMC_SEED_MAX_NODES,
+        )
+        if assignment is None:
+            return None
+        mines = set(bombs)
+        mines.update(fixed_mines)
+        mines.update(
+            coord for coord, is_mine in zip(variable_coords, assignment, strict=True) if is_mine
+        )
+        candidate = frozenset(mines)
+        if len(candidate) != _H8_MINE_COUNT:
+            continue
+        if _is_h7_valid(candidate):
+            return candidate
+    return None
+
+
+def _h8_mcmc_step(  # noqa: PLR0913, PLR0917 - explicit proposal context
+    current: frozenset[CellCoord],
+    current_edges: int,
+    rng: random.Random,
+    variable_coords: tuple[CellCoord, ...],
+    hidden: tuple[CellCoord, ...],
+    constraints: tuple[tuple[tuple[int, ...], int], ...],
+    soft_mine_edge_lambda: float,
+) -> tuple[frozenset[CellCoord], int]:
+    """Propose one mine/safe swap under H7 and return the accepted state with its edge count."""
+    mined = [coord for coord in variable_coords if coord in current]
+    safe = [coord for coord in variable_coords if coord not in current]
+    if not mined or not safe:
+        return current, current_edges
+
+    removed = rng.choice(mined)
+    added = rng.choice(safe)
+    proposed = (current - {removed}) | {added}
+    if not _constraints_hold(proposed, hidden, constraints):
+        return current, current_edges
+    if not _is_h7_valid(proposed):
+        return current, current_edges
+
+    proposed_edges = _count_mine_edges(proposed)
+    difference = proposed_edges - current_edges
+    if difference > 0 and soft_mine_edge_lambda > 0.0:
+        acceptance = math.exp(-soft_mine_edge_lambda * difference)
+        if rng.random() >= acceptance:
+            return current, current_edges
+    return proposed, proposed_edges
 
 
 def _allocate_samples(sample_count: int, weights: Sequence[float]) -> list[int]:
@@ -620,6 +860,7 @@ def smoothed_mine_probabilities(
 
 
 __all__ = [
+    "DEFAULT_H8_EDGE_LAMBDA",
     "DEFAULT_MAX_ATTEMPTS",
     "DEFAULT_MCMC_BURN_IN",
     "DEFAULT_MCMC_SAMPLES",
@@ -631,6 +872,8 @@ __all__ = [
     "H6BeliefSampler",
     "H6MCMCSample",
     "H6MCMCSampler",
+    "H8MCMCSample",
+    "H8MCMCSampler",
     "MineSample",
     "mine_probabilities",
     "smoothed_mine_probabilities",

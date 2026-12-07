@@ -200,6 +200,21 @@ prioritized by the user later.
 
 ## Analytics
 
+- **H8-aware benchmark is positive but in-sample.** The 2,000-board all-8 paired run at `(3,3)`
+  gives +4,704 to +5,207/game with CIs above zero, but H8 and `NEW_ERA_ALL8_REWARD_CONFIG` are
+  fitted models, `(3,3)` came from an earlier candidate search, and the diamond multiplier rests
+  on few winning rows. Validate on fresh live rounds before treating it as profitability.
+- **H8 sampler drops the first-click prior and assumes eight mines.** Like the H6 sampler it
+  conditions only on opened numbers/bombs, so the H2 clear-set history is not modelled; it is
+  hard-coded to the all-8 era. A version-aware sampler with an explicit mine-count prior would be
+  needed if both eras must be supported by one belief.
+- **H8 sampler duplicates the MCMC harness.** `H8MCMCSampler` mirrors `H6MCMCSampler` (seeding,
+  swap proposal, thinning, allocation) instead of sharing a parameterized core. Consolidate when
+  a third sampler or another target distribution is added; the duplication is deliberate now to
+  keep the legacy H6 target untouched.
+- **H8 benchmark uses one first click and two policy families.** Only `(3,3)` and the H6-derived
+  greedy/EV policies are covered. A first-click tournament and a multi-step cash-out policy under
+  H8 are still untested.
 - **Real data is local, not in the repo.** Payout/generator fits are unstable on 31 non-bomb
   wins; the report warnings matter. The public repo has no dataset.
 - **Per-bet fit is constrained and approximate.** The legacy model uses a fixed 1.18 diamond

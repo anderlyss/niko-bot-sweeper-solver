@@ -1,10 +1,13 @@
 """Seeded round simulator, strategies, and Monte Carlo summaries."""
 
 from niko_sweeper.simulator.belief import (
+    DEFAULT_H8_EDGE_LAMBDA,
     H6BeliefSample,
     H6BeliefSampler,
     H6MCMCSample,
     H6MCMCSampler,
+    H8MCMCSample,
+    H8MCMCSampler,
     MineSample,
     ParticleQuality,
     mine_probabilities,
@@ -65,6 +68,7 @@ from niko_sweeper.simulator.types import (
 )
 
 __all__ = [
+    "DEFAULT_H8_EDGE_LAMBDA",
     "DEFAULT_PIMC_ACTIONS",
     "DEFAULT_PIMC_MAX_ROLLOUT_STEPS",
     "DEFAULT_PIMC_WORLDS",
@@ -98,6 +102,8 @@ __all__ = [
     "H6EVCashOut",
     "H6MCMCSample",
     "H6MCMCSampler",
+    "H8MCMCSample",
+    "H8MCMCSampler",
     "MineSample",
     "Move",
     "NeverCashOut",

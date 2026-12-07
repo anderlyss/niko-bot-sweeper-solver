@@ -14,6 +14,8 @@ from niko_sweeper.simulator import (
     H6BeliefSampler,
     H6MCMCSample,
     H6MCMCSampler,
+    H8MCMCSample,
+    H8MCMCSampler,
     RewardPayoutConfig,
     RoundState,
     generate_round,
@@ -21,10 +23,17 @@ from niko_sweeper.simulator import (
     particle_quality,
     smoothed_mine_probabilities,
 )
+from niko_sweeper.simulator.belief import _is_h5_valid, _is_h7_valid
 from niko_sweeper.simulator.generator import (
     _count_three_runs,
     _has_four_run,
     _has_three_adjacent_safe_cell,
+)
+from niko_sweeper.simulator.patterns import (
+    count_mine_edges,
+    has_four_run,
+    has_three_adjacent_safe_cell,
+    safe_component_count,
 )
 
 BET = Decimal("100")
@@ -412,3 +421,206 @@ def test_invalid_mcmc_configuration_is_rejected(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         H6MCMCSampler(**kwargs)  # type: ignore[arg-type]
+
+
+def _opened_board_h8(first_click: CellCoord, seed: int) -> tuple[Board, frozenset[CellCoord]]:
+    generated = generate_round(
+        GeneratorConfig(hypothesis=GeneratorHypothesis.H8, mine_prior=(1.0, 0.0)),
+        first_click,
+        random.Random(seed),
+        diamond_probability=0.0,
+    )
+    state = RoundState(generated, REWARDS, BET, FirstClickMode.CLEAR_SET)
+    opened = frozenset(coord for coord in all_coords() if coord not in state.hidden_cells)
+    return state.to_solver_board(), opened
+
+
+def test_h8_mcmc_samples_respect_visible_numbers_and_are_h7() -> None:
+    board, opened = _opened_board_h8(CellCoord(col=3, row=3), seed=11)
+    sampler = H8MCMCSampler(
+        sample_count=80,
+        burn_in=50,
+        thinning=1,
+        chains=2,
+        seed=5,
+    )
+
+    samples = sampler.sample(board)
+
+    assert samples
+    for sample in samples:
+        assert sample.mines.isdisjoint(opened)
+        assert sample.mine_count == 8
+        assert len(sample.mines) == 8
+        assert safe_component_count(sample.mines) == 1
+        assert _is_h7_valid(sample.mines)
+        for coord in opened:
+            cell = board.get_cell(coord)
+            actual = sum(neighbor in sample.mines for neighbor in _neighbors(coord))
+            assert actual == cell.adjacent_mines
+
+
+def test_h8_mcmc_includes_known_bombs() -> None:
+    generated = generate_round(
+        GeneratorConfig(hypothesis=GeneratorHypothesis.H8, mine_prior=(1.0, 0.0)),
+        CellCoord(col=3, row=3),
+        random.Random(21),
+        diamond_probability=0.0,
+    )
+    state = RoundState(generated, REWARDS, BET, FirstClickMode.CLEAR_SET)
+    opened = frozenset(coord for coord in all_coords() if coord not in state.hidden_cells)
+    bombs = frozenset(list(generated.mines)[:3])
+    cells: list[Cell] = []
+    for coord in all_coords():
+        if coord in bombs:
+            cells.append(Cell(coord=coord, state=CellState.BOMB))
+        elif coord in opened:
+            cells.append(
+                Cell(
+                    coord=coord,
+                    state=CellState.REVEALED,
+                    adjacent_mines=sum(
+                        neighbor in generated.mines for neighbor in _neighbors(coord)
+                    ),
+                    reward=RewardType.MONEY_BAG,
+                )
+            )
+        else:
+            cells.append(Cell(coord=coord, state=CellState.HIDDEN))
+    board = Board(cells=tuple(cells))
+
+    samples = H8MCMCSampler(sample_count=20, burn_in=10, seed=3).sample(board)
+
+    assert samples
+    for sample in samples:
+        assert bombs <= sample.mines
+        assert sample.mine_count == 8
+
+
+def test_h8_mcmc_is_deterministic_for_seed_and_rng() -> None:
+    board, _ = _opened_board_h8(CellCoord(col=2, row=0), seed=5)
+    sampler = H8MCMCSampler(
+        sample_count=20,
+        burn_in=20,
+        seed=99,
+    )
+
+    assert sampler.sample(board) == sampler.sample(board)
+    assert sampler.sample(board, random.Random(123)) == sampler.sample(board, random.Random(123))
+
+
+def test_h8_mcmc_soft_edge_penalty_reduces_edges() -> None:
+    opened = CellCoord(col=0, row=0)
+    cells = [
+        Cell(
+            coord=coord,
+            state=CellState.REVEALED,
+            adjacent_mines=0,
+            reward=RewardType.MONEY_BAG,
+        )
+        if coord == opened
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    board = Board(cells=tuple(cells))
+    unpenalized = H8MCMCSampler(
+        sample_count=400,
+        burn_in=150,
+        soft_mine_edge_lambda=0.0,
+        seed=0,
+    ).sample(board)
+    penalized = H8MCMCSampler(
+        sample_count=400,
+        burn_in=150,
+        soft_mine_edge_lambda=5.0,
+        seed=0,
+    ).sample(board)
+
+    mean_unpenalized = sum(count_mine_edges(sample.mines) for sample in unpenalized) / len(
+        unpenalized
+    )
+    mean_penalized = sum(count_mine_edges(sample.mines) for sample in penalized) / len(penalized)
+
+    assert all(safe_component_count(sample.mines) == 1 for sample in unpenalized + penalized)
+    assert mean_penalized < mean_unpenalized
+
+
+def test_h8_validity_allows_three_adjacent_safe_cells_and_four_runs() -> None:
+    coords = all_coords()
+    rng = random.Random(0)
+    candidate: frozenset[CellCoord] | None = None
+    for _ in range(20_000):
+        mines = frozenset(rng.sample(coords, 8))
+        if _is_h7_valid(mines) and has_four_run(mines) and has_three_adjacent_safe_cell(mines):
+            candidate = mines
+            break
+
+    assert candidate is not None
+    assert not _is_h5_valid(candidate)
+
+
+def test_h8_mcmc_returns_empty_for_an_impossible_visible_number() -> None:
+    opened = {
+        CellCoord(col=0, row=0),
+        CellCoord(col=1, row=0),
+        CellCoord(col=0, row=1),
+    }
+    cells = [
+        Cell(
+            coord=coord,
+            state=CellState.REVEALED,
+            adjacent_mines=4 if coord == CellCoord(col=0, row=0) else 0,
+            reward=RewardType.MONEY_BAG,
+        )
+        if coord in opened
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    board = Board(cells=tuple(cells))
+    sampler = H8MCMCSampler(sample_count=5, burn_in=5, seed=0, max_seed_attempts=10)
+
+    assert sampler.sample(board) == ()
+
+
+def test_h8_mcmc_returns_empty_when_no_h7_seed_exists() -> None:
+    bombs = frozenset(CellCoord(col=col, row=3) for col in range(4))
+    cells = [
+        Cell(coord=coord, state=CellState.BOMB)
+        if coord in bombs
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    board = Board(cells=tuple(cells))
+    sampler = H8MCMCSampler(
+        sample_count=5,
+        burn_in=5,
+        seed=0,
+        max_seed_attempts=5,
+    )
+
+    assert sampler.sample(board) == ()
+
+
+def test_h8_mcmc_sample_rejects_non_eight_count() -> None:
+    with pytest.raises(ValueError, match="mine_count"):
+        H8MCMCSample(mines=frozenset({CellCoord(col=0, row=0)}), mine_count=9)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"sample_count": 0}, "sample_count"),
+        ({"burn_in": -1}, "burn_in"),
+        ({"thinning": 0}, "thinning"),
+        ({"chains": 0}, "chains"),
+        ({"max_seed_attempts": 0}, "max_seed_attempts"),
+        ({"soft_mine_edge_lambda": -0.1}, "non-negative"),
+        ({"soft_mine_edge_lambda": float("inf")}, "finite"),
+    ],
+)
+def test_invalid_h8_mcmc_configuration_is_rejected(
+    kwargs: dict[str, object],
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        H8MCMCSampler(**kwargs)  # type: ignore[arg-type]
