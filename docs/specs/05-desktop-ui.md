@@ -8,13 +8,13 @@ low-confidence Review queue, source-frame preview, editable board/fields, correc
 side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C implemented: live
 Solver and Analytics. 6D implemented: persisted local preferences, live theme application
 (including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
-inspection, and headless Qt tests. 6E implemented: the live Solver uses the H6 MCMC belief with
-the sampler-v2 defaults (200 requested samples, burn-in 500, thinning 5, four chains), paints
-probabilities and the best click on the board, auto-solves after detection/edits, and shows an
-approximate cash-out hint. 6F implemented: a Qt-free live-session store
-(`ui/live_session.py`) with sample stderr, a normal 95% CI, net/hour, and delta versus the
-H6-aware edge-start -3.2k/game target, plus a Session screen for manual logging and clearing.
-Packaging is stage 7.
+inspection, and headless Qt tests. 6E implemented: the live Solver uses the H8-aware MCMC belief
+with the H8 sampler defaults (200 requested samples, burn-in 500, thinning 5, four chains,
+soft mine-edge λ=0.45) and the all-8 payout, paints probabilities and the best click on the
+board, auto-solves after detection/edits, and shows an approximate cash-out hint. 6F
+implemented: a Qt-free live-session store (`ui/live_session.py`) with sample stderr, a normal
+95% CI, net/hour, and delta versus the H8-aware 200-particle all-8 target, plus a Session screen
+for manual logging and clearing. Packaging is stage 7.
 
 ## Goals
 
@@ -49,16 +49,17 @@ and read analytics without touching a terminal. English UI. No network.
 5. **Solver**
    - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
      back to a manual editor.
-   - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
-     (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the current live rule `P(8)=1`,
-     `P(9)=0`, with H6 λ=1.0. Live defaults are burn-in 500, thinning 5, and four chains; the
-     sampler receives only the visible `Board` and never the true generated mines. The live
-     payout model is the new-era fit (diamond multiplier 4.0); the old 1.18 model remains the
-     legacy analytics model. If the sampler cannot seed a chain, fall back to the exact
-     visible-number solver with `mine_count=8` and label the method `Exact fallback`.
+   - Analyze the visible board with the H8-aware MCMC belief from `simulator.belief`
+     (`H8MCMCSampler`, `smoothed_mine_probabilities`) using the current all-8 live rule. Live
+     defaults are 200 samples, burn-in 500, thinning 5, four chains, and soft mine-edge
+     λ=0.45; the sampler receives only the visible `Board` and never the true generated mines.
+     The live payout model is the all-8 fit (`NEW_ERA_ALL8_REWARD_CONFIG`, diamond multiplier
+     3.9229, zero nine-mine bonus); the legacy 1.18 fit and all-9 new-era config remain
+     available. If the sampler cannot seed a chain, fall back to the exact visible-number solver
+     with `mine_count=8` and label the method `Exact fallback`. The method label is `H8 MCMC`.
    - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
      click. Percentages are approximate posterior estimates, not guarantees.
-   - Sort the hidden-cell table by H6 mine probability and report the best survival, likely-safe
+   - Sort the hidden-cell table by H8 mine probability and report the best survival, likely-safe
      and likely-mine counts, method, sample count, and elapsed time.
    - Optional **Auto-solve** checkbox (default off) with a ~200 ms single-shot debounce. It
      re-solves after a successful detection, after `Set opened`/`Set hidden`, and when toggled
@@ -66,15 +67,17 @@ and read analytics without touching a terminal. English UI. No network.
    - Optional manual **Bet** and **Current reward** decimal fields. When both are positive, show
      an approximate cash-out hint that compares cashing out with the best click using
      `survival * (current + mean_reward) + perfect_probability * perfect_bonus`, where
-     the same fitted per-bet reward config as H6EVCashOut is used for the live hint; the
-     current reward is treated as the bot's cash-out amount. Exact fallback cannot estimate
+     the all-8 fitted per-bet reward config is used for the live hint; the current reward is
+     treated as the bot's cash-out amount. Exact fallback cannot estimate
      perfect-clear probability, so it is labelled and should not be trusted as a parity result.
      The hint is explicit decision support, not a guarantee. OCR of these amounts is future work.
    - Editing a cell or clearing the screen removes the previous percentages and best-click
      highlight so no stale overlay survives a board change.
    - The screen uses the exact-8 live rule directly; it does not expose a per-board mine-count
-     selector, and the earlier expected-reward column is replaced by H6 survival and the
-     cash-out comparison. Historical recordings may still contain 9-mine boards.
+     selector, and the earlier expected-reward column is replaced by H8 survival and the
+     cash-out comparison. The current rules allow safe numbers 0/1/2/3 (3 is possible again),
+     keep the H2 three-cell clear set, and have no flood fill. Historical recordings may still
+     contain 9-mine boards.
    - A compact **Completed game** card records the outcome of the round without leaving the
      screen: final `Payout`, an `Outcome` combo (cash out / perfect clear / bomb), and an
      optional tri-state **Followed advice** checkbox. **Set bomb** fills Bomb and payout `0`
@@ -94,9 +97,9 @@ and read analytics without touching a terminal. English UI. No network.
    - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
-     `preferences.games_per_hour`, and the delta versus the H6-aware v2/200 random-start target
-     (about -1,919/game at a 25,000 bet and 20 games/hour; all-9 provisional, stale for the
-     current all-8 rule until refit).
+     `preferences.games_per_hour`, and the delta versus the H8-aware 200-particle all-8 target
+     (`+4,704.31/game` at first click `(3,3)`, 25,000 bet, and 20 games/hour; model-derived and
+     in-sample).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.

@@ -1,4 +1,4 @@
-"""Live session screen: manual round log and convergence against the H6-aware target."""
+"""Live session screen: manual round log and convergence against the H8-aware target."""
 
 from __future__ import annotations
 
@@ -119,9 +119,9 @@ class SessionScreen(QWidget):
         layout.addWidget(title)
         subtitle = QLabel(
             "Log each live round by hand to see whether the real mean net per game converges "
-            "to the legacy all-9 H6-aware v2/200 random-start target of about -1,919/game at a "
-            "25,000 bet and 20 games/hour. The target predates the all-8 rule and is pending "
-            "refit. This is decision support from a model, not a guarantee."
+            "to the H8-aware 200-particle target of about +4,704/game: all-8 boards, first "
+            "click (3,3), 25,000 bet, and 20 games/hour. The target is model-derived and "
+            "in-sample, not a guarantee."
         )
         subtitle.setProperty("tone", "muted")
         subtitle.setWordWrap(True)

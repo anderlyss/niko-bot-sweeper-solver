@@ -361,6 +361,24 @@ sampler drops the H2/first-click prior. The live Solver is not switched.
 empty-seed tests; H8-aware policy and benchmark tests; H6 tests unchanged; reproducible paired
 artifact; ruff, mypy, and the fast suite pass.
 
+## Stage 5.16 — Live H8-aware switch (2026-12-07)
+
+Promote the H8-aware 200-particle policy to the live Solver now that the all-8 payout and
+generator models exist. The live default must use `H8MCMCSampler` (200 samples, burn-in 500,
+thinning 5, four chains, soft mine-edge λ=0.45) and `NEW_ERA_ALL8_REWARD_CONFIG`, report
+`h8_mcmc`/`H8 MCMC`, and keep the exact 8-mine fallback. The H6 sampler, all-9 config, and legacy
+1.18 fit stay available for historical boards and tests. The Session target moves to the
+H8-aware 200 result from the paired benchmark.
+
+**Status:** implemented. `ui.live_analysis` defaults to H8-aware 200 and the all-8 payout; the
+Solver screen says `H8 MCMC`, and the Session target is the exact benchmark value
+`+4,704.3126326490389600/game` at `(3,3)`, 25,000 bet, 20 games/hour. The target remains
+model-derived and in-sample.
+
+**Acceptance:** H8 live defaults and all-8 payout tests; H8-aware probability/cash-out smoke and
+exact-fallback regression; Session target/copy tests; ruff, format check, mypy, and the fast
+suite pass.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
@@ -375,9 +393,10 @@ Sub-stages:
   1 blue / 2 purple / 3 red for the old version); analytics charts with the H5/per-bet model.
 - **6D — Settings and polish.** Data paths, crop profiles, theme, games/hour, simulation size,
   headless Qt tests.
-- **6E — Live H6 solver.** Use the H6 MCMC belief for live probabilities and the best click,
-  paint safe/bomb percentages and the best-click highlight on the board, add a debounced
-  auto-solve option, and add manual bet/current-reward cash-out hints.
+- **6E — Live belief solver.** Use the then-current H6 MCMC belief for live probabilities and
+  the best click, paint safe/bomb percentages and the best-click highlight on the board, add a
+  debounced auto-solve option, and add manual bet/current-reward cash-out hints. Stage 5.16
+  later promotes the H8-aware 200-particle belief to this default.
 - **6F — Live session tracker.** Manual JSONL log of live rounds (bet, payout, action, advice,
   followed), a session summary with the sample 95% CI, net/hour from preferences, and the delta
   versus the H6-aware edge-start -3.2k/game target; persisted outside the verified game database.
@@ -390,12 +409,13 @@ detection, editable numbers, exact solver hints, and Analytics with the H5/H6/pe
 6D implemented: local JSON preferences (atomic, tolerant of corruption), live theme
 application to QSS and custom-painted boards, configurable Analytics/Review defaults, a
 read-only Settings screen for data paths and crop profiles, and headless Qt tests. 6E
-implemented: the live Solver uses the H6 MCMC belief (smoothed probabilities, exact fallback),
-paints `S`/`B` percentages on hidden cells with a distinct best-click ring, debounces auto-solve
-after detection and edits, and shows an approximate cash-out hint from manual bet/current-reward
-fields. The manual E2E/packaging pass remains for stage 7. 6F implemented: a Qt-free live-session
-JSONL store and summary (sample stderr, normal 95% CI, net/hour, delta vs the edge-start -3.2k
-H6-aware target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
+implemented: the live Solver paints `S`/`B` percentages on hidden cells with a distinct
+best-click ring, debounces auto-solve after detection and edits, and shows an approximate
+cash-out hint from manual bet/current-reward fields. Its belief is now the H8-aware 200-particle
+MCMC default from stage 5.16 (the H6 belief remains injectable), with the exact fallback. The
+manual E2E/packaging pass remains for stage 7. 6F implemented: a Qt-free live-session JSONL store
+and summary (sample stderr, normal 95% CI, net/hour, delta vs the stage 5.16 H8-aware 200 all-8
+target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
 target is model-derived, not a guarantee, and the session log is manual.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist

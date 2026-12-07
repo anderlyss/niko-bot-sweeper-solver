@@ -27,17 +27,22 @@ estimates, but no cell's 95% CI is entirely above zero.**
 The legacy H5/H6 estimates are not proven profitable: random starts are clearly negative, and
 their best-cell intervals include zero. The newer H8-aware benchmark is positive but is a
 model-derived, in-sample result (H8 and the all-8 payout are fitted, and `(3,3)` came from an
-earlier candidate search), not a live profitability proof. The live Solver still uses H6.
+earlier candidate search), not a live profitability proof. The live Solver now defaults to the
+H8-aware 200-particle belief and the all-8 payout; the legacy H6 belief remains available.
 
 ## Unreleased
 
 - Added the H8-aware MCMC belief and a paired `niko h8-pilot` benchmark for the 2026-12-07
   all-8 era. On 2,000 synthetic H8 boards at `(3,3)` with the all-8 payout, H8-aware 200/1,000
   and H8 EV 200/1,000 all have positive means with CIs above zero; the simpler H8-aware 200
-  policy is not significantly beaten. Live defaults are unchanged (H6).
-- Live Solver now assumes exactly 8 mines, matching the 2026-12-07 game version. Historical
-  recordings and stored games still support both 8 and 9. The payout fit, generator prior, and
-  Session benchmark are awaiting a new all-8 sample.
+  policy is not significantly beaten.
+- Live Solver now defaults to `H8MCMCSampler` (200 samples, burn-in 500, thinning 5, four
+  chains, soft mine-edge λ=0.45) and `NEW_ERA_ALL8_REWARD_CONFIG`. It still assumes exactly 8
+  mines and labels MCMC results `H8 MCMC`; exact visible-number counting remains the 8-mine
+  fallback. Historical recordings and stored games still support both 8 and 9.
+- Session target switched to the H8-aware 200-particle all-8 benchmark:
+  `+4,704.31/game` at first click `(3,3)`, 25,000 bet, 20 games/hour (model-derived and
+  in-sample). The previous all-9 `−1,919/game` target is retired.
 
 ## What's new in 0.2.1
 
@@ -217,20 +222,26 @@ small and noisy.
 
 ### 5. What is the best tested strategy?
 
-The live default is **H6-aware v2/200**:
+The live default is **H8-aware 200**:
 
-- one H6 MCMC particle set per decision;
+- one H8-aware MCMC particle set per decision;
 - lowest smoothed mine probability for the click;
 - one-step EV cash-out with perfect-clear upside;
-- sampler v2: 200 samples, burn-in 500, thinning 5, 4 chains;
-- new-era payout and provisional 8/9 prior.
+- 200 samples, burn-in 500, thinning 5, 4 chains, soft mine-edge λ=0.45;
+- all-8 payout (`NEW_ERA_ALL8_REWARD_CONFIG`) and exact-8 prior.
+
+The H8-aware 200-particle policy is the simplest positive all-8 candidate: all four tested H8
+variants were positive with CIs above zero at `(3,3)`, and the 1,000-particle and EV variants
+were not significantly better. The 1,000-particle policy is about 2.35× slower.
+
+The legacy H6-aware v2/200 policy remains available for historical boards:
+
+- one H6 MCMC particle set per decision;
+- 200 samples, burn-in 500, thinning 5, 4 chains, H6 λ=1.0;
+- legacy/new-era all-9 payout models.
 
 EV/200 is faster but did not beat H6-aware v2/200 consistently. H6-aware v2/1000 is best on
 some positive-cell pools but costs about 2.3× more time. POMCP was tested and was worse.
-
-For the 2026-12-07 all-8 era, the H8-aware 200-particle policy is the simplest positive
-candidate: all four tested H8 variants were positive with CIs above zero at `(3,3)`, and the
-1,000-particle and EV variants were not significantly better. It is not the live default yet.
 
 ![Strategy comparison](docs/images/strategy_comparison.png)
 
@@ -240,16 +251,19 @@ from the 2,000-game positive-cell follow-up.*
 
 ## Live Solver
 
-- H6 MCMC belief with sampler v2 defaults. The H8-aware belief exists as a separate research
-  path and is not wired into the live Solver yet.
-- Exact-8 live rule (`P(8)=1`, `P(9)=0`), H6 λ=1.0.
-- New-era payout model for probabilities and cash-out hints.
+- H8-aware MCMC belief (`H8MCMCSampler`) with 200 samples, burn-in 500, thinning 5, four
+  chains, and soft mine-edge λ=0.45. The legacy H6 sampler remains injectable for historical
+  boards and tests.
+- Exact-8 live rule; the exact visible-number fallback uses `mine_count=8`. MCMC results are
+  labelled `H8 MCMC`, fallback results `Exact fallback`.
+- All-8 payout model (`NEW_ERA_ALL8_REWARD_CONFIG`) for probabilities and cash-out hints; the
+  legacy 1.18 fit and all-9 new-era config remain available.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV.
 
-The Session benchmark is the H6-aware v2/200 random-first-click target:
-**−1,919/game** at a 25,000 bet and 20 games/hour. It was measured on the all-9-mine sample,
-so it is stale for the current all-8 rule and must be refit from a new sample.
+The Session benchmark is the H8-aware 200-particle all-8 target:
+**+4,704.31/game** at first click `(3,3)`, a 25,000 bet, and 20 games/hour, measured on 2,000
+paired synthetic H8 boards. It is model-derived and in-sample, not a live profitability proof.
 
 ## Install and run
 
@@ -279,8 +293,9 @@ install starts empty.
   legacy H5/H6 models remain in place for the hardened-era data.
 - Payout semantics are fitted; the new-era diamond multiplier is about 3.92 on the 103 all-8
   games and 4.0 on the 486 all-9 games, both conflicting with the legacy 1.18. The all-8 sample
-  has only 13 winning-row diamonds and needs more independent data. The live Solver still uses
-  the legacy H6 belief and did not switch to the all-8 payout config in this stage.
+  has only 13 winning-row diamonds and needs more independent data. The live Solver now uses the
+  H8-aware belief and the all-8 payout by default; the legacy H6 belief and old payout configs
+  remain available for historical data.
 - Live number/amount entry is manual; OCR of the game header/nonzero digits remains future work.
 - First-click and strategy rankings have wide confidence intervals; no policy is proven against
   live outcomes. The H8 benchmark is an in-sample synthetic result on fitted models.

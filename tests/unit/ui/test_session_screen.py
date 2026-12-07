@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.ui.app_context import AppContext
@@ -49,6 +50,21 @@ def test_session_screen_starts_empty_without_creating_a_database(
     assert not screen.empty_label.isHidden()
     assert app_context.database_path is not None
     assert not app_context.database_path.exists()
+
+
+def test_session_screen_describes_the_h8_target(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SessionScreen(app_context)
+    qtbot.addWidget(screen)
+
+    labels = [label.text() for label in screen.findChildren(QLabel)]
+    assert any("H8-aware 200-particle" in text for text in labels)
+    assert any("first click (3,3)" in text for text in labels)
+    assert any("4,704.31/game" in text for text in labels)
+    assert not any("all-9" in text for text in labels)
+    assert not any("-1,919" in text for text in labels)
 
 
 def test_session_screen_logs_a_game_and_persists_it(app_context: AppContext, qtbot: QtBot) -> None:
@@ -113,7 +129,7 @@ def test_session_screen_reopen_loads_persisted_entries(
     assert reopened.table.rowCount() == 1
     assert reopened.games_value.text() == "1"
     assert reopened.mean_value.text() == "-7,000.00"
-    assert reopened.delta_value.text() == "-5,081.17"
+    assert reopened.delta_value.text() == "-11,704.31"
     assert reopened.delta_value.property("tone") == "warning"
 
 

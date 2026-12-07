@@ -99,9 +99,10 @@ analytics; cell numbers are intentionally not required.
   plus two orthogonal neighbours. They include clear cells numbered 0 and 2, so the set is not
   necessarily all zeroes; the detector reads 2 correctly. The fourth screenshot has one manual
   click on top of the 3 automatic cells.
-- Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0; the live solver uses the
-  legacy H6 belief and does not yet condition on the new-era H7/H8 generator. Manual correction
-  is the fallback.
+- Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0. The live solver defaults to
+  the H8-aware belief (H7 connectivity plus soft mine-edge dispersion) and the all-8 payout;
+  the legacy H6 belief remains injectable for historical boards. Manual correction is the
+  fallback.
 
 ## Crop profile
 

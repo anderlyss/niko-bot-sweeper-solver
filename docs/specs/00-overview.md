@@ -100,7 +100,7 @@ is profitable under optimal play.
 | Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Resolved from live screenshots: first click + 2 orthogonal neighbours (H2). H1 is legacy. |
 | Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
 | Q3 | ~~Do gray post-loss cells show reward icons?~~ Resolved from the sample fixtures: yes. | Vision and reward stats | Confirmed |
-| Q4 | Is mine count independent of bet/size/era? | Generator, EV | Historical sample 81 nine / 50 eight; newest old bucket all nine; live version now always eight; refit pending |
+| Q4 | Is mine count independent of bet/size/era? | Generator, EV | Historical sample 81 nine / 50 eight; newest old bucket all nine; live version now always eight. The all-8 payout fit and H8-aware live default are implemented. |
 | Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Observed: 9-mine wins pay about +0.34 bet more; perfect-clear coefficient is positive but not significant after reward counts; small sample |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
 | Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | First click opens the 3 clear cells; confirmed |
@@ -115,7 +115,7 @@ is profitable under optimal play.
 | Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | Legacy: H4 no-four is a proxy; H5 no-3-adjacent/no-four is the hard rule; H6 adds a soft 3-run fit. New era (2026-12-07): no hard four-run/3-adjacent ban; H8 connectivity plus soft mine-edge dispersion. |
 | Q17 | Does the current/recorded version forbid any safe cell with 3+ adjacent mines? | Generator, EV | Legacy: yes on all 131 boards (H5). New era: no, 21 of 103 boards contain a safe cell with 3 adjacent mines. Era-aware H5/H8 required. H2 clear set confirmed. |
 | Q20 | Do all non-mine cells form one 4-connected component? | Generator, solver prior | Observed 639/639; modelled as H7 hard connectivity inside H8. Statistical upper bound on violations ~0.47%, not a proof. |
-| Q18 | Are live number colors and rules version-dependent? | Solver, generator | 0 none, 1 blue, 2 purple, 3 red; 3 unused in current; older version allowed 3 |
+| Q18 | Are live number colors and rules version-dependent? | Solver, generator | 0 none, 1 blue, 2 purple, 3 red; 3 unused in the legacy hardened version and allowed again in the 2026-12-07 era |
 | Q19 | ~~Does the live first click open the 3 clear cells, and does live flood fill?~~ Resolved: first click opens the click + 2 orthogonal neighbours; no flood fill. | Solver, generator, EV | Confirmed from 4 live screenshots |
 
 Any new uncertainty that changes behavior is added here and to `IMPROVEMENTS.md`, then raised

@@ -4,9 +4,20 @@
 
 ### Changed
 
-- Live Solver now assumes exactly 8 mines per round, matching the 2026-12-07 game change.
-  Historical recordings and stored games still support both 8 and 9. The payout fit, generator
-  prior, and Session benchmark remain pending a new all-8 sample.
+- Live Solver now defaults to the H8-aware MCMC belief: `H8MCMCSampler` with 200 samples,
+  burn-in 500, thinning 5, four chains, and soft mine-edge λ=0.45. MCMC results are labelled
+  `H8 MCMC`; the exact visible-number fallback remains at `mine_count=8` and is labelled
+  `Exact fallback`. The legacy H6 sampler and old payout configs stay available for historical
+  boards and tests.
+- Live Solver now uses the all-8 payout model (`NEW_ERA_ALL8_REWARD_CONFIG`, diamond multiplier
+  3.9229, zero nine-mine bonus) for probabilities and cash-out hints. The legacy 1.18 fit and
+  all-9 new-era config remain available.
+- Live Solver assumes exactly 8 mines per round, matching the 2026-12-07 game change.
+  Historical recordings and stored games still support both 8 and 9.
+- Session target is now the H8-aware 200-particle all-8 benchmark: `+4,704.31/game` at first
+  click `(3,3)`, 25,000 bet, 20 games/hour. The previous all-9 `−1,919/game` target is retired.
+- Solver and Session copy now describe the current rules: 8 mines, 3 is possible again, no
+  flood fill, H2 three-cell clear set, and historical 9-mine recordings.
 
 ## 0.2.1 — 2026-12-07
 

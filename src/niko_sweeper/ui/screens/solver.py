@@ -53,7 +53,7 @@ from niko_sweeper.ui.widgets.frame_preview import FramePreview
 
 PREVIEW_PLACEHOLDER = "Paste or open a live screenshot."
 RESULT_COLUMNS = ("Cell", "Mine %", "Safe %", "Status")
-METHOD_LABELS = {"h6_mcmc": "H6 MCMC", "exact_fallback": "Exact fallback"}
+METHOD_LABELS = {"h8_mcmc": "H8 MCMC", "exact_fallback": "Exact fallback"}
 COMPLETED_ACTION_OPTIONS: tuple[tuple[str, LiveSessionAction], ...] = (
     ("Cash out", LiveSessionAction.CASH_OUT),
     ("Perfect clear", LiveSessionAction.PERFECT_CLEAR),
@@ -151,7 +151,7 @@ def _cashout_text(hint: CashOutHint, analysis: LiveAnalysis) -> str:
             f"{target[:1].upper()}{target[1:]}: estimated continue value "
             f"{hint.continue_value:,.2f} vs cash out {hint.current_reward:,.2f}."
         )
-    return f"{text} Approximate H6/fitted-reward estimate, not a guarantee."
+    return f"{text} Approximate H8/fitted-reward estimate, not a guarantee."
 
 
 def _cashout_tone(hint: CashOutHint) -> str:
@@ -233,7 +233,7 @@ class SolverScreen(QWidget):
 
     @property
     def result(self) -> LiveAnalysis | None:
-        """Return the most recent H6/exact live analysis, if any."""
+        """Return the most recent H8/exact live analysis, if any."""
         return self._analysis
 
     def _build_ui(self) -> None:
@@ -259,11 +259,12 @@ class SolverScreen(QWidget):
 
         subtitle = QLabel(
             "Current live rules: exactly 8 mines per round, no flood fill, the first click "
-            "opens three clear cells, and safe numbers are 0/1/2 (0 shows no digit, 1 is blue, "
-            "2 is purple; an old version may show a red 3). Historical recordings can still "
-            "contain 9-mine boards. Probabilities come from the approximate H6 MCMC belief "
-            "conditioned on the visible numbers; exact visible-number counting is the fallback. "
-            "The board overlay shows safe (S) and bomb (B) percentages."
+            "opens three clear cells (H2), and safe numbers are 0/1/2/3 (0 shows no digit, "
+            "1 is blue, 2 is purple, 3 is red; 3 is possible again in the current version). "
+            "Historical recordings can still contain 9-mine boards. Probabilities come from the "
+            "approximate H8-aware MCMC belief conditioned on the visible numbers; exact "
+            "visible-number counting is the fallback. The board overlay shows safe (S) and "
+            "bomb (B) percentages."
         )
         subtitle.setProperty("tone", "muted")
         subtitle.setWordWrap(True)
@@ -904,7 +905,7 @@ class SolverScreen(QWidget):
 
         self.results_hint.setText(
             f"{len(ordered)} hidden cell(s) sorted by mine probability, highest first. "
-            "H6 probabilities are approximate."
+            "H8 probabilities are approximate."
         )
         if analysis.safe_count:
             _set_tone(

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
@@ -85,6 +86,20 @@ def test_screen_starts_with_an_empty_hidden_board(
     assert screen.result is None
     assert screen.results_table.rowCount() == 0
     assert "Paste or open" in screen.preview.text()
+
+
+def test_screen_copy_describes_the_h8_all8_rules(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+
+    labels = [label.text() for label in screen.findChildren(QLabel)]
+    assert any("H8-aware" in text for text in labels)
+    assert any("3 is possible" in text for text in labels)
+    assert any("no flood fill" in text for text in labels)
+    assert not any("H6" in text for text in labels)
 
 
 def test_load_image_array_detects_opened_cells(
@@ -203,11 +218,11 @@ def test_solve_current_populates_summary_and_table(
 
     result = screen.result
     assert result is not None
-    assert result.method == "h6_mcmc"
+    assert result.method == "h8_mcmc"
     assert result.sample_count > 0
     assert screen.safe_value.text() == str(result.safe_count)
     assert screen.best_click_value.text().startswith("(")
-    assert screen.method_value.text() == "H6 MCMC"
+    assert screen.method_value.text() == "H8 MCMC"
     assert screen.results_table.rowCount() > 0
     assert "safe cell(s)" in screen.status_label.text()
     assert screen.status_label.property("tone") == "success"
@@ -305,7 +320,7 @@ def test_auto_solve_runs_after_detection(app_context: AppContext, qtbot: QtBot) 
     qtbot.waitUntil(lambda: screen.result is not None, timeout=5_000)
     result = screen.result
     assert result is not None
-    assert result.method == "h6_mcmc"
+    assert result.method == "h8_mcmc"
     assert screen.board_editor.probabilities
 
 

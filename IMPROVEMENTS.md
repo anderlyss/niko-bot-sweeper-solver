@@ -18,15 +18,15 @@ prioritized by the user later.
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
 ## Solver
-- **All-8 live refit is partially done.** The live rule changed to exactly 8 mines on
-  2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is now `(1.0, 0.0)`, the exact fallback uses
-  `mine_count=8`, the 103-game all-8 generator fit selects H8 (`niko generator-audit`), and the
-  all-8 payout config now exists (`NEW_ERA_ALL8_REWARD_CONFIG`, `--payout-mode all8`). The
-  H8-aware live belief, first-click tournament, and `TARGET_MEAN_NET` still come from the legacy
-  all-9/H6 sample, and the live solver default intentionally still uses the all-9 config. Do not
-  treat the current Session target or live probabilities as valid for all-8 play; the strategy
-  stage must select the new config explicitly. Historical recordings and stored games still
-  contain both counts.
+- **All-8 live defaults are implemented; validation remains open.** The live rule changed to
+  exactly 8 mines on 2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is `(1.0, 0.0)`, the exact fallback
+  uses `mine_count=8`, the 103-game all-8 generator fit selects H8 (`niko generator-audit`), and
+  the live Solver now defaults to `H8MCMCSampler` 200 (burn-in 500, thinning 5, four chains,
+  soft mine-edge λ=0.45) with `NEW_ERA_ALL8_REWARD_CONFIG`. `TARGET_MEAN_NET` is the H8-aware
+  200 benchmark at `(3,3)`, 25,000 bet, 20 games/hour. This is still a model-derived, in-sample
+  result: it needs live validation, and a fresh H8 first-click tournament remains open.
+  Historical recordings and stored games still contain both 8 and 9 mines, so the H6 belief and
+  old payout configs remain available.
 
 - **Fully revealed boards.** A board with zero hidden cells currently raises
   `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed
@@ -86,9 +86,9 @@ prioritized by the user later.
   orthogonal mine-edge penalty `exp(-0.45·E)` fits the 103 all-8 boards (distance 0.187,
   p≈0.49) while H1–H7 are rejected (p≈0.00). H8 permits the observed three-adjacent safe cells
   and rare four-runs. λ=0.45 was chosen from a small grid (0.0/0.3/0.45/0.6/0.8); it is a
-  one-parameter statistical model, not the confirmed original algorithm. The live Solver still
-  uses the legacy H6 belief; an H8-aware belief and a fresh first-click tournament remain open.
-  The all-8 payout refit is done.
+  one-parameter statistical model, not the confirmed original algorithm. The live Solver now
+  defaults to the H8-aware belief and the all-8 payout; a fresh H8 first-click tournament and
+  live validation remain open. The legacy H6 belief remains available.
 - **Candidate H9: forbid five or more mines in one orthogonal line.** No observed board (639
   total) contains a five-in-a-row mine run, but H8's soft mine-edge penalty gives such a run a
   small non-zero probability (a straight five-run has `E=4`, weight `exp(-0.45*4) ≈ 0.165`).
@@ -109,20 +109,20 @@ prioritized by the user later.
 - **Live H2 rules are resolved; the number-3 rule is era-dependent.** The first click opens the
   click plus two orthogonal neighbours (H2) and there is no flood fill; four screenshots confirm
   H2. The hardened/pre-2026-12-07 version had no number 3, but the new era allows 3, so the live
-  solver must not assume H5 forever. The solver still uses the legacy H6 belief and needs an
-  era-aware generator/belief.
+  solver must not assume H5 forever. The live default now uses the era-aware H8 belief; the H6
+  belief stays available for historical boards.
 - **Live solver has no perfect-clear count from the exact fallback.** `ui.live_analysis` uses
-  the H6 MCMC particles for survival and the perfect-clear chance, but when no chain can be
+  the MCMC particles for survival and the perfect-clear chance, but when no chain can be
   seeded it falls back to exact visible-number probabilities and assumes a zero perfect-clear
   chance. The fallback hint therefore ignores the bonus upside and can over-recommend cashing
   out. A future exact-world count could restore it.
-- **Live cash-out hint uses fixed fitted fractions.** `mean_reward ≈ 0.115 * bet` and
-  `perfect_bonus ≈ 0.214 * bet` are documented approximations, not the current report's fitted
-  per-bet coefficients. Bet and current reward are manual text fields; OCR of the game header
-  remains future work. Reading the live fit from the report would make the hint data-driven.
-- **Live solve runs on the UI thread.** H6 MCMC at the default 200 samples/200 burn-in is fast
-  on the sample boards, but a larger sample count or many hidden cells could block the UI.
-  Move it to a worker thread if interactive latency grows.
+- **Live cash-out hint uses a fixed fitted config.** The hint reads `DEFAULT_LIVE_REWARD_CONFIG`
+  (now the all-8 fit) rather than a report supplied at runtime. Bet and current reward are manual
+  text fields; OCR of the game header remains future work. Reading the live fit from the report
+  would make the hint data-driven.
+- **Live solve runs on the UI thread.** H8 MCMC at the default 200 samples, burn-in 500,
+  thinning 5, and four chains is fast on the sample boards, but a larger sample count or many
+  hidden cells could block the UI. Move it to a worker thread if interactive latency grows.
 - **Nine-mine prior is era-confounded.** The newest time bucket is all nine-mine; the prior may
   reflect a version/player mix, not a stable rule.
 - **Greedy policies are not optimal.** `BayesianGreedy`, `EVGreedy`, and `EVGreedyCashOut` are

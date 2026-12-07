@@ -257,9 +257,10 @@ result is model- and policy-specific, not an optimality proof.
 once with H8 (`mine_prior=(1.0, 0.0)`, `soft_mine_edge_lambda=0.45`) at first click `(3,3)`,
 replays every policy on that board, and shards the 2,000 boards across all CPU cores. The payout
 model is `NEW_ERA_ALL8_REWARD_CONFIG`; bet 25,000; 20 games/hour. The H8-aware variants reuse
-`H6AwareGreedy`/`H6EVCashOut`/`H6EVAction` with the `H8MCMCSampler`; the legacy H6 classes and
-live defaults are unchanged. The sampler uses 200/1,000 samples, burn-in 500, thinning 5, and
-four chains.
+`H6AwareGreedy`/`H6EVCashOut`/`H6EVAction` with the `H8MCMCSampler`; the legacy H6 classes
+remain available for historical boards. The benchmark sampler uses 200/1,000 samples, burn-in
+500, thinning 5, and four chains; the live default is now H8-aware 200 with the same burn-in,
+thinning, and chains.
 
 Reproduce:
 
@@ -281,8 +282,9 @@ paired benchmark, and the simpler H8-aware 200-particle policy is not beaten sig
 the larger or EV variants. This is a model-derived result, not a live profitability proof: H8
 and the all-8 payout are fitted statistical models, `(3,3)` was selected from an earlier
 candidate search, the payout diamond multiplier rests on few winning diamonds, and the sampler
-drops the H2/first-click prior. The live Solver default remains the legacy H6 belief in this
-stage. Results and the paired-round dump are written to
+drops the H2/first-click prior. The live Solver default now uses the H8-aware 200-particle belief
+and the all-8 payout; the legacy H6 belief remains injectable for historical boards. Results and
+the paired-round dump are written to
 `data/reports/strategy_h8_2026-12-07/results.json` and `report.md` (git-ignored).
 
 ## Reward and payout model for simulation
@@ -374,7 +376,8 @@ multiplier is a small-sample estimate. The conflict with the documented 1.167–
 real data finding, not hidden: the all-9 new-era fit is also near 4.0, while the legacy hardened
 era was 1.18. The fitted all-8 config is stored separately as `NEW_ERA_ALL8_REWARD_CONFIG`;
 `NEW_ERA_REWARD_CONFIG` (all-9) and the default legacy fit remain available and unchanged. The
-live default is not switched here; a later strategy/live stage must select it explicitly.
+live Solver now selects the all-8 config by default; historical analytics still use the legacy
+fit unless the all-8 mode is requested explicitly.
 
 Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a cell-reward
 formula; they are counted in `excluded_bomb_rows`. OLS candidates below are exploratory

@@ -39,6 +39,10 @@ def _entry(  # noqa: PLR0913 - explicit test fixture values
     )
 
 
+def test_target_is_the_h8_aware_all8_benchmark() -> None:
+    assert Decimal("4704.3126326490389600") == TARGET_MEAN_NET
+
+
 def test_entry_derives_net_from_decimal_bet_and_payout() -> None:
     entry = LiveSessionEntry(bet="25000", payout="12000")
 

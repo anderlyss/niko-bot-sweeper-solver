@@ -2,12 +2,13 @@
 
 The live session is deliberately separate from the verified game database. It records what the
 player actually did in the current session so the user can compare the observed mean net per game
-against the H6-aware simulation target. Entries are append-only JSONL, and money is always
+against the H8-aware simulation target. Entries are append-only JSONL, and money is always
 :class:`~decimal.Decimal`, never binary float.
 
-The target is approximate: it comes from the H6 soft-generator fit, a fitted payout model, and
-the edge-first tournament under the H6-aware policy. The live session cannot prove future
-profitability; it only shows whether the current sample is converging toward that benchmark.
+The target is approximate: it comes from the H8 all-8 generator fit, the all-8 payout model, and
+the H8-aware 200-particle policy at first click ``(3,3)`` on 2,000 paired synthetic boards. The
+live session cannot prove future profitability; it only shows whether the current sample is
+converging toward that benchmark.
 """
 
 from __future__ import annotations
@@ -28,9 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
-# Legacy all-9 benchmark. It is stale for the current all-8 rule and must be refit from a new
-# sample; the Session screen labels it accordingly until then.
-TARGET_MEAN_NET = Decimal("-1918.8262869628313125")
+# H8-aware 200-particle benchmark on 2,000 paired all-8 boards at first click (3,3), bet 25,000,
+# 20 games/hour (data/reports/strategy_h8_2026-12-07/results.json). Model-derived and in-sample;
+# the Session screen labels it as such.
+TARGET_MEAN_NET = Decimal("4704.3126326490389600")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")
 BET_MAX = Decimal("30000")
@@ -202,7 +204,7 @@ class LiveSessionStore:
 
 @dataclass(frozen=True, slots=True)
 class SessionSummary:
-    """Observed live session statistics compared with the H6-aware target.
+    """Observed live session statistics compared with the H8-aware target.
 
     ``stderr`` is the sample standard error of net per game. ``ci_low``/``ci_high`` are the
     normal 95% interval (``mean ± 1.96 * stderr``); with fewer than two games the interval
