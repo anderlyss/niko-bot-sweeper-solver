@@ -1,4 +1,4 @@
-# Niko Sweeper Solver 0.2.1
+# Niko Sweeper Solver 0.3.0
 
 Local desktop analytics for the “sweeper” mini-game in a Discord bot. It reconstructs 4×7
 boards, fits the generator and payout rules, solves live boards, and compares strategies against
@@ -31,8 +31,10 @@ model-derived, in-sample result (H8 and the all-8 payout are fitted, and `(3,3)`
 earlier candidate search), not a live profitability proof. The live Solver now defaults to the
 H8-aware 200-particle belief and the all-8 payout; the legacy H6 belief remains available.
 
-## Unreleased
+## What's new in 0.3.0
 
+- **Live solver overlay mode**: hide the main window and use a compact 60%-opaque always-on-top
+  panel that scans the screen, picks the lowest board, OCRs Bet/Current Reward, and auto-solves.
 - Added the H8-aware MCMC belief and a paired `niko h8-pilot` benchmark for the 2026-12-07
   all-8 era. On 2,000 synthetic H8 boards at `(3,3)` with the all-8 payout, H8-aware 200/1,000
   and H8 EV 200/1,000 all have positive means with CIs above zero; the simpler H8-aware 200
