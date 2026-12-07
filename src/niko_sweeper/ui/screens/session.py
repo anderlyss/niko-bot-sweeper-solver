@@ -119,8 +119,9 @@ class SessionScreen(QWidget):
         layout.addWidget(title)
         subtitle = QLabel(
             "Log each live round by hand to see whether the real mean net per game converges "
-            "to the H6-aware v2/200 random-start target of about -1,919/game at a 25,000 bet "
-            "and 20 games/hour. This is decision support from a model, not a guarantee."
+            "to the legacy all-9 H6-aware v2/200 random-start target of about -1,919/game at a "
+            "25,000 bet and 20 games/hour. The target predates the all-8 rule and is pending "
+            "refit. This is decision support from a model, not a guarantee."
         )
         subtitle.setProperty("tone", "muted")
         subtitle.setWordWrap(True)

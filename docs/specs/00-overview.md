@@ -20,7 +20,8 @@ is profitable under optimal play.
 ## Facts supplied by the user
 
 - Board 4×7, numbers count orthogonal neighbors only (0..4).
-- 8 or 9 mines per round.
+- Historical rounds have 8 or 9 mines. Since the 2026-12-07 version change, live rounds always
+  have exactly 8.
 - 3 cells are 100% clear; the board is generated on the first click.
 - Every non-mine cell shows a money bag or a diamond; diamond pays more.
 - Green = opened by the player, gray = non-mine cells revealed after a loss, red = mines.
@@ -79,7 +80,7 @@ is profitable under optimal play.
 - **Accumulated rewards**: the cell rewards collected so far in the round; paid on cash-out or
   perfect clear, not on a bomb.
 - **Flood fill**: a zero cell opens connected zero cells and their numbered border automatically.
-- **Mine count**: 8 or 9 for the round.
+- **Mine count**: 8 or 9 in historical data; exactly 8 in the current live version.
 - **Clear set**: the three cells guaranteed to be non-mines.
 - **Game record**: one round with board, bet, payout, outcome, and provenance.
 
@@ -90,7 +91,7 @@ is profitable under optimal play.
 | Q1 | Are the 3 clear cells random, or fixed/relative to the first click? | Generator and solver prior | Resolved from live screenshots: first click + 2 orthogonal neighbours (H2). H1 is legacy. |
 | Q2 | ~~Is payout gross or net?~~ Resolved by user: cash-out pays accumulated only, bomb pays 0, perfect clear pays accumulated + bonus; net = payout - bet. | Profitability | Confirmed |
 | Q3 | ~~Do gray post-loss cells show reward icons?~~ Resolved from the sample fixtures: yes. | Vision and reward stats | Confirmed |
-| Q4 | Is mine count independent of bet/size/era? | Generator, EV | Sample 81 nine / 50 eight; newest bucket all nine; era-confounded |
+| Q4 | Is mine count independent of bet/size/era? | Generator, EV | Historical sample 81 nine / 50 eight; newest old bucket all nine; live version now always eight; refit pending |
 | Q5 | Does the payout depend on the number of mines and on a perfect clear? | Payout model | Observed: 9-mine wins pay about +0.34 bet more; perfect-clear coefficient is positive but not significant after reward counts; small sample |
 | Q6 | Are diamonds distinguishable from bags at video resolution? | Vision | Calibration |
 | Q7 | Is the first click always safe, and is it always part of the clear set? | Generator | First click opens the 3 clear cells; confirmed |

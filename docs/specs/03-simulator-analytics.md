@@ -7,8 +7,9 @@ profitability under explicit assumptions. Every output states its config and see
 
 ## Generator hypotheses
 
-The board is generated on the first click; 8 or 9 mines; 3 cells are guaranteed clear. Candidate
-models, fit against observed final boards:
+The board is generated on the first click; 3 cells are guaranteed clear. Historical boards have
+8 or 9 mines; the current live version always has exactly 8. Candidate models, fit against
+observed final boards:
 
 - **H1 — random clear set (legacy).** Pick the first click uniformly from 28; the clear set is
   that cell plus 2 distinct cells chosen uniformly from the other 27; place `M` mines uniformly

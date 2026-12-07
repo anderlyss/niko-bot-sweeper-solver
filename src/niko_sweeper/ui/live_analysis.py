@@ -31,7 +31,11 @@ from niko_sweeper.simulator.belief import (
 from niko_sweeper.simulator.types import RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
 
-DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (0.383, 0.617)
+# The live game has generated exactly 8 mines since the 2026-12-07 version change. Historical
+# recordings still contain both 8- and 9-mine boards, so the solver and ingest layers keep
+# supporting both; only the live belief is pinned to the current rule.
+DEFAULT_LIVE_MINE_COUNT: Final = 8
+DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (1.0, 0.0)
 # The current-era fit from the 2026-12-05 sample. The old 1.18 model remains available in
 # analytics/profitability for the legacy dataset; the live board receives the cash-out value
 # from the game, so base/mine9 are already inside current_reward.
@@ -179,7 +183,8 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         board: Player-visible board. It is never combined with a true generated mine set.
         bet: Optional positive bet used only for the cash-out hint.
         current_reward: Optional positive accumulated reward used only for the cash-out hint.
-        mine_prior: ``P(8)`` and ``P(9)`` for the sampler; defaults to the verified sample prior.
+        mine_prior: ``P(8)`` and ``P(9)`` for the sampler; defaults to the current live rule,
+            which is exactly 8 mines.
         sample_count: Post-thinning MCMC samples requested.
         burn_in: MCMC steps discarded per chain.
         thinning: Keep every k-th post-burn-in state.
@@ -241,7 +246,13 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         method: AnalysisMethod = "h6_mcmc"
         sample_count_used = len(samples)
     else:
-        result = solve(SolveRequest(board=board, mine_prior=mine_prior))
+        result = solve(
+            SolveRequest(
+                board=board,
+                mine_count=DEFAULT_LIVE_MINE_COUNT,
+                mine_prior=mine_prior,
+            )
+        )
         probabilities = dict(result.probabilities)
         best_click = result.best_click
         best_survival = result.best_click_survival
@@ -276,6 +287,7 @@ __all__ = [
     "DEFAULT_LIVE_MCMC_BURN_IN",
     "DEFAULT_LIVE_MCMC_CHAINS",
     "DEFAULT_LIVE_MCMC_THINNING",
+    "DEFAULT_LIVE_MINE_COUNT",
     "DEFAULT_LIVE_MINE_PRIOR",
     "DEFAULT_LIVE_REWARD_CONFIG",
     "DEFAULT_LIVE_SEED",

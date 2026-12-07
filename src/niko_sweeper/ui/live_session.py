@@ -28,6 +28,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
+# Legacy all-9 benchmark. It is stale for the current all-8 rule and must be refit from a new
+# sample; the Session screen labels it accordingly until then.
 TARGET_MEAN_NET = Decimal("-1918.8262869628313125")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")

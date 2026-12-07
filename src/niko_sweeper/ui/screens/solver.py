@@ -258,9 +258,10 @@ class SolverScreen(QWidget):
         layout.addWidget(title)
 
         subtitle = QLabel(
-            "Current hardened rules: no flood fill, the first click opens three clear cells, "
-            "and safe numbers are 0/1/2 (0 shows no digit, 1 is blue, 2 is purple; an old "
-            "version may show a red 3). Probabilities come from the approximate H6 MCMC belief "
+            "Current live rules: exactly 8 mines per round, no flood fill, the first click "
+            "opens three clear cells, and safe numbers are 0/1/2 (0 shows no digit, 1 is blue, "
+            "2 is purple; an old version may show a red 3). Historical recordings can still "
+            "contain 9-mine boards. Probabilities come from the approximate H6 MCMC belief "
             "conditioned on the visible numbers; exact visible-number counting is the fallback. "
             "The board overlay shows safe (S) and bomb (B) percentages."
         )

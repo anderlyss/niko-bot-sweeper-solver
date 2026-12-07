@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Live Solver now assumes exactly 8 mines per round, matching the 2026-12-07 game change.
+  Historical recordings and stored games still support both 8 and 9. The payout fit, generator
+  prior, and Session benchmark remain pending a new all-8 sample.
+
 ## 0.2.1 — 2026-12-07
 
 Patch release for the re-enabled 8-mine boards.

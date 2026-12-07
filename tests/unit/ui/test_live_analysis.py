@@ -16,6 +16,7 @@ from niko_sweeper.simulator.types import (
     GeneratorHypothesis,
 )
 from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_MINE_COUNT,
     DEFAULT_LIVE_MINE_PRIOR,
     DEFAULT_LIVE_REWARD_CONFIG,
     analyze_live_board,
@@ -68,9 +69,9 @@ class _RecordingSampler:
         return ()
 
 
-def test_live_prior_keeps_eight_mine_boards_addressable() -> None:
-    assert DEFAULT_LIVE_MINE_PRIOR[0] > 0.0
-    assert DEFAULT_LIVE_MINE_PRIOR[1] > 0.0
+def test_live_rules_use_exactly_eight_mines() -> None:
+    assert DEFAULT_LIVE_MINE_COUNT == 8
+    assert DEFAULT_LIVE_MINE_PRIOR == (1.0, 0.0)
 
 
 def test_h6_analysis_uses_mcmc_probabilities_and_a_seed() -> None:
@@ -187,13 +188,13 @@ def test_analysis_only_adds_a_cash_out_hint_when_both_amounts_are_present() -> N
 def test_live_analysis_matches_simulated_h6_policy() -> None:
     config = GeneratorConfig(
         hypothesis=GeneratorHypothesis.H6,
-        mine_prior=(0.383, 0.617),
+        mine_prior=DEFAULT_LIVE_MINE_PRIOR,
         soft_three_run_lambda=1.0,
     )
     generated = generate_round(
         config,
         next(iter(all_coords())),
-        random.Random(11),
+        random.Random(21),
         diamond_probability=DEFAULT_LIVE_REWARD_CONFIG.diamond_probability,
     )
     bet = Decimal("25000")
@@ -203,7 +204,12 @@ def test_live_analysis_matches_simulated_h6_policy() -> None:
         bet,
         FirstClickMode.CLEAR_SET,
     )
-    sampler = H6MCMCSampler(sample_count=120, burn_in=120, seed=0)
+    sampler = H6MCMCSampler(
+        sample_count=120,
+        burn_in=120,
+        mine_prior=DEFAULT_LIVE_MINE_PRIOR,
+        seed=0,
+    )
     board = state.to_solver_board()
     live = analyze_live_board(
         board,
@@ -217,12 +223,12 @@ def test_live_analysis_matches_simulated_h6_policy() -> None:
     )
     simulated_click = H6AwareGreedy(sampler=sampler).choose(
         state,
-        (0.383, 0.617),
+        DEFAULT_LIVE_MINE_PRIOR,
         random.Random(0),
     )
     simulated_cash = H6EVCashOut(sampler=sampler).should_cash_out(
         state,
-        (0.383, 0.617),
+        DEFAULT_LIVE_MINE_PRIOR,
     )
 
     assert live.best_click == simulated_click

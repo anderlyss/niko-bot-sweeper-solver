@@ -25,6 +25,12 @@ estimates, but no cell's 95% CI is entirely above zero.**
 The game is not proven profitable: random starts are clearly negative, and the best-cell
 estimates are in-sample candidates whose intervals still include zero.
 
+## Unreleased
+
+- Live Solver now assumes exactly 8 mines, matching the 2026-12-07 game version. Historical
+  recordings and stored games still support both 8 and 9. The payout fit, generator prior, and
+  Session benchmark are awaiting a new all-8 sample.
+
 ## What's new in 0.2.1
 
 - Restored 8-mine board support in the live Solver with the provisional old 8/9 prior
@@ -78,7 +84,8 @@ but their CIs still include zero. The 300-game first-click positives were mostly
 
 ### 2. How are boards generated?
 
-- 4 columns × 7 rows; 8 or 9 mines; generated on the first click.
+- 4 columns × 7 rows; generated on the first click. Historical boards have 8 or 9 mines;
+  since the 2026-12-07 version change, live boards always have exactly 8.
 - The first click is always safe and opens **three** cells: the click plus two orthogonal
   neighbours (H2).
 - No flood fill: a zero opens only itself.
@@ -88,8 +95,9 @@ but their CIs still include zero. The 300-game first-click positives were mostly
   `exp(-λ·n3)`, λ=1.0.
 - On the old 131 boards: H5 p≈0.01, H6 p≈0.89. On the new 486 boards: H5 p≈0.00, H6 λ=1 p≈0.185.
   H6 remains the better model; the exact original generator is still unknown.
-- The developer re-enabled 8-mine boards on 2026-12-07; the current 8/9 ratio is unknown. The
-  live Solver uses the old provisional prior `P(8)≈0.383`, `P(9)≈0.617` until new data arrives.
+- The developer re-enabled 8-mine boards on 2026-12-07 and then made 8 the only live count. The
+  live Solver now uses `P(8)=1`, `P(9)=0`; the old `(0.383, 0.617)` prior is retired. The
+  historical simulator and stored data still accept both counts.
 
 ![Generator fit](docs/images/generator_fit.png)
 
@@ -174,14 +182,14 @@ from the 2,000-game positive-cell follow-up.*
 ## Live Solver
 
 - H6 MCMC belief with sampler v2 defaults.
-- Provisional 8/9 prior `(0.383, 0.617)`, H6 λ=1.0.
+- Exact-8 live rule (`P(8)=1`, `P(9)=0`), H6 λ=1.0.
 - New-era payout model for probabilities and cash-out hints.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV.
 
 The Session benchmark is the H6-aware v2/200 random-first-click target:
-**−1,919/game** at a 25,000 bet and 20 games/hour. It was measured on the all-9-mine sample
-and is provisional until the re-enabled 8-mine ratio is collected.
+**−1,919/game** at a 25,000 bet and 20 games/hour. It was measured on the all-9-mine sample,
+so it is stale for the current all-8 rule and must be refit from a new sample.
 
 ## Install and run
 

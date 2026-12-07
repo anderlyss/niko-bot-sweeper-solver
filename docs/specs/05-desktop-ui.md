@@ -50,12 +50,12 @@ and read analytics without touching a terminal. English UI. No network.
    - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
      back to a manual editor.
    - Analyze the visible board with the H6 MCMC belief from `simulator.belief`
-     (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the verified P(8)/P(9) prior
-     `(0.383, 0.617)` as the provisional 8/9 prior, with H6 λ=1.0. Live defaults are burn-in 500,
-     thinning 5, and four chains; the sampler receives only the visible `Board` and never the
-     true generated mines. The live payout model is the new-era fit (diamond multiplier 4.0);
-     the old 1.18 model remains the legacy analytics model. If the sampler cannot seed a chain,
-     fall back to the exact visible-number solver and label the method `Exact fallback`.
+     (`H6MCMCSampler`, `smoothed_mine_probabilities`) using the current live rule `P(8)=1`,
+     `P(9)=0`, with H6 λ=1.0. Live defaults are burn-in 500, thinning 5, and four chains; the
+     sampler receives only the visible `Board` and never the true generated mines. The live
+     payout model is the new-era fit (diamond multiplier 4.0); the old 1.18 model remains the
+     legacy analytics model. If the sampler cannot seed a chain, fall back to the exact
+     visible-number solver with `mine_count=8` and label the method `Exact fallback`.
    - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
      click. Percentages are approximate posterior estimates, not guarantees.
    - Sort the hidden-cell table by H6 mine probability and report the best survival, likely-safe
@@ -72,9 +72,9 @@ and read analytics without touching a terminal. English UI. No network.
      The hint is explicit decision support, not a guarantee. OCR of these amounts is future work.
    - Editing a cell or clearing the screen removes the previous percentages and best-click
      highlight so no stale overlay survives a board change.
-   - The screen consumes the 8/9 prior directly; it does not expose a per-board mine-count
+   - The screen uses the exact-8 live rule directly; it does not expose a per-board mine-count
      selector, and the earlier expected-reward column is replaced by H6 survival and the
-     cash-out comparison.
+     cash-out comparison. Historical recordings may still contain 9-mine boards.
    - A compact **Completed game** card records the outcome of the round without leaving the
      screen: final `Payout`, an `Outcome` combo (cash out / perfect clear / bomb), and an
      optional tri-state **Followed advice** checkbox. **Set bomb** fills Bomb and payout `0`
@@ -95,7 +95,8 @@ and read analytics without touching a terminal. English UI. No network.
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
      `preferences.games_per_hour`, and the delta versus the H6-aware v2/200 random-start target
-     (about -1,919/game at a 25,000 bet and 20 games/hour; all-9 provisional).
+     (about -1,919/game at a 25,000 bet and 20 games/hour; all-9 provisional, stale for the
+     current all-8 rule until refit).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.
