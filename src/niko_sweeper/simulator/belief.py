@@ -67,7 +67,11 @@ DEFAULT_MCMC_SAMPLES = 200
 DEFAULT_MCMC_BURN_IN = 200
 DEFAULT_MCMC_SEED_ATTEMPTS = 200
 DEFAULT_PROBABILITY_PRIOR_STRENGTH = 4.0
-DEFAULT_H8_EDGE_LAMBDA = 0.45
+# The H8 edge penalty was refitted on the combined 2026-12-07 + 2026-12-08 all-8 sample (156
+# boards). A finer lambda grid puts the minimum at ~0.48; 0.45 remains the original 2026-12-07
+# fit and is kept for reproducing historical reports and benchmarks.
+DEFAULT_H8_EDGE_LAMBDA = 0.48
+H8_LEGACY_EDGE_LAMBDA = 0.45
 _H8_MINE_COUNT = 8
 _PRIOR_LENGTH = 2
 _OPENED_STATES = frozenset({CellState.REVEALED, CellState.POST_LOSS})
@@ -477,8 +481,10 @@ class H8MCMCSampler:
         P(mines) proportional to exp(-lambda * E(mines))
 
     over visible-consistent, H7-connected eight-mine placements. ``lambda = 0`` reproduces the
-    H7 baseline. Like the H6 sampler this drops the H2 clear-set/first-click prior and assumes
-    the player knows the mine count is eight.
+    H7 baseline. The default lambda is ``DEFAULT_H8_EDGE_LAMBDA`` (0.48), refitted on the 156
+    all-8 boards from 2026-12-07 and 2026-12-08; ``H8_LEGACY_EDGE_LAMBDA`` (0.45) is the original
+    2026-12-07 fit kept for reproducing historical results. Like the H6 sampler this drops the
+    H2 clear-set/first-click prior and assumes the player knows the mine count is eight.
 
     ``burn_in`` steps are discarded per chain. ``sample_count`` is the total number of states
     returned after burn-in. ``thinning`` retains every k-th post-burn-in state. ``chains``
@@ -868,6 +874,7 @@ __all__ = [
     "DEFAULT_PROBABILITY_PRIOR_STRENGTH",
     "DEFAULT_SAMPLE_COUNT",
     "DEFAULT_SOFT_THREE_RUN_LAMBDA",
+    "H8_LEGACY_EDGE_LAMBDA",
     "H6BeliefSample",
     "H6BeliefSampler",
     "H6MCMCSample",

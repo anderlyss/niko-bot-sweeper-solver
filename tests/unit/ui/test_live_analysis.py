@@ -81,7 +81,7 @@ def test_live_rules_use_exactly_eight_mines() -> None:
 
 def test_live_defaults_use_h8_and_the_all8_payout() -> None:
     assert DEFAULT_LIVE_REWARD_CONFIG is NEW_ERA_ALL8_REWARD_CONFIG
-    assert DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA == 0.45
+    assert DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA == 0.48
     assert (
         DEFAULT_LIVE_MCMC_BURN_IN,
         DEFAULT_LIVE_MCMC_THINNING,

@@ -22,9 +22,12 @@ prioritized by the user later.
   exactly 8 mines on 2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is `(1.0, 0.0)`, the exact fallback
   uses `mine_count=8`, the 103-game all-8 generator fit selects H8 (`niko generator-audit`), and
   the live Solver now defaults to `H8MCMCSampler` 200 (burn-in 500, thinning 5, four chains,
-  soft mine-edge λ=0.45) with `NEW_ERA_ALL8_REWARD_CONFIG`. `TARGET_MEAN_NET` is the H8-aware
-  200 benchmark at `(3,3)`, 25,000 bet, 20 games/hour. This is still a model-derived, in-sample
-  result: it needs live validation, and a fresh H8 first-click tournament remains open.
+  soft mine-edge λ=0.48 after the 2026-12-08 refit) with `NEW_ERA_ALL8_REWARD_CONFIG`.
+  `TARGET_MEAN_NET` is the λ=0.48 H8-aware 200 benchmark at `(3,3)`, 25,000 bet, 20 games/hour:
+  `+4,423.2070112731222200/game` (95% CI +3,528.01…+5,379.10; net/hour +88,464.14). The historical
+  λ=0.45 value `+4,704.3126326490389600` was superseded by the 2026-12-08 rerun. This is still a
+  model-derived, in-sample result: it needs live validation, and a fresh H8 first-click tournament
+  remains open.
   Historical recordings and stored games still contain both 8 and 9 mines, so the H6 belief and
   old payout configs remain available.
 
@@ -77,24 +80,33 @@ prioritized by the user later.
   lowest mean summary distance across 5 seeds; λ=1.0 had a higher mean p but was unstable
   (`p` range 0.005–0.450). The new era is modelled by H8 instead; H6 remains the legacy
   statistical refinement.
-- **H7 is resolved: safe-cell connectivity is universal in the observed data.** Across all 639
-  final boards (103 new 8-mine, 50 legacy 8-mine, 486 legacy all-9), the non-mine cells form one
-  orthogonally 4-connected component; the one-sided 95% upper bound on violations is ~0.47%.
+- **H7 is resolved: safe-cell connectivity is universal in the observed data.** Across all 642
+  final boards (53 2026-12-08 8-mine, 103 2026-12-07 8-mine, 50 legacy 8-mine, 486 legacy all-9),
+  the non-mine cells form one orthogonally 4-connected component; the one-sided 95% upper bound
+  on violations is ~0.47%.
   Uniform/H5/H6 simulations violate connectivity 41–59% of the time, so H7 is a real constraint
   and is hard inside H8. It is still not a mathematical proof of the live rule.
 - **H8 is the new-era generator, with residual uncertainty.** H7 connectivity plus a soft
-  orthogonal mine-edge penalty `exp(-0.45·E)` fits the 103 all-8 boards (distance 0.187,
+  orthogonal mine-edge penalty `exp(-λ·E)` fits the 103 2026-12-07 boards (distance 0.187,
   p≈0.49) while H1–H7 are rejected (p≈0.00). H8 permits the observed three-adjacent safe cells
-  and rare four-runs. λ=0.45 was chosen from a small grid (0.0/0.3/0.45/0.6/0.8); it is a
-  one-parameter statistical model, not the confirmed original algorithm. The live Solver now
-  defaults to the H8-aware belief and the all-8 payout; a fresh H8 first-click tournament and
-  live validation remain open. The legacy H6 belief remains available.
-- **Candidate H9: forbid five or more mines in one orthogonal line.** No observed board (639
-  total) contains a five-in-a-row mine run, but H8's soft mine-edge penalty gives such a run a
-  small non-zero probability (a straight five-run has `E=4`, weight `exp(-0.45*4) ≈ 0.165`).
-  Test a hard or stronger soft line-length cap against the 103 all-8 boards and more new data;
-  four-runs are observed, so the candidate is specifically `5+`, not `4+`. Do not add it as a
-  hard rule until the likelihood/comparison and a larger sample support it.
+  and rare four-runs. The 53-board 2026-12-08 sample is consistent with the same model (H7
+  53/53; H8 is the only non-rejected hypothesis), and the combined 156 all-8 fit keeps H8. A
+  finer grid on the combined sample puts the flat minimum at λ=0.48–0.50, so the default moved
+  from the coarse 0.45 to **0.48**; 0.45 is retained as `H8_LEGACY_EDGE_LAMBDA`. H8 remains a
+  one-parameter statistical model, not the confirmed original algorithm. A fresh H8 first-click
+  tournament and live validation remain open. The legacy H6 belief remains available.
+- **The "99% safe" live complaint is not explained by H8 misfit alone.** A synthetic check that
+  reveals 55% of true H8 boards and runs the live belief finds the actual mine rate of cells
+  shown below 1% is ~0.3%, so the MCMC/smoothing is not internally overconfident under H8. The
+  ~99% figure is model-conditional (any cell safe in all 200 particles gets ~99%, not 100%); the
+  live misses therefore point to real-generator/model uncertainty that final boards cannot
+  identify. Do not present 99% as a real-world guarantee. A calibrated live-P&L study is the
+  next evidence source.
+- **Candidate H9 (five-run cap) is tested and not adopted.** No observed board (642 total)
+  contains a five-in-a-row mine run, but zero five-runs in 156 all-8 boards is not surprising
+  under H8 (about 0.5%/board; P(0) ~ 0.46). A hard or soft five-run rule improves the summary
+  distance only marginally and adds a parameter; it is not selected. Four-runs are observed, so
+  the candidate would be `5+`, not `4+`. Revisit only with a much larger sample.
 - **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
   a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
   Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
@@ -208,9 +220,12 @@ prioritized by the user later.
 ## Analytics
 
 - **H8-aware benchmark is positive but in-sample.** The 2,000-board all-8 paired run at `(3,3)`
-  gives +4,704 to +5,207/game with CIs above zero, but H8 and `NEW_ERA_ALL8_REWARD_CONFIG` are
-  fitted models, `(3,3)` came from an earlier candidate search, and the diamond multiplier rests
-  on few winning rows. Validate on fresh live rounds before treating it as profitability.
+  gives +4,704 to +5,207/game at λ=0.45 and **+4,423.21/game** (95% CI +3,528.01…+5,379.10) for
+  the live `h8_aware_200` variant at λ=0.48, with every CI above zero. But H8 and
+  `NEW_ERA_ALL8_REWARD_CONFIG` are fitted models, `(3,3)` came from an earlier candidate search,
+  and the diamond multiplier rests on few winning rows. Validate on fresh live rounds before
+  treating it as profitability. The λ=0.48 rerun covers only the live variant; the 1,000-particle
+  and EV comparisons still date from λ=0.45.
 - **H8 sampler drops the first-click prior and assumes eight mines.** Like the H6 sampler it
   conditions only on opened numbers/bombs, so the H2 clear-set history is not modelled; it is
   hard-coded to the all-8 era. A version-aware sampler with an explicit mine-count prior would be

@@ -18,7 +18,7 @@ def _generator() -> GeneratorConfig:
     return GeneratorConfig(
         hypothesis=GeneratorHypothesis.H8,
         mine_prior=(1.0, 0.0),
-        soft_mine_edge_lambda=0.45,
+        soft_mine_edge_lambda=0.48,
     )
 
 
@@ -50,7 +50,7 @@ def test_h8_pilot_replays_variants_on_the_same_boards() -> None:
     payload = result_to_dict(result)
     assert payload["generator_hypothesis"] == "H8"  # type: ignore[index]
     assert payload["config"]["boards"] == 2  # type: ignore[index]
-    assert payload["config"]["soft_mine_edge_lambda"] == 0.45  # type: ignore[index]
+    assert payload["config"]["soft_mine_edge_lambda"] == 0.48  # type: ignore[index]
     assert payload["policies"][0]["particles"] == 2  # type: ignore[index]
     assert "H8-aware strategy benchmark" in result_to_markdown(result)
 

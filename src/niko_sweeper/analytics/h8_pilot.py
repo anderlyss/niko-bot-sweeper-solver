@@ -46,7 +46,7 @@ _DEFAULT_VARIANTS = ("h8_aware_200", "h8_aware_1000", "h8_ev_200", "h8_ev_1000")
 _BOARD_SEED_STRIDE = 1_000_003
 _POLICY_SEED_STRIDE = 10_007
 _MIN_SAMPLES_FOR_SPREAD = 2
-_EDGE_LAMBDA = 0.45
+_EDGE_LAMBDA = 0.48
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,7 +469,7 @@ def result_to_dict(result: H8PilotResult) -> dict[str, object]:
 def result_to_markdown(result: H8PilotResult) -> str:
     """Render the H8 benchmark as deterministic Markdown."""
     lines = [
-        "# H8-aware strategy benchmark (2026-12-07 all-8 era)",
+        "# H8-aware strategy benchmark (all-8 era)",
         "",
         f"- Boards: {result.config.boards}; bet: {result.bet}; "
         f"mine prior P(8)={result.mine_prior[0]:.4f}, P(9)={result.mine_prior[1]:.4f}.",

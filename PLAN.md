@@ -371,13 +371,49 @@ thinning 5, four chains, soft mine-edge λ=0.45) and `NEW_ERA_ALL8_REWARD_CONFIG
 H8-aware 200 result from the paired benchmark.
 
 **Status:** implemented. `ui.live_analysis` defaults to H8-aware 200 and the all-8 payout; the
-Solver screen says `H8 MCMC`, and the Session target is the exact benchmark value
-`+4,704.3126326490389600/game` at `(3,3)`, 25,000 bet, 20 games/hour. The target remains
-model-derived and in-sample.
+Solver screen says `H8 MCMC`. The Session target was the exact λ=0.45 benchmark value
+`+4,704.3126326490389600/game` at `(3,3)`, 25,000 bet, 20 games/hour; Stage 5.17 re-ran the live
+variant at λ=0.48 and replaced it with `+4,423.2070112731222200/game`. Both remain model-derived
+and in-sample.
 
 **Acceptance:** H8 live defaults and all-8 payout tests; H8-aware probability/cash-out smoke and
 exact-fallback regression; Session target/copy tests; ruff, format check, mypy, and the fast
 suite pass.
+
+## Stage 5.17 — H8 finetune on the 2026-12-08 sample
+
+A new production sample (53 games in the first 32 seconds, all exactly 8 mines) arrived after
+the developer said they "made some small changes to board generation again" and "just made every
+opening more or less equal". The user reports live losses on cells the solver labels ~99% safe.
+Re-audit the new sample against the previous 103 all-8 boards and the legacy eras, refit the H8
+edge penalty, and test whether a new rule is warranted. This is generator/belief calibration, not
+a payout/strategy run.
+
+**Status:** implemented. The 53 new boards are consistent with H8: H7 holds 53/53; H1–H7 are
+rejected and H8 is consistent on the new sample and on the combined 156 all-8 boards. The safe
+cell, mine-edge, run, block, component, and row/column features are statistically
+indistinguishable from the previous sample; the only near-significant shift is the safe-cell
+adjacency profile, which moves *toward* H8, not away. A hard or soft five-run rule is not
+supported (zero five-runs in 156 boards is not surprising under H8), and clear-set variants (H1,
+uniform random 3, no clear set) fit worse. A finer λ grid on the combined sample puts the flat
+minimum at 0.48–0.50; `soft_mine_edge_lambda` moves from 0.45 to **0.48**, with
+`H8_LEGACY_EDGE_LAMBDA=0.45` kept for reproducing historical results. A synthetic check shows the
+live H8 belief is not internally overconfident under H8 (actual mine rate of "<1%" cells is
+~0.3%): the 99% label is model-conditional, so the live misses point to real-generator/model
+uncertainty that final boards cannot identify, not to a detected new rule. The λ=0.45
+`+4,704.31/game` Session target became stale; the live variant was then re-run alone at λ=0.48
+(2,000 H8 boards, `(3,3)`, bet 25,000, 20/hour, seed 20,261,207, 16 workers, 140.1 s) and gives
+**+4,423.21/game** (95% CI +3,528.01…+5,379.10; net/hour +88,464.14; bomb 0.279, cash-out 0.436,
+perfect 0.285). `TARGET_MEAN_NET` and the Session copy/tests now use that value. The audit
+artifacts are `data/reports/generator_2026-12-08/{results.json,report.md,finetune.md,
+finetune.json}` and the benchmark is
+`data/reports/strategy_h8_2026-12-08/{results.json,report.md}` (git-ignored). 53 boards is a small
+sample; this is a minor refit, not a recovery of the original algorithm.
+
+**Acceptance:** H8 default and live sampler default agree at λ=0.48; legacy λ=0.45 is retained and
+tests cover both; H7/three-adjacent/four-run behavior is unchanged; the λ=0.48 live benchmark
+sets `TARGET_MEAN_NET` and the Session copy/tests; focused and fast suites, ruff, format check,
+and mypy pass; docs record the uncertainty and both benchmark artifacts.
 
 ## Stage 6 — Desktop application
 

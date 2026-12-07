@@ -31,7 +31,7 @@ network calls to Discord. This is analysis and decision support only.
   (H7 safe-cell connectivity plus soft mine-edge dispersion) and keep H1-H6 as legacy. Live
   colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is unused in the hardened version. H8 is a
   statistical model, not a confirmed original algorithm.
-- **All non-mine cells are 4-connected in every observed board** (639/639 across both eras).
+- **All non-mine cells are 4-connected in every observed board** (642/642 across both eras).
   H7 connectivity is a tested constraint inside H8; uniform, H5 and H6 placements violate it.
 - Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
   an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.

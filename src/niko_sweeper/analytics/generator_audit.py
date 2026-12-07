@@ -47,7 +47,7 @@ from niko_sweeper.simulator.types import GeneratorHypothesis
 
 _DEFAULT_SIMULATIONS = 1_000
 _DEFAULT_LEGACY_SIMULATIONS = 300
-_DEFAULT_SOFT_MINE_EDGE_LAMBDA = 0.45
+_DEFAULT_SOFT_MINE_EDGE_LAMBDA = 0.48
 _NORMAL_95_Z = 1.96
 _H2_MIN_SAFE_NEIGHBORS = 2
 _FEATURE_NAMES = (
@@ -322,7 +322,7 @@ def _write_report(result: GeneratorAuditResult, path: Path) -> None:
         if dataset is not None
     ]
     lines = [
-        "# Generator era audit: 2026-12-07",
+        f"# Generator era audit: {Path(result.new_dataset.source).name}",
         "",
         f"- Generated at: {result.generated_at}",
         f"- Command: `{result.command}`",
@@ -386,10 +386,12 @@ def _write_report(result: GeneratorAuditResult, path: Path) -> None:
             "boards contain one. H4 also forces zero four-runs. H7 alone is rejected because it "
             "still over-produces mine edges, 2x2 triples and three-runs relative to the new "
             "boards.",
-            "- H8 is a one-parameter statistical model (`soft_mine_edge_lambda`). `0.45` was the "
-            "lowest-distance value in a fixed-seed check over `0.0/0.3/0.45/0.6/0.8`. It is not "
-            "the confirmed original algorithm; it is the best-supported simple generator for this "
-            "era that still permits the observed three-adjacent safe cells and rare four-runs.",
+            "- H8 is a one-parameter statistical model (`soft_mine_edge_lambda`). The default "
+            "`0.48` is the minimum of a finer grid on the combined 156 all-8 boards (2026-12-07 "
+            "plus 2026-12-08); the original `0.45` was the coarser 2026-12-07 fit and is kept as "
+            "`H8_LEGACY_EDGE_LAMBDA` for reproducing historical reports. It is not the confirmed "
+            "original algorithm; it is the best-supported simple generator for this era that "
+            "still permits the observed three-adjacent safe cells and rare four-runs.",
             "- The old era keeps H5/H6 selection; H8 must not be used for the hardened-era "
             "recordings without explicit approval.",
             "",
@@ -437,7 +439,11 @@ def run_generator_audit(  # noqa: PLR0913 - the audit reports are an explicit pu
     legacy_9 = _boards(legacy_9_games, mine_count=9) if legacy_9_games is not None else []
 
     warnings: list[str] = []
-    new_dataset = audit_dataset("new era 2026-12-07", new_source, new_boards)
+    new_dataset = audit_dataset(
+        f"new era ({Path(new_source).name})",
+        new_source,
+        new_boards,
+    )
     legacy_8_dataset = (
         audit_dataset("legacy 8-mine subset", legacy_source, legacy_8) if legacy_8 else None
     )

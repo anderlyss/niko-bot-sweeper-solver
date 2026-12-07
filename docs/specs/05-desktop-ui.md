@@ -10,7 +10,7 @@ Solver and Analytics. 6D implemented: persisted local preferences, live theme ap
 (including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
 inspection, and headless Qt tests. 6E implemented: the live Solver uses the H8-aware MCMC belief
 with the H8 sampler defaults (200 requested samples, burn-in 500, thinning 5, four chains,
-soft mine-edge λ=0.45) and the all-8 payout, paints probabilities and the best click on the
+soft mine-edge λ=0.48) and the all-8 payout, paints probabilities and the best click on the
 board, auto-solves after detection/edits, and shows an approximate cash-out hint. 6F
 implemented: a Qt-free live-session store (`ui/live_session.py`) with sample stderr, a normal
 95% CI, net/hour, and delta versus the H8-aware 200-particle all-8 target, plus a Session screen
@@ -52,7 +52,7 @@ and read analytics without touching a terminal. English UI. No network.
    - Analyze the visible board with the H8-aware MCMC belief from `simulator.belief`
      (`H8MCMCSampler`, `smoothed_mine_probabilities`) using the current all-8 live rule. Live
      defaults are 200 samples, burn-in 500, thinning 5, four chains, and soft mine-edge
-     λ=0.45; the sampler receives only the visible `Board` and never the true generated mines.
+     λ=0.48; the sampler receives only the visible `Board` and never the true generated mines.
      The live payout model is the all-8 fit (`NEW_ERA_ALL8_REWARD_CONFIG`, diamond multiplier
      3.9229, zero nine-mine bonus); the legacy 1.18 fit and all-9 new-era config remain
      available. If the sampler cannot seed a chain, fall back to the exact visible-number solver
@@ -98,7 +98,7 @@ and read analytics without touching a terminal. English UI. No network.
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
      `preferences.games_per_hour`, and the delta versus the H8-aware 200-particle all-8 target
-     (`+4,704.31/game` at first click `(3,3)`, 25,000 bet, and 20 games/hour; model-derived and
+     (`+4,423.21/game` at first click `(3,3)`, 25,000 bet, and 20 games/hour; model-derived and
      in-sample).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call

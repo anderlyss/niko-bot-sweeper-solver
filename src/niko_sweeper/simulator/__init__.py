@@ -2,6 +2,7 @@
 
 from niko_sweeper.simulator.belief import (
     DEFAULT_H8_EDGE_LAMBDA,
+    H8_LEGACY_EDGE_LAMBDA,
     H6BeliefSample,
     H6BeliefSampler,
     H6MCMCSample,
@@ -77,6 +78,7 @@ __all__ = [
     "DEFAULT_POMCP_MAX_ROLLOUT_STEPS",
     "DEFAULT_POMCP_SIMULATIONS",
     "DEFAULT_POMCP_WORLDS",
+    "H8_LEGACY_EDGE_LAMBDA",
     "ORACLE_STRATEGY_NAME",
     "BayesianGreedy",
     "CashOut",

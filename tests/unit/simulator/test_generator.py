@@ -10,6 +10,10 @@ from niko_sweeper.simulator import (
     GeneratorHypothesis,
     generate_round,
 )
+from niko_sweeper.simulator.belief import (
+    DEFAULT_H8_EDGE_LAMBDA,
+    H8_LEGACY_EDGE_LAMBDA,
+)
 
 FIRST_CLICKS = (
     CellCoord(col=0, row=0),
@@ -371,6 +375,12 @@ def test_h7_h8_reuse_the_h2_clear_set() -> None:
             assert h2.clear_cells == actual.clear_cells
             for coord in actual.clear_cells - {first_click}:
                 assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
+
+
+def test_h8_default_lambda_is_the_refit_and_legacy_value_is_kept() -> None:
+    assert DEFAULT_H8_EDGE_LAMBDA == 0.48
+    assert H8_LEGACY_EDGE_LAMBDA == 0.45
+    assert GeneratorConfig(hypothesis=GeneratorHypothesis.H8).soft_mine_edge_lambda == 0.48
 
 
 def test_h8_lambda_zero_reproduces_h7() -> None:

@@ -45,28 +45,35 @@ observed final boards:
 - **H8 — 2026-12-07 new-era model.** H7 connectivity hard constraint plus a soft mine-edge
   dispersion penalty: a uniform H7-valid placement is accepted with probability
   `exp(-lambda_edges * E)`, where `E` is the number of unordered orthogonal mine-mine edges
-  (default `soft_mine_edge_lambda=0.45`). It has no hard no-four-run or no-3-adjacent rule, so
+  (default `soft_mine_edge_lambda=0.48`). It has no hard no-four-run or no-3-adjacent rule, so
   three-adjacent safe cells and rare four-runs remain possible, as the new boards require. It is
   a one-parameter statistical model, not a confirmed original algorithm; `λ_edges=0` reproduces
-  H7. On the 103 new-era boards H8 has distance 0.187 (p≈0.49) while H7 has 1.340 (p≈0.00).
+  H7. On the 103 2026-12-07 boards H8 has distance 0.187 (p≈0.49) while H7 has 1.340 (p≈0.00);
+  on the combined 156 all-8 boards (2026-12-07 + 2026-12-08) H8 has distance ≈0.21 (p≈0.30).
+  The original `λ_edges=0.45` was the coarse 2026-12-07 fit; a finer grid on the combined sample
+  puts the flat minimum at 0.48–0.50. `0.48` is the default and `H8_LEGACY_EDGE_LAMBDA=0.45` is
+  kept for reproducing historical reports and benchmarks.
 
 The **era switch** is explicit. `legacy` compares H1–H6 and keeps H5/H6 selection; `new`
 compares H1–H8 and selects H8 only when it improves on the H7 connectivity baseline. Legacy
 summary distances exclude the connectivity components so older H5/H6 fits stay comparable; the
 new era includes them. H8 must not be applied to the hardened-era recordings without approval.
 
-The 2026-12-07 audit is reproducible with:
+The 2026-12-07 audit is reproducible with the historical `λ_edges=0.45` fit:
 
 ```bash
 uv run niko generator-audit --jsonl data/games_2026-12-07.jsonl \
   --old-jsonl data/games_verified_final_2026-11-29.jsonl \
   --old9-jsonl data/games_2026-12-05_corrected.jsonl \
   --out data/reports/generator_2026-12-07 --seed 0 \
-  --simulations 1000 --legacy-simulations 300
+  --simulations 1000 --legacy-simulations 300 --soft-mine-edge-lambda 0.45
 ```
 
 It writes `results.json` and `report.md` with the per-dataset feature tables and uncertainty,
-hypothesis distances/p-values, selected parameters, and warnings.
+hypothesis distances/p-values, selected parameters, and warnings. The 2026-12-08 refit audit uses
+`--jsonl data/games_2026-12-08.jsonl --old-jsonl data/games_2026-12-07.jsonl` and
+`--soft-mine-edge-lambda 0.48`; its richer `finetune.md`/`finetune.json` also record the lambda
+grid, the negative H9/clear-set checks, and a synthetic live-belief calibration check.
 
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
 with Laplace smoothing and stored with the fitted model. The verified legacy sample has 81
@@ -161,7 +168,8 @@ KPI: expected net per game and per hour, using `games_per_hour` (default 20).
   proposal swaps one variable hidden mine with one variable hidden safe cell and is rejected
   unless the opened numbers and H7 connectivity still hold; otherwise it is accepted with
   probability `exp(-lambda_edges * (E_new - E_old))`, where `E` is the number of unordered
-  orthogonal mine-mine edges (default `lambda_edges=0.45`). The stationary target is
+  orthogonal mine-mine edges (default `lambda_edges=0.48`; `0.45` is the legacy fit). The
+  stationary target is
 
       P(mines) proportional to exp(-lambda_edges * E(mines))
 
@@ -174,7 +182,12 @@ KPI: expected net per game and per hour, using `games_per_hour` (default 20).
 - **Probability smoothing.** `smoothed_mine_probabilities` applies a Beta prior with mean equal
   to the sampled hidden mine density and default strength 4.0. A cell seen safe in every particle
   gets a small positive mine probability instead of an overconfident 0%; strength 0 reproduces
-  the raw frequency. `H6AwareGreedy` (`h6_bayesian_greedy`) chooses the hidden cell with the
+  the raw frequency. With the default strength 4.0 and 200 samples, a cell that is safe in every
+  particle is still shown at about 99%, not 100%. That figure is **conditional on H8 being the
+  real generator**; a synthetic check (reveal 55% of a true H8 board, run the live belief) puts
+  the actual mine rate of "<1%" cells at ~0.3%, so the live belief is not internally overconfident
+  under H8. The 2026-12-08 audit treats a real-generator difference as the remaining explanation,
+  not a sampler bug. `H6AwareGreedy` (`h6_bayesian_greedy`) chooses the hidden cell with the
   lowest smoothed mine probability, breaking ties by expected reward and then row-major order.
   It only reads `state.to_solver_board()`, never `state.generated`.
 - **`H6EVCashOut`** (`h6_ev_cash_out`) uses the same H6 belief for both the best-click survival
@@ -254,13 +267,17 @@ result is model- and policy-specific, not an optimality proof.
 
 `niko h8-pilot` compares four policies on the same paired boards: H8-aware greedy/cash-out with
 200 and 1,000 particles, and H8 EV action with 200 and 1,000 particles. It generates each board
-once with H8 (`mine_prior=(1.0, 0.0)`, `soft_mine_edge_lambda=0.45`) at first click `(3,3)`,
+once with H8 (`mine_prior=(1.0, 0.0)`, `soft_mine_edge_lambda=0.48`) at first click `(3,3)`,
 replays every policy on that board, and shards the 2,000 boards across all CPU cores. The payout
 model is `NEW_ERA_ALL8_REWARD_CONFIG`; bet 25,000; 20 games/hour. The H8-aware variants reuse
 `H6AwareGreedy`/`H6EVCashOut`/`H6EVAction` with the `H8MCMCSampler`; the legacy H6 classes
 remain available for historical boards. The benchmark sampler uses 200/1,000 samples, burn-in
 500, thinning 5, and four chains; the live default is now H8-aware 200 with the same burn-in,
 thinning, and chains.
+
+> **Target note (2026-12-08).** The table below is the historical `λ_edges=0.45` benchmark. The
+> live default moved to `λ_edges=0.48`, so the live variant was re-run and now sets the Session
+> target to `+4,423.21/game` (see the next subsection). The old table is kept for history.
 
 Reproduce:
 
@@ -286,6 +303,26 @@ drops the H2/first-click prior. The live Solver default now uses the H8-aware 20
 and the all-8 payout; the legacy H6 belief remains injectable for historical boards. Results and
 the paired-round dump are written to
 `data/reports/strategy_h8_2026-12-07/results.json` and `report.md` (git-ignored).
+
+### H8 λ=0.48 live-target rerun (5.17)
+
+Because the live default moved to `λ_edges=0.48`, the live variant was re-run alone on 2,000 fresh
+H8 boards with the same bet, first click, payout, and rate (seed 20,261,207; 16 workers; 140.1 s):
+
+```bash
+uv run niko h8-pilot --boards 2000 --variants h8_aware_200 --first-click 3,3 \
+  --bet 25000 --games-per-hour 20 --seed 20261207 --soft-mine-edge-lambda 0.48 \
+  --out data/reports/strategy_h8_2026-12-08
+```
+
+| Policy | Particles | Mean net/game | 95% CI | Net/hour | Bomb | Cash-out | Perfect |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| H8-aware | 200 | **+4,423.21** | +3,528.01…+5,379.10 | +88,464.14 | 0.279 | 0.436 | 0.285 |
+
+The 95% CI is entirely above zero. This result sets `TARGET_MEAN_NET = 4,423.2070112731222200`;
+the λ=0.45 table above remains the historical benchmark and its `+4,704.31` target is retired.
+As before, this is model-derived and in-sample, not a live profitability proof. The refit only
+re-ran the live variant, so the 1,000-particle and EV comparisons are not available at λ=0.48.
 
 ## Reward and payout model for simulation
 

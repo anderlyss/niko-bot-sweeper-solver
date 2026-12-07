@@ -20,8 +20,9 @@ estimates, but no cell's 95% CI is entirely above zero.**
 - New-era EV/200:
   - random first click: **−2,153/game**, CI −3,472…−834;
   - best cell `(3,3)`: **+158/game**, CI −831…+1,148.
-- New 2026-12-07 **H8-aware synthetic benchmark** at `(3,3)` (H8 generator, all-8 payout,
-  2,000 paired boards): **+4,704 to +5,207/game**, and every 95% CI is above zero.
+- New 2026-12-07 **H8-aware synthetic benchmark** at `(3,3)` (H8 generator λ=0.45, all-8
+  payout, 2,000 paired boards): **+4,704 to +5,207/game**, and every 95% CI is above zero. The
+  current λ=0.48 live variant is **+4,423.21/game** (95% CI +3,528.01…+5,379.10).
 - Full-information oracle: **+29,339/game**, but it sees the real mines and is not achievable.
 
 The legacy H5/H6 estimates are not proven profitable: random starts are clearly negative, and
@@ -37,12 +38,18 @@ H8-aware 200-particle belief and the all-8 payout; the legacy H6 belief remains 
   and H8 EV 200/1,000 all have positive means with CIs above zero; the simpler H8-aware 200
   policy is not significantly beaten.
 - Live Solver now defaults to `H8MCMCSampler` (200 samples, burn-in 500, thinning 5, four
-  chains, soft mine-edge λ=0.45) and `NEW_ERA_ALL8_REWARD_CONFIG`. It still assumes exactly 8
+  chains, soft mine-edge λ=0.48) and `NEW_ERA_ALL8_REWARD_CONFIG`. It still assumes exactly 8
   mines and labels MCMC results `H8 MCMC`; exact visible-number counting remains the 8-mine
   fallback. Historical recordings and stored games still support both 8 and 9.
-- Session target switched to the H8-aware 200-particle all-8 benchmark:
-  `+4,704.31/game` at first click `(3,3)`, 25,000 bet, 20 games/hour (model-derived and
-  in-sample). The previous all-9 `−1,919/game` target is retired.
+- Session target is the H8-aware 200-particle all-8 benchmark at the current λ=0.48:
+  `+4,423.21/game` at first click `(3,3)`, 25,000 bet, 20 games/hour (model-derived and
+  in-sample; 95% CI +3,528.01…+5,379.10). The historical λ=0.45 target `+4,704.31/game` and the
+  all-9 `−1,919/game` target are retired.
+- Refit the H8 soft mine-edge penalty on the 2026-12-08 sample plus the previous 103 all-8
+  boards: λ moves from 0.45 to 0.48, H8 stays selected, and the old value is kept as
+  `H8_LEGACY_EDGE_LAMBDA`. The 53-board sample shows no new generator rule and H7 remains
+  universal. The live variant was re-run at λ=0.48 and the Session target updated; the live
+  payout/strategy code is unchanged.
 
 ## What's new in 0.2.1
 
@@ -93,7 +100,8 @@ Random starts are negative with CIs entirely below zero. Legacy best-cell point 
 positive, but their CIs still include zero. The 300-game first-click positives were mostly noise.
 
 The newer all-8 H8 benchmark (H8 generator, `NEW_ERA_ALL8_REWARD_CONFIG`, 2,000 paired boards,
-bet 25,000, 20 games/hour) is different:
+bet 25,000, 20 games/hour) is different. The table below is the historical λ=0.45 run; the
+current λ=0.48 live variant is +4,423.21/game (95% CI +3,528.01…+5,379.10).
 
 | Policy | Particles | Mean net/game | 95% CI | Net/hour | Bomb | Cash-out | Perfect |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -126,9 +134,10 @@ payout are fitted statistical models, and `(3,3)` was selected from an earlier c
   (H7). Uniform, H5 and H6 simulations violate this 41–59% of the time, so connectivity is a
   real constraint.
 - H8 models the new era: H7 connectivity plus a soft orthogonal mine-edge penalty
-  `exp(-0.45·E)`. On the 103 new all-8 boards H1–H7 are rejected (p≈0.00) and H8 is consistent
-  (distance 0.187, p≈0.49). H8 is a one-parameter statistical model, not the confirmed original
-  algorithm.
+  `exp(-λ·E)`, λ=0.48. On the 103 2026-12-07 all-8 boards H1–H7 are rejected (p≈0.00) and
+  H8 is consistent (distance 0.187, p≈0.49); the 2026-12-08 refit on 156 combined all-8 boards
+  keeps H8 (distance ≈0.21, p≈0.30) and moves λ to 0.48 from the original 0.45. H8 is a
+  one-parameter statistical model, not the confirmed original algorithm.
 - On the old 131 boards: H5 p≈0.01, H6 p≈0.89. On the new 486 boards: H5 p≈0.00, H6 λ=1 p≈0.185.
   Legacy datasets keep H5/H6 selection; the new sample selects H8.
 - The developer re-enabled 8-mine boards on 2026-12-07 and then made 8 the only live count. The
@@ -227,7 +236,7 @@ The live default is **H8-aware 200**:
 - one H8-aware MCMC particle set per decision;
 - lowest smoothed mine probability for the click;
 - one-step EV cash-out with perfect-clear upside;
-- 200 samples, burn-in 500, thinning 5, 4 chains, soft mine-edge λ=0.45;
+- 200 samples, burn-in 500, thinning 5, 4 chains, soft mine-edge λ=0.48;
 - all-8 payout (`NEW_ERA_ALL8_REWARD_CONFIG`) and exact-8 prior.
 
 The H8-aware 200-particle policy is the simplest positive all-8 candidate: all four tested H8
@@ -252,7 +261,7 @@ from the 2,000-game positive-cell follow-up.*
 ## Live Solver
 
 - H8-aware MCMC belief (`H8MCMCSampler`) with 200 samples, burn-in 500, thinning 5, four
-  chains, and soft mine-edge λ=0.45. The legacy H6 sampler remains injectable for historical
+  chains, and soft mine-edge λ=0.48. The legacy H6 sampler remains injectable for historical
   boards and tests.
 - Exact-8 live rule; the exact visible-number fallback uses `mine_count=8`. MCMC results are
   labelled `H8 MCMC`, fallback results `Exact fallback`.
@@ -262,8 +271,9 @@ from the 2,000-game positive-cell follow-up.*
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV.
 
 The Session benchmark is the H8-aware 200-particle all-8 target:
-**+4,704.31/game** at first click `(3,3)`, a 25,000 bet, and 20 games/hour, measured on 2,000
-paired synthetic H8 boards. It is model-derived and in-sample, not a live profitability proof.
+**+4,423.21/game** at first click `(3,3)`, a 25,000 bet, and 20 games/hour, measured on 2,000
+paired synthetic H8 boards with the current λ=0.48 generator. It is model-derived and in-sample,
+not a live profitability proof.
 
 ## Install and run
 

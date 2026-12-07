@@ -294,7 +294,7 @@ def generator_audit(  # noqa: PLR0913, PLR0917 - CLI options are the public inte
     soft_mine_edge_lambda: Annotated[
         float,
         typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
-    ] = 0.45,
+    ] = 0.48,
 ) -> None:
     """Audit the 2026-12-07 generator era and write results.json plus report.md."""
     import sys  # noqa: PLC0415
@@ -926,7 +926,7 @@ def h8_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     soft_mine_edge_lambda: Annotated[
         float,
         typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
-    ] = 0.45,
+    ] = 0.48,
     out: Annotated[
         Path,
         typer.Option("--out", help="Directory for results.json and report.md."),
