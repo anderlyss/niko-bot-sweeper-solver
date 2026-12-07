@@ -70,6 +70,14 @@ prioritized by the user later.
 - **H6 λ=0.95 candidate for the new era.** On the 486-game 2026-12-05 sample, λ=0.95 had the
   lowest mean summary distance across 5 seeds; λ=1.0 had a higher mean p but was unstable
   (`p` range 0.005–0.450). Live remains at λ=1.0 for stability until more data confirms 0.95.
+- **Candidate H7: orthogonal connectivity of safe cells.** A user suggestion is that the
+  generator may require all non-mine cells to form one 4-connected component (movement only
+  orthogonally), or possibly only the zero/numberless cells. This is not currently modelled by
+  H5/H6. Test on the 131 + 486 final boards: compute connected components of safe cells, count
+  isolated components, and compare the distribution against H5/H6 simulations. Treat it as a
+  candidate hypothesis, not a rule; no decision until the observed connectivity distribution and
+  simulated baselines are compared. If "empty" means only zero cells, test that variant
+  separately.
 - **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
   a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
   Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
