@@ -10,6 +10,7 @@ from niko_sweeper.domain.game import Game
 from niko_sweeper.ingest.board import BoardObservation, CellObservation, DetectedState
 from niko_sweeper.ingest.ocr import HeaderInfo, IngestEndReason, WalletInfo
 from niko_sweeper.ingest.pipeline import (
+    BetMapMismatchError,
     GameBuildError,
     IngestCollector,
     VideoMetadata,
@@ -20,6 +21,7 @@ from niko_sweeper.ingest.pipeline import (
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "vision"
 PERFECT_GRID = ("GGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GRGG", "RGGR")
+PERFECT_GRID_2 = ("RGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GGGG", "RGGR")
 BOOM_GRID = ("XXXX", "XXXR", "RRXX", "RXXR", "GXXX", "GRRX", "GRRX")
 
 
@@ -319,3 +321,120 @@ def test_video_metadata_defaults_to_unknown_values() -> None:
 
     assert metadata.duration_sec is None
     assert metadata.sha256 is None
+
+
+def test_build_game_uses_supplied_bet_for_a_production_win() -> None:
+    game = build_game(
+        make_observation(PERFECT_GRID),
+        np.zeros((1, 1, 3), dtype=np.uint8),
+        header(IngestEndReason.PERFECT_CLEAR),
+        WalletInfo(162398, 10571, 151827, "Wallet: 162,398 (+10,571)", 0.9),
+        None,
+        "a" * 64,
+        "samples/round.mkv",
+        1.0,
+        bet_override=30000,
+        bet_source="user_bet_map",
+    )
+
+    assert game.bet == 30000
+    assert game.payout == 40571
+    assert game.net == 10571
+    assert game.notes is not None and "user-supplied" in game.notes
+
+
+def test_build_game_uses_minus_net_for_a_production_bomb() -> None:
+    game = build_game(
+        make_observation(BOOM_GRID),
+        np.zeros((1, 1, 3), dtype=np.uint8),
+        header(IngestEndReason.BOMB),
+        WalletInfo(273525, -5000, 278525, "Wallet: 273,525 (-5,000)", 0.9),
+        None,
+        "a" * 64,
+        "samples/round.mkv",
+        1.0,
+        bet_source="bomb_net",
+        production_wallet=True,
+    )
+
+    assert game.bet == 5000
+    assert game.payout == 0
+    assert game.outcome is GameOutcome.LOSS
+    assert game.notes is not None and "BOOM" in game.notes
+
+
+def test_collector_assigns_non_bomb_bets_in_appearance_order() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(300, 100),
+    )
+    first = make_observation(PERFECT_GRID)
+    second = make_observation(PERFECT_GRID_2)
+
+    collector.add(
+        second,
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=WalletInfo(170000, 20000, 150000, "Wallet: 170,000 (+20,000)", 0.9),
+        player=None,
+        frame_time_sec=2.0,
+    )
+    collector.add(
+        first,
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=WalletInfo(162398, 10571, 151827, "Wallet: 162,398 (+10,571)", 0.9),
+        player=None,
+        frame_time_sec=1.0,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert [game.provenance.frame_time_sec for game in result.games] == [1.0, 2.0]
+    assert [game.bet for game in result.games] == [300, 100]
+    assert all(game.notes is not None and "user-supplied" in game.notes for game in result.games)
+
+
+def test_collector_does_not_consume_a_bet_for_a_bomb() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(300,),
+    )
+    collector.add(
+        make_observation(BOOM_GRID),
+        header=header(IngestEndReason.BOMB),
+        wallet=WalletInfo(273525, -5000, 278525, "Wallet: 273,525 (-5,000)", 0.9),
+        player=None,
+        frame_time_sec=1.0,
+    )
+    collector.add(
+        make_observation(PERFECT_GRID),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=WalletInfo(162398, 10571, 151827, "Wallet: 162,398 (+10,571)", 0.9),
+        player=None,
+        frame_time_sec=2.0,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    by_outcome = {game.outcome: game for game in result.games}
+    assert by_outcome[GameOutcome.LOSS].bet == 5000
+    assert by_outcome[GameOutcome.WIN].bet == 300
+
+
+def test_collector_rejects_a_bet_map_count_mismatch() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(300, 100),
+    )
+    collector.add(
+        make_observation(PERFECT_GRID),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=WalletInfo(162398, 10571, 151827, "Wallet: 162,398 (+10,571)", 0.9),
+        player=None,
+        frame_time_sec=1.0,
+    )
+
+    with pytest.raises(BetMapMismatchError, match="2 non-BOOM bets but 1 non-BOOM games"):
+        collector.result(frames_seen=1, boards_found=1)

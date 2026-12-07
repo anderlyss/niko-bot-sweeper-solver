@@ -17,7 +17,7 @@ from niko_sweeper.domain.board import Board, Cell
 from niko_sweeper.domain.enums import CellState, GameOutcome, PayoutKind
 from niko_sweeper.domain.game import MAX_BET, MIN_BET, Game, Provenance
 from niko_sweeper.ingest.board import (
-    BOARD_HEIGHT,
+    BoardGeometry,
     BoardObservation,
     DetectedState,
     annotate_detections,
@@ -43,6 +43,7 @@ PROGRESS_EVERY_FRAMES: int = 20
 HASH_CHUNK_SIZE: int = 1024 * 1024
 DEBUG_BOARD_MARGIN_TOP: int = 60
 DEBUG_BOARD_MARGIN_BOTTOM: int = 45
+BET_MAP_TIME_PREVIEW: int = 8
 
 _STATE_BY_DETECTION = {
     DetectedState.OPENED: CellState.REVEALED,
@@ -57,6 +58,36 @@ class GameBuildError(ValueError):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class BetMapMismatchError(ValueError):
+    """Raised when the supplied non-bomb bets do not match the parsed rounds."""
+
+    def __init__(self, expected: int, parsed: int, times: Sequence[float]) -> None:
+        self.expected = expected
+        self.parsed = parsed
+        self.times = tuple(times)
+        sample = ", ".join(f"{time:.2f}s" for time in self.times[:BET_MAP_TIME_PREVIEW])
+        suffix = (
+            ""
+            if parsed <= BET_MAP_TIME_PREVIEW
+            else f", ... (+{parsed - BET_MAP_TIME_PREVIEW} more)"
+        )
+        super().__init__(
+            f"bet map has {expected} non-BOOM bets but {parsed} non-BOOM games were parsed"
+            f" (appearance times: {sample}{suffix}); refusing to guess or skip"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingGame:
+    board: BoardObservation
+    header: HeaderInfo | None
+    wallet: WalletInfo
+    player: str | None
+    frame_time_sec: float
+    first_seen_sec: float
+    end_reason: IngestEndReason
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +171,9 @@ def build_game(  # noqa: PLR0913, PLR0917 - board and OCR evidence are provenanc
     crop_profile_id: int | None = None,
     *,
     warnings: list[str] | None = None,
+    bet_override: int | None = None,
+    bet_source: str | None = None,
+    production_wallet: bool = False,
 ) -> Game:
     """Build a complete final-board :class:`Game` from detection and OCR evidence.
 
@@ -154,6 +188,12 @@ def build_game(  # noqa: PLR0913, PLR0917 - board and OCR evidence are provenanc
         frame_time_sec: Frame timestamp recorded in provenance.
         crop_profile_id: Stored crop-profile id, filled in by persistence.
         warnings: Optional list that receives contradiction messages.
+        bet_override: User-supplied non-bomb bet. When set, the production wallet balance is
+            cumulative, so ``payout = bet + net`` instead of the test-environment
+            ``payout = balance_after``.
+        bet_source: Optional provenance note explaining where the bet came from.
+        production_wallet: Trust a negative net for a BOOM header even when the cumulative
+            balance is not zero.
 
     Returns:
         A validated immutable game.
@@ -168,26 +208,47 @@ def build_game(  # noqa: PLR0913, PLR0917 - board and OCR evidence are provenanc
         raise GameBuildError("missing wallet")
 
     gray_cells = sum(cell.state is DetectedState.POST_LOSS for cell in board.cells)
-    end_reason = infer_end_reason(header, wallet, gray_cells, flagged)
+    end_reason = infer_end_reason(
+        header,
+        wallet,
+        gray_cells,
+        flagged,
+        production_wallet=production_wallet,
+    )
     if end_reason is IngestEndReason.UNKNOWN:
         raise GameBuildError("unknown end reason")
-    if not MIN_BET <= wallet.bet <= MAX_BET:
-        raise GameBuildError(f"invalid bet: {wallet.bet}")
 
-    payout = 0 if end_reason is IngestEndReason.BOMB else wallet.balance
-    if payout - wallet.bet != wallet.net:
-        raise GameBuildError(
-            f"net mismatch: payout {payout} - bet {wallet.bet} != net {wallet.net}"
-        )
+    if end_reason is IngestEndReason.BOMB:
+        # A bomb always loses exactly the bet; this is also the test-environment result when
+        # balance_after is zero, so the old path keeps the same value.
+        bet = -wallet.net
+        payout = 0
+        if not MIN_BET <= bet <= MAX_BET:
+            raise GameBuildError(f"invalid bet: {bet}")
+    elif bet_override is not None:
+        bet = bet_override
+        if not MIN_BET <= bet <= MAX_BET:
+            raise GameBuildError(f"invalid bet: {bet}")
+        payout = bet + wallet.net
+        if payout < 0:
+            raise GameBuildError(f"invalid payout: {payout} for bet {bet} and net {wallet.net}")
+    else:
+        bet = wallet.bet
+        payout = wallet.balance
+        if not MIN_BET <= bet <= MAX_BET:
+            raise GameBuildError(f"invalid bet: {bet}")
+        if payout - bet != wallet.net:
+            raise GameBuildError(f"net mismatch: payout {payout} - bet {bet} != net {wallet.net}")
 
     cells = _build_cells(board)
     confidence = _combined_confidence(board, header, wallet)
     raw_text = _raw_text(header, wallet, player)
+    notes = _bet_notes(bet_source)
 
     try:
         return Game(
             player=player,
-            bet=Decimal(wallet.bet),
+            bet=Decimal(bet),
             payout=Decimal(payout),
             payout_kind=PayoutKind.GROSS,
             outcome=GameOutcome.LOSS if end_reason is IngestEndReason.BOMB else GameOutcome.WIN,
@@ -204,10 +265,22 @@ def build_game(  # noqa: PLR0913, PLR0917 - board and OCR evidence are provenanc
                 raw_text=raw_text,
             ),
             confidence=confidence,
+            notes=notes,
             created_at=datetime.now(UTC),
         )
     except ValueError as exc:
         raise GameBuildError(f"game validation: {exc}") from exc
+
+
+def _bet_notes(bet_source: str | None) -> str | None:
+    if bet_source == "user_bet_map":
+        return (
+            "bet user-supplied from local sidecar (non-BOOM order); "
+            "payout = bet + net, wallet balance is cumulative"
+        )
+    if bet_source == "bomb_net":
+        return "bet derived as -net for a BOOM; wallet balance is cumulative"
+    return None
 
 
 class IngestCollector:
@@ -223,16 +296,20 @@ class IngestCollector:
         video_sha256: str,
         source_path: str | Path,
         crop_profile_id: int | None = None,
+        bet_map: Sequence[int] | None = None,
     ) -> None:
         self._video_sha256 = video_sha256
         self._source_path = source_path
         self._crop_profile_id = crop_profile_id
-        self._games: dict[tuple[str, int, int, str], Game] = {}
+        self._bet_map = tuple(bet_map) if bet_map is not None else None
+        self._games: dict[str, Game] = {}
+        self._pending: dict[str, _PendingGame] = {}
         self.rejected: list[IngestRejection] = []
         self.warnings: list[str] = []
         self.duplicates = 0
+        self._finalized = False
 
-    def add(  # noqa: PLR0913 - optional image and player are provenance inputs
+    def add(  # noqa: PLR0911, PLR0913 - optional image and player are provenance inputs
         self,
         board: BoardObservation,
         *,
@@ -251,6 +328,15 @@ class IngestCollector:
         if wallet is None:
             self._reject(frame_time_sec, board.top, "missing wallet")
             return None
+        if self._bet_map is not None:
+            return self._add_pending(
+                board,
+                header,
+                wallet,
+                player,
+                frame_time_sec,
+                min_confidence,
+            )
         try:
             game = build_game(
                 board,
@@ -286,8 +372,65 @@ class IngestCollector:
         self._games[key] = game
         return game
 
+    def _add_pending(  # noqa: PLR0913, PLR0917 - evidence fields mirror build_game inputs
+        self,
+        board: BoardObservation,
+        header: HeaderInfo | None,
+        wallet: WalletInfo,
+        player: str | None,
+        frame_time_sec: float,
+        min_confidence: float,
+    ) -> Game | None:
+        gray_cells = sum(cell.state is DetectedState.POST_LOSS for cell in board.cells)
+        end_reason = infer_end_reason(
+            header,
+            wallet,
+            gray_cells,
+            self.warnings,
+            production_wallet=True,
+        )
+        if end_reason is IngestEndReason.UNKNOWN:
+            self._reject(frame_time_sec, board.top, "unknown end reason")
+            return None
+        confidence = _combined_confidence(board, header, wallet)
+        if confidence < min_confidence:
+            self._reject(
+                frame_time_sec,
+                board.top,
+                f"confidence {confidence:.3f} below {min_confidence:.3f}",
+            )
+            return None
+        key = _grid_key(board)
+        pending = _PendingGame(
+            board=board,
+            header=header,
+            wallet=wallet,
+            player=player,
+            frame_time_sec=frame_time_sec,
+            first_seen_sec=frame_time_sec,
+            end_reason=end_reason,
+        )
+        existing = self._pending.get(key)
+        if existing is not None:
+            self.duplicates += 1
+            if _pending_rank(pending) > _pending_rank(existing):
+                pending = _PendingGame(
+                    board=pending.board,
+                    header=pending.header,
+                    wallet=pending.wallet,
+                    player=pending.player,
+                    frame_time_sec=pending.frame_time_sec,
+                    first_seen_sec=existing.first_seen_sec,
+                    end_reason=pending.end_reason,
+                )
+                self._pending[key] = pending
+            return None
+        self._pending[key] = pending
+        return None
+
     def result(self, *, frames_seen: int, boards_found: int) -> IngestResult:
         """Freeze the collected evidence into an :class:`IngestResult`."""
+        self._finalize_pending()
         games = sorted(
             self._games.values(),
             key=lambda game: (game.provenance.frame_time_sec or 0.0, str(game.id)),
@@ -300,6 +443,68 @@ class IngestCollector:
             duplicates=self.duplicates,
             warnings=list(self.warnings),
         )
+
+    def _finalize_pending(self) -> None:
+        if self._finalized:
+            return
+        self._finalized = True
+        if self._bet_map is None:
+            return
+        ordered = sorted(
+            self._pending.values(),
+            key=lambda pending: (pending.first_seen_sec, pending.board.top),
+        )
+        bombs = [pending for pending in ordered if pending.end_reason is IngestEndReason.BOMB]
+        non_bombs = [
+            pending for pending in ordered if pending.end_reason is not IngestEndReason.BOMB
+        ]
+        if len(non_bombs) != len(self._bet_map):
+            raise BetMapMismatchError(
+                expected=len(self._bet_map),
+                parsed=len(non_bombs),
+                times=[pending.first_seen_sec for pending in non_bombs],
+            )
+        for pending in bombs:
+            try:
+                game = build_game(
+                    pending.board,
+                    np.empty((0, 0, 3), dtype=np.uint8),
+                    pending.header,
+                    pending.wallet,
+                    pending.player,
+                    self._video_sha256,
+                    self._source_path,
+                    pending.frame_time_sec,
+                    self._crop_profile_id,
+                    warnings=self.warnings,
+                    bet_source="bomb_net",
+                    production_wallet=True,
+                )
+            except GameBuildError as exc:
+                self._reject(pending.frame_time_sec, pending.board.top, exc.reason)
+                continue
+            self._games[_grid_key(pending.board) + "|bomb"] = game
+        for pending, bet in zip(non_bombs, self._bet_map, strict=True):
+            try:
+                game = build_game(
+                    pending.board,
+                    np.empty((0, 0, 3), dtype=np.uint8),
+                    pending.header,
+                    pending.wallet,
+                    pending.player,
+                    self._video_sha256,
+                    self._source_path,
+                    pending.frame_time_sec,
+                    self._crop_profile_id,
+                    warnings=self.warnings,
+                    bet_override=bet,
+                    bet_source="user_bet_map",
+                    production_wallet=True,
+                )
+            except GameBuildError as exc:
+                self._reject(pending.frame_time_sec, pending.board.top, exc.reason)
+                continue
+            self._games[_grid_key(pending.board) + "|win"] = game
 
     def _reject(self, frame_time_sec: float, board_top: int, reason: str) -> None:
         self.rejected.append(
@@ -315,17 +520,23 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
     ocr_dedup_window_sec: float = 0.0,
     require_header: bool = False,
     min_confidence: float = 0.0,
+    bet_map: Sequence[int] | None = None,
     progress: ProgressCallback | None = None,
     should_cancel: CancelCheck | None = None,
 ) -> IngestResult:
     """Run board detection and OCR over a video and return validated games.
 
     Args:
-        config: Video, crop profile, cuts, and sampling stride.
+        config: Video, crop profile, cuts, sampling stride, and board scale.
         max_frames: Stop after this many sampled frames when given.
         debug_dir: Optional directory for annotated frames and board crops.
         ocr_dedup_window_sec: Skip OCR for the same ``(top, grid)`` seen within this many
             seconds. Zero preserves one OCR pass per detected board.
+        require_header: Reject boards without a recognized outcome header.
+        min_confidence: Reject games below this combined confidence.
+        bet_map: User-supplied bets for non-BOOM games in video appearance order. When set,
+            production wallet balances are read without the test-environment bet check and
+            ``payout = bet + net``; a count mismatch raises instead of guessing.
         progress: Optional callback receiving the sampled-frame count every
             :data:`PROGRESS_EVERY_FRAMES` frames.
         should_cancel: Optional cooperative cancellation check, consulted before each
@@ -338,9 +549,15 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
     Raises:
         OSError: If the video cannot be read or the hash cannot be computed.
         RuntimeError: If the vision extra (PyAV) is not installed.
+        BetMapMismatchError: If the bet map size does not match the parsed non-BOOM games.
     """
     sha256 = file_sha256(config.video_path)
-    collector = IngestCollector(video_sha256=sha256, source_path=config.video_path)
+    collector = IngestCollector(
+        video_sha256=sha256,
+        source_path=config.video_path,
+        bet_map=bet_map,
+    )
+    geometry = BoardGeometry.from_scale(config.board_scale)
     if debug_dir is not None:
         debug_dir.mkdir(parents=True, exist_ok=True)
 
@@ -355,10 +572,10 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
             cancelled = True
             break
         frames_seen += 1
-        boards = detect_boards(frame.image)
+        boards = detect_boards(frame.image, geometry)
         boards_found += len(boards)
         if debug_dir is not None:
-            _write_debug_frame(debug_dir, frame, boards)
+            _write_debug_frame(debug_dir, frame, boards, geometry)
         for board in boards:
             if ocr_dedup_window_sec > 0.0:
                 key = (tuple(row.replace("B", "G") for row in board.grid_rows()),)
@@ -371,8 +588,11 @@ def ingest_video(  # noqa: PLR0913 - explicit ingest controls
                 frame,
                 board,
                 debug_dir,
+                geometry=geometry,
+                scale=config.board_scale,
                 require_header=require_header,
                 min_confidence=min_confidence,
+                production_wallet=bet_map is not None,
             )
         if progress is not None and (
             frames_seen % PROGRESS_EVERY_FRAMES == 0
@@ -394,15 +614,18 @@ def _ingest_board(  # noqa: PLR0913 - explicit ingest controls
     board: BoardObservation,
     debug_dir: Path | None,
     *,
+    geometry: BoardGeometry,
+    scale: float,
     require_header: bool,
     min_confidence: float,
+    production_wallet: bool,
 ) -> None:
-    header_text = ocr_board_header(frame.image, board.top)
-    wallet_text = ocr_board_wallet(frame.image, board.top)
-    player_text = ocr_player_line(frame.image, board.top)
+    header_text = ocr_board_header(frame.image, board.top, scale)
+    wallet_text = ocr_board_wallet(frame.image, board.top, scale)
+    player_text = ocr_player_line(frame.image, board.top, scale)
 
     header = _header(header_text)
-    wallet = _wallet(wallet_text)
+    wallet = _wallet(wallet_text, validate_bet=not production_wallet)
     player = parse_player(player_text.text) if player_text is not None else None
 
     collector.add(
@@ -416,15 +639,19 @@ def _ingest_board(  # noqa: PLR0913 - explicit ingest controls
         min_confidence=min_confidence,
     )
     if debug_dir is not None:
-        _write_debug_board(debug_dir, frame, board)
+        _write_debug_board(debug_dir, frame, board, geometry)
 
 
 def _header(text: OcrText | None) -> HeaderInfo | None:
     return None if text is None else parse_header(text.text, text.confidence)
 
 
-def _wallet(text: OcrText | None) -> WalletInfo | None:
-    return None if text is None else parse_wallet(text.text, text.confidence)
+def _wallet(text: OcrText | None, *, validate_bet: bool = True) -> WalletInfo | None:
+    return (
+        None
+        if text is None
+        else parse_wallet(text.text, text.confidence, validate_bet=validate_bet)
+    )
 
 
 def _build_cells(board: BoardObservation) -> tuple[Cell, ...]:
@@ -468,6 +695,19 @@ def _combined_confidence(
     return round(min(1.0, max(0.0, min(values))), 4)
 
 
+def _pending_confidence(pending: _PendingGame) -> float:
+    return _combined_confidence(pending.board, pending.header, pending.wallet)
+
+
+def _pending_rank(pending: _PendingGame) -> tuple[bool, float, float]:
+    # A recognized outcome header is stronger evidence than a wallet-only fallback: a board
+    # clipped at the crop edge can otherwise turn a BOOM into a CASH_OUT and consume a bet.
+    header_known = (
+        pending.header is not None and pending.header.reason is not IngestEndReason.UNKNOWN
+    )
+    return (header_known, _pending_confidence(pending), pending.frame_time_sec)
+
+
 def _game_end_reason(game: Game) -> IngestEndReason:
     if game.outcome is GameOutcome.LOSS:
         return IngestEndReason.BOMB
@@ -476,13 +716,16 @@ def _game_end_reason(game: Game) -> IngestEndReason:
     return IngestEndReason.PERFECT_CLEAR
 
 
+def _grid_key(board: BoardObservation) -> str:
+    return "/".join(row.replace("B", "G") for row in board.grid_rows())
+
+
 def _dedup_key(
     board: BoardObservation,
     wallet: WalletInfo,
     reason: IngestEndReason,
-) -> tuple[str, int, int, str]:
-    normalized = tuple(row.replace("B", "G") for row in board.grid_rows())
-    return ("/".join(normalized), wallet.balance, wallet.net, reason.value)
+) -> str:
+    return f"{_grid_key(board)}|{wallet.balance}|{wallet.net}|{reason.value}"
 
 
 def _raw_text(
@@ -558,10 +801,11 @@ def _write_debug_frame(
     debug_dir: Path,
     frame: FrameSample,
     boards: Sequence[BoardObservation],
+    geometry: BoardGeometry,
 ) -> None:
     from PIL import Image  # noqa: PLC0415
 
-    annotated = annotate_detections(frame.image, boards)
+    annotated = annotate_detections(frame.image, boards, geometry)
     name = f"frame_{round(frame.time_sec * 1000):09d}.png"
     Image.fromarray(annotated).save(debug_dir / name)
 
@@ -570,11 +814,12 @@ def _write_debug_board(
     debug_dir: Path,
     frame: FrameSample,
     board: BoardObservation,
+    geometry: BoardGeometry,
 ) -> None:
     from PIL import Image  # noqa: PLC0415
 
     y0 = max(0, board.top - DEBUG_BOARD_MARGIN_TOP)
-    y1 = min(frame.height, board.top + BOARD_HEIGHT + DEBUG_BOARD_MARGIN_BOTTOM)
+    y1 = min(frame.height, board.top + geometry.board_height + DEBUG_BOARD_MARGIN_BOTTOM)
     crop = frame.image[y0:y1]
     name = f"board_{round(frame.time_sec * 1000):09d}_{board.top:04d}.png"
     Image.fromarray(crop).save(debug_dir / name)

@@ -1,9 +1,11 @@
 """Board and cell detection from a cropped RGB frame.
 
-The geometry and colour thresholds were calibrated on a 1920x1080, 60 fps recording cropped
-with ``left=360, right=1245, top=290, bottom=130``. Detection is deliberately conservative:
-cells and boards that cannot be classified are rejected instead of guessed, because a wrong
-mine or reward corrupts every downstream statistic.
+The reference geometry and colour thresholds were calibrated on a 1920x1080, 60 fps recording
+cropped with ``left=360, right=1245, top=290, bottom=130``. The same UI at a different scale
+uses :class:`BoardGeometry` derived from that reference by a measured scale factor; this keeps
+the original profile intact while supporting the 2026-12-07 recording at 1.25x. Detection is
+deliberately conservative: cells and boards that cannot be classified are rejected instead of
+guessed, because a wrong mine or reward corrupts every downstream statistic.
 
 Only the final post-round board is handled here: bomb cells are red, player-opened cells are
 green (or blue for the last click), and bot-revealed safe cells are gray. Numbers and reward
@@ -52,11 +54,84 @@ RGB_NDIM: Final = 3
 RGB_CHANNELS: Final = 3
 RED_MIN: Final = 8
 RED_MAX: Final = 9
-DIAMOND_CYAN_MIN: Final = 12
+# The 2026-12-07 diamond icon is smaller and partly covered by a purple digit, so a handful
+# of cyan/left-half-purple pixels is enough; a bag still wins first through its gold icon.
+DIAMOND_CYAN_MIN: Final = 5
 BAG_GOLD_PURPLE_MIN: Final = 5
 
 BOARD_WIDTH: Final = max(CELL_X_ORIGINS) + CELL_WIDTH
 BOARD_HEIGHT: Final = (BOARD_ROWS - 1) * CELL_PITCH_Y + CELL_HEIGHT
+
+
+def _scale_px(value: int, scale: float) -> int:
+    # The epsilon keeps half-pixel values on the larger side, matching the measured tile
+    # boundaries instead of Python's round-half-to-even surprising the geometry.
+    return round(value * scale + 1e-9)
+
+
+@dataclass(frozen=True, slots=True)
+class BoardGeometry:
+    """Pixel layout of one 4x7 board.
+
+    The reference values are the original sample geometry. ``from_scale`` multiplies every
+    length by a measured UI scale, so a new recording with the same proportions does not need
+    a second hand-written geometry. The row-run bounds are scaled too because they describe
+    the same tile heights.
+    """
+
+    cell_x_origins: tuple[int, int, int, int]
+    cell_pitch_y: int
+    cell_width: int
+    cell_height: int
+    row_strip_offset_x: int
+    row_run_min: int
+    row_run_max: int
+
+    def __post_init__(self) -> None:
+        if min(self.cell_x_origins) < 0:
+            raise ValueError("cell x origins must be non-negative")
+        if self.cell_pitch_y <= 0 or self.cell_width <= 0 or self.cell_height <= 0:
+            raise ValueError("cell dimensions must be positive")
+        if self.row_run_min <= 0 or self.row_run_max < self.row_run_min:
+            raise ValueError("row run bounds must be positive and ordered")
+
+    @classmethod
+    def from_scale(cls, scale: float) -> Self:
+        """Return the reference geometry scaled by ``scale``."""
+        if scale <= 0.0:
+            raise ValueError("board scale must be positive")
+        return cls(
+            cell_x_origins=(
+                _scale_px(CELL_X_ORIGINS[0], scale),
+                _scale_px(CELL_X_ORIGINS[1], scale),
+                _scale_px(CELL_X_ORIGINS[2], scale),
+                _scale_px(CELL_X_ORIGINS[3], scale),
+            ),
+            cell_pitch_y=_scale_px(CELL_PITCH_Y, scale),
+            cell_width=_scale_px(CELL_WIDTH, scale),
+            cell_height=_scale_px(CELL_HEIGHT, scale),
+            row_strip_offset_x=_scale_px(ROW_STRIP_OFFSET_X, scale),
+            row_run_min=_scale_px(ROW_RUN_MIN, scale),
+            row_run_max=_scale_px(ROW_RUN_MAX, scale),
+        )
+
+    @property
+    def board_width(self) -> int:
+        """Return the full board width in pixels."""
+        return max(self.cell_x_origins) + self.cell_width
+
+    @property
+    def board_height(self) -> int:
+        """Return the full board height in pixels."""
+        return (BOARD_ROWS - 1) * self.cell_pitch_y + self.cell_height
+
+    @property
+    def wallet_y_offset(self) -> int:
+        """Return the Wallet-line offset below a board top."""
+        return (BOARD_ROWS - 1) * self.cell_pitch_y + self.cell_height
+
+
+DEFAULT_GEOMETRY: Final = BoardGeometry.from_scale(1.0)
 
 
 class CellFill(StrEnum):
@@ -230,11 +305,15 @@ def classify_cell(cell_rgb: np.ndarray, coord: CellCoord) -> CellObservation:
     )
 
 
-def detect_boards(image: np.ndarray) -> list[BoardObservation]:
+def detect_boards(
+    image: np.ndarray,
+    geometry: BoardGeometry | None = None,
+) -> list[BoardObservation]:
     """Detect every valid 4x7 sweeper board in a cropped frame.
 
     Args:
         image: RGB frame with shape ``(height, width, 3)``.
+        geometry: Board pixel layout. ``None`` uses the original sample geometry.
 
     Returns:
         Boards sorted by ``top``, without overlapping duplicates. An empty list means no
@@ -245,21 +324,22 @@ def detect_boards(image: np.ndarray) -> list[BoardObservation]:
     """
     if image.ndim != RGB_NDIM or image.shape[2] != RGB_CHANNELS:
         raise ValueError(f"expected an RGB frame, got shape {image.shape}")
+    layout = DEFAULT_GEOMETRY if geometry is None else geometry
     height = int(image.shape[0])
     width = int(image.shape[1])
-    if width < BOARD_WIDTH or height < BOARD_HEIGHT:
+    if width < layout.board_width or height < layout.board_height:
         return []
 
-    row_tops = _row_tops(image)
-    candidates = _candidate_tops(row_tops, height)
+    row_tops = _row_tops(image, layout)
+    candidates = _candidate_tops(row_tops, height, layout)
     found: list[BoardObservation] = []
     for candidate in sorted(candidates):
         best: tuple[tuple[int, int, int], int, _BoardRead] | None = None
         for delta in REFINE_DELTAS:
             top = candidate + delta
-            if top < 0 or top > height - BOARD_HEIGHT:
+            if top < 0 or top > height - layout.board_height:
                 continue
-            read = _read_board(image, top)
+            read = _read_board(image, top, layout)
             if read is None:
                 continue
             if not _is_valid(read):
@@ -274,7 +354,7 @@ def detect_boards(image: np.ndarray) -> list[BoardObservation]:
     found.sort(key=lambda board: board.top)
     kept: list[BoardObservation] = []
     for board in found:
-        if kept and board.top - kept[-1].top < BOARD_HEIGHT:
+        if kept and board.top - kept[-1].top < layout.board_height:
             continue
         kept.append(board)
     return kept
@@ -283,12 +363,14 @@ def detect_boards(image: np.ndarray) -> list[BoardObservation]:
 def annotate_detections(
     image: np.ndarray,
     boards: Sequence[BoardObservation],
+    geometry: BoardGeometry | None = None,
 ) -> np.ndarray:
     """Draw board boxes, cell boxes, and state/reward labels for calibration.
 
     Args:
         image: RGB frame to annotate; it is not modified.
         boards: Detected boards previously produced by :func:`detect_boards`.
+        geometry: Board pixel layout used for the boxes. ``None`` uses the sample geometry.
 
     Returns:
         A new RGB ``uint8`` image with the overlay drawn.
@@ -301,6 +383,7 @@ def annotate_detections(
     except ImportError as exc:  # pragma: no cover - depends on optional extra
         raise RuntimeError("annotate_detections requires the 'vision' extra (OpenCV)") from exc
 
+    layout = DEFAULT_GEOMETRY if geometry is None else geometry
     canvas = np.array(image, dtype=np.uint8, copy=True)
     colors = {
         DetectedState.BOMB: (0, 0, 255),
@@ -308,18 +391,18 @@ def annotate_detections(
         DetectedState.OPENED: (0, 255, 0),
         DetectedState.UNKNOWN: (0, 165, 255),
     }
-    left = min(CELL_X_ORIGINS)
-    right = max(CELL_X_ORIGINS) + CELL_WIDTH
+    left = min(layout.cell_x_origins)
+    right = max(layout.cell_x_origins) + layout.cell_width
     for board in boards:
-        bottom = board.top + BOARD_HEIGHT
+        bottom = board.top + layout.board_height
         cv2.rectangle(canvas, (left, board.top), (right, bottom), (0, 255, 0), 1)
         for cell in board.cells:
-            x = CELL_X_ORIGINS[cell.coord.col]
-            y = board.top + cell.coord.row * CELL_PITCH_Y
+            x = layout.cell_x_origins[cell.coord.col]
+            y = board.top + cell.coord.row * layout.cell_pitch_y
             cv2.rectangle(
                 canvas,
                 (x, y),
-                (x + CELL_WIDTH, y + CELL_HEIGHT),
+                (x + layout.cell_width, y + layout.cell_height),
                 colors[cell.state],
                 1,
             )
@@ -355,7 +438,20 @@ def _pixel_fill_codes(pixels: np.ndarray) -> np.ndarray:
     green = (g - r > 35) & (g > 65) & (b < 120) & (r < 80)  # noqa: PLR2004
     red = (r - g > 35) & (r > 85) & (g < 95)  # noqa: PLR2004
     spread = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
-    gray = (r >= 59) & (g >= 59) & (b >= 67) & (spread <= 22)  # noqa: PLR2004
+    # Two calibrated neutral bands: the original bright gray fill and the darker gray of the
+    # 2026-12-07 UI. The dark band stops above the gap colour to avoid classifying background
+    # as a cell, and the legacy band keeps the original recording and fixtures unchanged.
+    gray_legacy = (r >= 59) & (g >= 59) & (b >= 67) & (spread <= 22)  # noqa: PLR2004
+    gray_dark = (
+        (r >= 38)  # noqa: PLR2004
+        & (r <= 49)  # noqa: PLR2004
+        & (g >= 37)  # noqa: PLR2004
+        & (g <= 48)  # noqa: PLR2004
+        & (b >= 42)  # noqa: PLR2004
+        & (b <= 53)  # noqa: PLR2004
+        & (spread <= 18)  # noqa: PLR2004
+    )
+    gray = gray_legacy | gray_dark
 
     # Assignment order mirrors the calibration script so ambiguous pixels resolve the same
     # way: green overrides blue, red overrides both, gray is the most permissive fallback.
@@ -407,10 +503,10 @@ def _reward_from_content(
     return None, 0.0
 
 
-def _row_tops(image: np.ndarray) -> list[int]:
+def _row_tops(image: np.ndarray, geometry: BoardGeometry) -> list[int]:
     starts: Counter[int] = Counter()
-    for x in CELL_X_ORIGINS:
-        strip = image[:, x + ROW_STRIP_OFFSET_X]
+    for x in geometry.cell_x_origins:
+        strip = image[:, x + geometry.row_strip_offset_x]
         codes = _pixel_fill_codes(strip)
         mask = (codes >= 0).tolist()
         run_start: int | None = None
@@ -419,7 +515,7 @@ def _row_tops(image: np.ndarray) -> list[int]:
                 run_start = y
             elif not present and run_start is not None:
                 length = y - run_start
-                if ROW_RUN_MIN <= length <= ROW_RUN_MAX:
+                if geometry.row_run_min <= length <= geometry.row_run_max:
                     for near in range(run_start - 1, run_start + 2):
                         starts[near] += 1
                 run_start = None
@@ -434,18 +530,22 @@ def _row_tops(image: np.ndarray) -> list[int]:
     return [round(sum(cluster) / len(cluster)) for cluster in clusters]
 
 
-def _candidate_tops(row_tops: list[int], height: int) -> set[int]:
+def _candidate_tops(
+    row_tops: list[int],
+    height: int,
+    geometry: BoardGeometry,
+) -> set[int]:
     candidates: set[int] = set()
     for observed in row_tops:
         for shift in range(MAX_TOP_SHIFT_ROWS + 1):
-            candidate = observed - shift * CELL_PITCH_Y
+            candidate = observed - shift * geometry.cell_pitch_y
             if candidate < 0:
                 break
-            if candidate > height - BOARD_HEIGHT:
+            if candidate > height - geometry.board_height:
                 continue
             matches = sum(
                 any(
-                    abs(candidate + row * CELL_PITCH_Y - top) <= ROW_MATCH_TOLERANCE
+                    abs(candidate + row * geometry.cell_pitch_y - top) <= ROW_MATCH_TOLERANCE
                     for top in row_tops
                 )
                 for row in range(BOARD_ROWS)
@@ -455,17 +555,21 @@ def _candidate_tops(row_tops: list[int], height: int) -> set[int]:
     return candidates
 
 
-def _read_board(image: np.ndarray, top: int) -> _BoardRead | None:
+def _read_board(
+    image: np.ndarray,
+    top: int,
+    geometry: BoardGeometry,
+) -> _BoardRead | None:
     known_cells = 0
     content_cells = 0
     red_count = 0
     cells: list[CellObservation] = []
     for row in range(BOARD_ROWS):
-        y = top + row * CELL_PITCH_Y
+        y = top + row * geometry.cell_pitch_y
         for col in range(BOARD_COLS):
-            x = CELL_X_ORIGINS[col]
-            tile = image[y : y + CELL_HEIGHT, x : x + CELL_WIDTH]
-            if tile.shape[0] != CELL_HEIGHT or tile.shape[1] != CELL_WIDTH:
+            x = geometry.cell_x_origins[col]
+            tile = image[y : y + geometry.cell_height, x : x + geometry.cell_width]
+            if tile.shape[0] != geometry.cell_height or tile.shape[1] != geometry.cell_width:
                 return None
             observation = classify_cell(tile, CellCoord(col=col, row=row))
             cells.append(observation)

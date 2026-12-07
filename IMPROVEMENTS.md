@@ -170,6 +170,13 @@ prioritized by the user later.
 - **Out-of-range OCR bets are reported as missing wallets.** `parse_wallet` returns `None` for an
   implausible bet, so the pipeline cannot distinguish "no wallet text" from "wallet text with a
   bad number"; injected `WalletInfo` values still produce an explicit `invalid bet` rejection.
+- **Production non-BOOM bets need an external sidecar.** The cumulative Wallet shows `balance
+  after` and net, not the round's bet. The 2026-12-07 ingest therefore requires a local
+  per-appearance bet sidecar; a future version could OCR a wider bet field if the bot exposes one.
+- **Edge-clipped duplicate sightings are rejected as missing wallet.** Boards near the crop
+  boundary can be seen with a clipped Wallet; these duplicates are dropped while the round is
+  retained from a clearer sighting. The job counter reports them, so the raw rejection count is
+  higher than the number of lost rounds.
 - **Review confidence calibration is manual.** The Review queue exists, but the threshold is a
   fixed default rather than calibrated against reviewed outcomes.
 - **DB idempotency has an edge.** A completed `(video_sha256, profile_id)` job is skipped, but a

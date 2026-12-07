@@ -1198,11 +1198,13 @@ def _crop_config(  # noqa: PLR0913, PLR0917 - CLI options map directly to the cr
     end_sec: float | None,
     cuts: list[str] | None,
     step: float,
+    crop_name: str = "cli",
+    board_scale: float = 1.0,
 ) -> IngestConfig:
     from niko_sweeper.ingest.config import CropProfile, IngestConfig  # noqa: PLC0415
 
     crop = CropProfile(
-        name="cli",
+        name=crop_name,
         left_px=left_px,
         right_px=right_px,
         top_px=top_px,
@@ -1215,6 +1217,7 @@ def _crop_config(  # noqa: PLR0913, PLR0917 - CLI options map directly to the cr
         crop=crop,
         cuts=tuple(_parse_cut(raw) for raw in (cuts or [])),
         step_sec=step,
+        board_scale=board_scale,
     )
 
 
@@ -1238,6 +1241,28 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
     end_sec: Annotated[float | None, typer.Option("--end-sec", min=0.0)] = None,
     cuts: CutOption = None,
     step: Annotated[float, typer.Option("--step", min=0.001)] = 1.0,
+    crop_name: Annotated[
+        str,
+        typer.Option("--crop-name", help="Stored crop-profile name for this geometry."),
+    ] = "cli",
+    board_scale: Annotated[
+        float,
+        typer.Option(
+            "--board-scale",
+            min=0.001,
+            help="Board geometry scale relative to the original 60x32 sample.",
+        ),
+    ] = 1.0,
+    bet_map: Annotated[
+        Path | None,
+        typer.Option(
+            "--bet-map",
+            help="Local sidecar with non-BOOM bets in video appearance order.",
+            exists=True,
+            readable=True,
+            dir_okay=False,
+        ),
+    ] = None,
     out: Annotated[
         Path,
         typer.Option("--out", help="JSONL output file.", dir_okay=False),
@@ -1277,6 +1302,7 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
     ] = 0.0,
 ) -> None:
     """Decode a video, parse final boards, and write validated games."""
+    from niko_sweeper.ingest.bets import read_bet_map  # noqa: PLC0415
     from niko_sweeper.ingest.persistence import persist_games  # noqa: PLC0415
     from niko_sweeper.ingest.pipeline import (  # noqa: PLC0415
         ingest_video,
@@ -1295,7 +1321,10 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             end_sec,
             cuts,
             step,
+            crop_name,
+            board_scale,
         )
+        resolved_bets = read_bet_map(bet_map) if bet_map is not None else None
         result = ingest_video(
             config,
             max_frames=max_frames,
@@ -1303,8 +1332,8 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             ocr_dedup_window_sec=ocr_dedup_window,
             require_header=require_header,
             min_confidence=min_confidence,
+            bet_map=resolved_bets,
         )
-        write_games_jsonl(result.games, out)
         persisted: PersistResult | None = None
         if db is not None:
             counters = {
@@ -1323,6 +1352,20 @@ def ingest_run(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
                 db,
                 counters=counters,
             )
+            profile_id = persisted.crop_profile.id
+            output_games = [
+                game.model_copy(
+                    update={
+                        "provenance": game.provenance.model_copy(
+                            update={"crop_profile_id": profile_id}
+                        )
+                    }
+                )
+                for game in result.games
+            ]
+        else:
+            output_games = list(result.games)
+        write_games_jsonl(output_games, out)
     except (OSError, RuntimeError, ValueError) as exc:
         _fail(str(exc))
 
@@ -1374,6 +1417,18 @@ def ingest_calibrate(  # noqa: PLR0913, PLR0917 - CLI options are the public int
     end_sec: Annotated[float | None, typer.Option("--end-sec", min=0.0)] = None,
     cuts: CutOption = None,
     step: Annotated[float, typer.Option("--step", min=0.001)] = 1.0,
+    crop_name: Annotated[
+        str,
+        typer.Option("--crop-name", help="Crop-profile name to show in calibration."),
+    ] = "cli",
+    board_scale: Annotated[
+        float,
+        typer.Option(
+            "--board-scale",
+            min=0.001,
+            help="Board geometry scale relative to the original 60x32 sample.",
+        ),
+    ] = 1.0,
     time_sec: Annotated[float | None, typer.Option("--time", min=0.0)] = None,
     out: Annotated[
         Path,
@@ -1381,7 +1436,11 @@ def ingest_calibrate(  # noqa: PLR0913, PLR0917 - CLI options are the public int
     ] = Path("data/calibration.png"),
 ) -> None:
     """Render detection and OCR output for one frame."""
-    from niko_sweeper.ingest.board import annotate_detections, detect_boards  # noqa: PLC0415
+    from niko_sweeper.ingest.board import (  # noqa: PLC0415
+        BoardGeometry,
+        annotate_detections,
+        detect_boards,
+    )
     from niko_sweeper.ingest.frames import frame_at  # noqa: PLC0415
     from niko_sweeper.ingest.ocr import (  # noqa: PLC0415
         ocr_board_header,
@@ -1402,12 +1461,15 @@ def ingest_calibrate(  # noqa: PLR0913, PLR0917 - CLI options are the public int
             end_sec,
             cuts,
             step,
+            crop_name,
+            board_scale,
         )
+        geometry = BoardGeometry.from_scale(board_scale)
         frame = frame_at(config, target)
         if frame is None:
             _fail(f"no frame at {target:.3f}s for this crop, time range, or cut set")
-        boards = detect_boards(frame.image)
-        overlay = annotate_detections(frame.image, boards)
+        boards = detect_boards(frame.image, geometry)
+        overlay = annotate_detections(frame.image, boards, geometry)
         out.parent.mkdir(parents=True, exist_ok=True)
         from PIL import Image  # noqa: PLC0415
 
@@ -1417,10 +1479,14 @@ def ingest_calibrate(  # noqa: PLR0913, PLR0917 - CLI options are the public int
 
     console.print(f"Frame: {frame.time_sec:.3f}s, boards: {len(boards)}")
     for board in boards:
-        header_text = ocr_board_header(frame.image, board.top)
-        wallet_text = ocr_board_wallet(frame.image, board.top)
+        header_text = ocr_board_header(frame.image, board.top, board_scale)
+        wallet_text = ocr_board_wallet(frame.image, board.top, board_scale)
         header = parse_header(header_text.text, header_text.confidence) if header_text else None
-        wallet = parse_wallet(wallet_text.text, wallet_text.confidence) if wallet_text else None
+        wallet = (
+            parse_wallet(wallet_text.text, wallet_text.confidence, validate_bet=False)
+            if wallet_text
+            else None
+        )
         console.print(f"top={board.top} grid={'/'.join(board.grid_rows())}")
         console.print(
             "header: " + (f"{header.reason.value} ({header.raw_text!r})" if header else "none")

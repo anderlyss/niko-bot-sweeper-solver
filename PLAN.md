@@ -69,8 +69,11 @@ header/wallet/player, association, deduplication, confidence scoring, calibratio
 JSONL/DB persistence. Cell numbers are not OCR'd; final-board analytics do not need them.
 
 **Status:** implemented and calibrated on the sample recording (crop confirmed; 131 validated
-games; formal pipeline matches the exploratory dataset). The manual-review queue/editor is part
-of Stage 6.
+games; formal pipeline matches the exploratory dataset). A second, production-style
+2026-12-07 recording is ingested with a distinct crop profile and 1.25x board geometry (103
+validated games: 53 non-BOOM + 50 BOOM, all 8 mines); non-BOOM bets come from a local user
+sidecar because the cumulative Wallet does not expose them. The manual-review queue/editor is
+part of Stage 6.
 
 **Acceptance:** calibration overlay on a real frame; parsed games match manual ground truth on a
 small annotated subset; ambiguous cells flagged, not guessed. Met on the sample; see

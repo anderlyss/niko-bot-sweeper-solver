@@ -1,6 +1,8 @@
 """Ingest configuration, frame sampling, board detection, OCR, and game assembly."""
 
+from niko_sweeper.ingest.bets import parse_bet_map, read_bet_map
 from niko_sweeper.ingest.board import (
+    BoardGeometry,
     BoardObservation,
     CellFill,
     CellObservation,
@@ -27,6 +29,7 @@ from niko_sweeper.ingest.ocr import (
 )
 from niko_sweeper.ingest.persistence import PersistResult, persist_games
 from niko_sweeper.ingest.pipeline import (
+    BetMapMismatchError,
     GameBuildError,
     IngestCollector,
     IngestRejection,
@@ -41,6 +44,8 @@ from niko_sweeper.ingest.pipeline import (
 )
 
 __all__ = [
+    "BetMapMismatchError",
+    "BoardGeometry",
     "BoardObservation",
     "CellFill",
     "CellObservation",
@@ -72,11 +77,13 @@ __all__ = [
     "ocr_board_header",
     "ocr_board_wallet",
     "ocr_player_line",
+    "parse_bet_map",
     "parse_header",
     "parse_player",
     "parse_wallet",
     "persist_games",
     "probe_video_metadata",
+    "read_bet_map",
     "read_text",
     "write_games_jsonl",
 ]

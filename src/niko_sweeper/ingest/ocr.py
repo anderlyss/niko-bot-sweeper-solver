@@ -27,6 +27,10 @@ CROP_LEFT: int = 14
 CROP_RIGHT: int = 290
 HEADER_ABOVE_TOP: int = 55
 HEADER_GAP: int = 3
+# The 2026-12-07 UI places the outcome header closer to the board; if the scaled default band
+# yields no known outcome, this tight reference band is tried before rejecting the board.
+HEADER_FALLBACK_ABOVE_TOP: int = 45
+HEADER_FALLBACK_GAP: int = 2
 PLAYER_ABOVE_TOP: int = 120
 PLAYER_BOTTOM: int = 55
 WALLET_HEIGHT: int = 40
@@ -35,6 +39,11 @@ RGB_NDIM = 3
 RGB_CHANNELS = 3
 
 WALLET_Y_OFFSET: int = (BOARD_ROWS - 1) * CELL_PITCH_Y + CELL_HEIGHT
+
+
+def _scale_px(value: int, scale: float) -> int:
+    return round(value * scale + 1e-9)
+
 
 _WALLET_TOKEN = re.compile(r"wall[ce]t\w*", re.IGNORECASE)
 _NUMBER = re.compile(
@@ -171,17 +180,24 @@ def parse_header(text: str, confidence: float = 0.0) -> HeaderInfo:
     return HeaderInfo(reason=reason, raw_text=text, confidence=confidence)
 
 
-def parse_wallet(text: str, confidence: float = 0.0) -> WalletInfo | None:
-    """Parse a wallet line into balance, signed net, and bet.
+def parse_wallet(
+    text: str,
+    confidence: float = 0.0,
+    *,
+    validate_bet: bool = True,
+) -> WalletInfo | None:
+    """Parse a wallet line into balance, signed net, and an implied bet.
 
     A wallet-like token is required before any numbers, so unrelated numbers on the same
     line are ignored. Exactly two numbers must follow the token: balance after the round
-    and the signed net. The bet is derived as ``balance - net`` and validated against the
-    game rules.
+    and the signed net. With ``validate_bet`` the implied test-environment bet
+    ``balance - net`` must be in range; with production wallets the balance is cumulative,
+    so callers that supply a bet separately set ``validate_bet=False`` and keep the raw
+    amounts.
 
     Returns:
-        The parsed wallet, or ``None`` when the line is missing, malformed, or implies an
-        out-of-range bet.
+        The parsed wallet, or ``None`` when the line is missing, malformed, or (when
+        validating) implies an out-of-range bet.
     """
     normalized = text.translate(_FULLWIDTH)
     token = _WALLET_TOKEN.search(normalized)
@@ -195,7 +211,7 @@ def parse_wallet(text: str, confidence: float = 0.0) -> WalletInfo | None:
     balance = _to_int(numbers[0])
     net = _to_int(numbers[1])
     bet = balance - net
-    if not MIN_BET <= bet <= MAX_BET:
+    if validate_bet and not MIN_BET <= bet <= MAX_BET:
         return None
     return WalletInfo(
         balance=balance,
@@ -211,6 +227,8 @@ def infer_end_reason(
     wallet: WalletInfo | None,
     gray_cells: int,
     warnings: list[str] | None = None,
+    *,
+    production_wallet: bool = False,
 ) -> IngestEndReason:
     """Resolve the end reason, preferring a consistent explicit header.
 
@@ -219,6 +237,8 @@ def infer_end_reason(
         wallet: Parsed wallet, or ``None`` when the bet could not be recovered.
         gray_cells: Number of post-loss (gray) safe cells on the final board.
         warnings: Optional list that receives contradiction messages.
+        production_wallet: When true, a bomb may leave a non-zero cumulative balance, so a
+            negative net is sufficient evidence instead of the test-environment zero balance.
 
     Returns:
         The resolved reason. ``InferEndReason.UNKNOWN`` means the evidence is insufficient.
@@ -228,7 +248,7 @@ def infer_end_reason(
     if header is None or header.reason is IngestEndReason.UNKNOWN:
         return fallback
 
-    if _is_consistent(header.reason, wallet, gray_cells):
+    if _is_consistent(header.reason, wallet, gray_cells, production_wallet=production_wallet):
         return header.reason
 
     flagged.append(
@@ -262,41 +282,66 @@ def parse_player(text: str) -> str | None:
     return " ".join(cleaned).casefold()
 
 
-def header_crop(image: np.ndarray, top: int) -> np.ndarray | None:
+def header_crop(image: np.ndarray, top: int, scale: float = 1.0) -> np.ndarray | None:
     """Return the header band above a board, or ``None`` when it is out of frame."""
-    return _band(image, top - HEADER_ABOVE_TOP, top - HEADER_GAP)
+    return _band(
+        image,
+        top - _scale_px(HEADER_ABOVE_TOP, scale),
+        top - _scale_px(HEADER_GAP, scale),
+        scale=scale,
+    )
 
 
-def wallet_crop(image: np.ndarray, top: int) -> np.ndarray | None:
+def wallet_crop(image: np.ndarray, top: int, scale: float = 1.0) -> np.ndarray | None:
     """Return the wallet band below a board, or ``None`` when it is out of frame."""
-    start = top + WALLET_Y_OFFSET
-    return _band(image, start, start + WALLET_HEIGHT)
+    start = top + _scale_px(WALLET_Y_OFFSET, scale)
+    return _band(image, start, start + _scale_px(WALLET_HEIGHT, scale), scale=scale)
 
 
-def player_crop(image: np.ndarray, top: int) -> np.ndarray | None:
+def player_crop(image: np.ndarray, top: int, scale: float = 1.0) -> np.ndarray | None:
     """Return the player line band above a board, or ``None`` when only part is visible."""
-    y0 = max(0, top - PLAYER_ABOVE_TOP)
-    y1 = min(image.shape[0], top - PLAYER_BOTTOM)
+    y0 = max(0, top - _scale_px(PLAYER_ABOVE_TOP, scale))
+    y1 = min(image.shape[0], top - _scale_px(PLAYER_BOTTOM, scale))
     if y1 <= y0:
         return None
-    return _crop_x(image, y0, y1)
+    return _crop_x(image, y0, y1, scale=scale)
 
 
-def ocr_board_header(image: np.ndarray, top: int) -> OcrText | None:
-    """Read the header above ``top``; ``None`` when the crop is empty."""
-    crop = header_crop(image, top)
-    return None if crop is None else read_text(crop)
+def ocr_board_header(image: np.ndarray, top: int, scale: float = 1.0) -> OcrText | None:
+    """Read the header above ``top``; ``None`` when the crop is empty.
+
+    The scaled band is tried first. If it yields no recognized outcome, the tight reference
+    band is used because newer UI versions place the header closer to the board.
+    """
+    crop = header_crop(image, top, scale)
+    text = None if crop is None else read_text(crop)
+    if text is not None and parse_header(text.text, text.confidence).reason is not (
+        IngestEndReason.UNKNOWN
+    ):
+        return text
+    fallback = _band(
+        image,
+        top - HEADER_FALLBACK_ABOVE_TOP,
+        top - HEADER_FALLBACK_GAP,
+        scale=scale,
+    )
+    fallback_text = None if fallback is None else read_text(fallback)
+    if fallback_text is not None:
+        parsed = parse_header(fallback_text.text, fallback_text.confidence)
+        if parsed.reason is not IngestEndReason.UNKNOWN:
+            return fallback_text
+    return text
 
 
-def ocr_board_wallet(image: np.ndarray, top: int) -> OcrText | None:
+def ocr_board_wallet(image: np.ndarray, top: int, scale: float = 1.0) -> OcrText | None:
     """Read the wallet below ``top``; ``None`` when the crop is empty."""
-    crop = wallet_crop(image, top)
+    crop = wallet_crop(image, top, scale)
     return None if crop is None else read_text(crop)
 
 
-def ocr_player_line(image: np.ndarray, top: int) -> OcrText | None:
+def ocr_player_line(image: np.ndarray, top: int, scale: float = 1.0) -> OcrText | None:
     """Read the player line above ``top``; ``None`` when no band is visible."""
-    crop = player_crop(image, top)
+    crop = player_crop(image, top, scale)
     return None if crop is None else read_text(crop)
 
 
@@ -316,13 +361,19 @@ def _is_consistent(
     reason: IngestEndReason,
     wallet: WalletInfo | None,
     gray_cells: int,
+    *,
+    production_wallet: bool = False,
 ) -> bool:
     if reason is IngestEndReason.BOMB:
-        return wallet is None or (wallet.balance == 0 and wallet.net < 0)
+        if wallet is None:
+            return True
+        if production_wallet:
+            return wallet.net < 0
+        return wallet.balance == 0 and wallet.net < 0
     if reason is IngestEndReason.CASH_OUT:
-        return wallet is None or wallet.balance > 0
+        return wallet is None or wallet.balance > 0 or production_wallet
     if reason is IngestEndReason.PERFECT_CLEAR:
-        return gray_cells == 0 and (wallet is None or wallet.balance > 0)
+        return gray_cells == 0 and (wallet is None or wallet.balance > 0 or production_wallet)
     return False
 
 
@@ -340,17 +391,23 @@ def _first_evidence(text: str) -> int | None:
     return min(positions) if positions else None
 
 
-def _band(image: np.ndarray, y0: int, y1: int) -> np.ndarray | None:
+def _band(image: np.ndarray, y0: int, y1: int, *, scale: float = 1.0) -> np.ndarray | None:
     start = max(0, y0)
     end = min(image.shape[0], y1)
     if end <= start:
         return None
-    return _crop_x(image, start, end)
+    return _crop_x(image, start, end, scale=scale)
 
 
-def _crop_x(image: np.ndarray, y0: int, y1: int) -> np.ndarray | None:
-    x0 = min(CROP_LEFT, image.shape[1])
-    x1 = min(CROP_RIGHT, image.shape[1])
+def _crop_x(
+    image: np.ndarray,
+    y0: int,
+    y1: int,
+    *,
+    scale: float = 1.0,
+) -> np.ndarray | None:
+    x0 = min(_scale_px(CROP_LEFT, scale), image.shape[1])
+    x1 = min(_scale_px(CROP_RIGHT, scale), image.shape[1])
     if x1 <= x0:
         return None
     return image[y0:y1, x0:x1]

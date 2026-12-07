@@ -11,6 +11,7 @@ from niko_sweeper.ingest.board import (
     CELL_PITCH_Y,
     CELL_WIDTH,
     CELL_X_ORIGINS,
+    BoardGeometry,
     BoardObservation,
     DetectedState,
     annotate_detections,
@@ -295,3 +296,78 @@ def test_detects_committed_fixture_boards(filename: str) -> None:
 
     annotated = annotate_detections(image, boards)
     assert annotated.shape == image.shape
+
+
+def draw_board_with_geometry(
+    image: np.ndarray,
+    grid: tuple[str, ...],
+    geometry: BoardGeometry,
+    *,
+    top: int,
+) -> None:
+    for row, line in enumerate(grid):
+        for col, symbol in enumerate(line):
+            tile = np.full(
+                (geometry.cell_height, geometry.cell_width, 3),
+                FILL_COLORS[symbol],
+                dtype=np.uint8,
+            )
+            if symbol in ("G", "X"):
+                patch = DIAMOND_PATCH if (row + col) % 2 == 0 else BAG_PATCH
+                tile.reshape(-1, 3)[:60] = patch
+            x = geometry.cell_x_origins[col]
+            y = top + row * geometry.cell_pitch_y
+            image[
+                y : y + geometry.cell_height,
+                x : x + geometry.cell_width,
+            ] = tile
+
+
+def test_geometry_from_scale_matches_measured_new_board() -> None:
+    geometry = BoardGeometry.from_scale(1.25)
+
+    assert geometry.cell_x_origins == (33, 118, 203, 288)
+    assert geometry.cell_pitch_y == 50
+    assert geometry.cell_width == 75
+    assert geometry.cell_height == 40
+    assert geometry.board_height == 340
+    assert geometry.wallet_y_offset == 340
+
+
+def test_detect_boards_supports_scaled_geometry() -> None:
+    geometry = BoardGeometry.from_scale(1.25)
+    width = geometry.board_width
+    with pytest.raises(ValueError, match="positive"):
+        BoardGeometry.from_scale(0)
+    image = np.full((520, width, 3), BACKGROUND, dtype=np.uint8)
+    draw_board_with_geometry(image, BROKEN_GRID, geometry, top=70)
+
+    boards = detect_boards(image, geometry)
+
+    assert len(boards) == 1
+    assert boards[0].top == 70
+    assert boards[0].grid_rows() == BROKEN_GRID
+    assert boards[0].red_count == 9
+
+
+def test_dark_neutral_gray_is_post_loss_not_background() -> None:
+    coord = CellCoord(col=0, row=0)
+    dark_gray = classify_cell(
+        np.full((40, 75, 3), (43, 42, 47), dtype=np.uint8),
+        coord,
+    )
+    gap = classify_cell(np.full((40, 75, 3), (36, 35, 40), dtype=np.uint8), coord)
+
+    assert dark_gray.state is DetectedState.POST_LOSS
+    assert gap.state is DetectedState.UNKNOWN
+
+
+def test_small_new_diamond_beside_a_purple_digit_is_a_diamond() -> None:
+    tile = solid_tile((43, 42, 47))
+    tile.reshape(-1, 3)[:5] = DIAMOND_PATCH
+    tile[8:32, 40:60] = (140, 70, 200)
+
+    observation = classify_cell(tile, CellCoord(col=0, row=0))
+
+    assert observation.state is DetectedState.POST_LOSS
+    assert observation.reward is RewardType.DIAMOND

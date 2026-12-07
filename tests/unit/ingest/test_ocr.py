@@ -202,3 +202,23 @@ def test_reads_header_and_wallet_from_committed_fixtures(
     assert parsed_header.reason is reason
     assert parsed_wallet is not None
     assert (parsed_wallet.balance, parsed_wallet.net) == (balance, net)
+
+
+def test_scaled_crop_helpers_use_the_new_board_geometry() -> None:
+    image = np.zeros((900, 400, 3), dtype=np.uint8)
+
+    header = header_crop(image, 300, 1.25)
+    wallet_band = wallet_crop(image, 300, 1.25)
+    player = player_crop(image, 300, 1.25)
+
+    assert header is not None and header.shape == (65, 345, 3)
+    assert wallet_band is not None and wallet_band.shape == (50, 345, 3)
+    assert player is not None and player.shape == (81, 345, 3)
+
+
+def test_production_wallet_can_keep_an_out_of_range_implied_bet() -> None:
+    parsed = parse_wallet("Wallet: 162,398 (+10,571)", confidence=0.9, validate_bet=False)
+
+    assert parsed is not None
+    assert (parsed.balance, parsed.net) == (162398, 10571)
+    assert parse_wallet("Wallet: 162,398 (+10,571)") is None

@@ -18,6 +18,9 @@ def test_ingest_run_help_is_available() -> None:
     assert "--right-px" in result.output
     assert "--cut" in result.output
     assert "--max-frames" in result.output
+    assert "--board-scale" in result.output
+    assert "--bet-map" in result.output
+    assert "--crop-name" in result.output
 
 
 def test_ingest_calibrate_help_is_available() -> None:

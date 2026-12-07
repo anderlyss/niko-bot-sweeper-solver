@@ -2,12 +2,19 @@
 
 ## Status
 
-Calibrated and implemented for the sample recording. The confirmed profile is
-`left=360, right=1245, top=290, bottom=130`, kept segments `[19,38)`, `(39,140)`, `(149,223)`.
-The full sample was processed into 131 validated games; the formal pipeline reproduced the
-exploratory dataset exactly on `(grid, bet, payout, outcome)` keys. Do not process another video
-without confirming its crop profile first. A separate live-screenshot detector and editable
-Solver screen are implemented for in-game hints; they are not used by the video ingest.
+Calibrated and implemented for two recordings. The original profile is
+`left=360, right=1245, top=290, bottom=130`, kept segments `[19,38)`, `(39,140)`, `(149,223)`;
+the full sample was processed into 131 validated games and reproduced the exploratory dataset
+exactly on `(grid, bet, payout, outcome)` keys.
+
+The 2026-12-07 recording uses a distinct `2026-12-07` profile: `left=540, right=985, top=110,
+bottom=20` and `board_scale=1.25`. `bottom=20` is deliberate: the supplied `bottom=160` crop
+clips the Wallet line for boards near the bottom edge, while `top=110`/`left`/`right` remain the
+board crop. The full recording produced 103 validated games: 53 non-BOOM and 50 BOOM, all with
+exactly 8 mines. Non-BOOM bets are not recoverable from this production Wallet (it is cumulative),
+so they come from a local user-supplied order sidecar; BOOM bets are `-net`. Do not process
+another video without confirming its crop profile first. A separate live-screenshot detector and
+editable Solver screen are implemented for in-game hints; they are not used by the video ingest.
 
 ## Goal
 
@@ -29,6 +36,14 @@ analytics; cell numbers are intentionally not required.
   as a diamond. Gray cells do show reward icons.
 - The geometry and thresholds are calibrated for this recording/resolution/crop. A different
   resolution or Discord layout needs recalibration before ingest.
+- The 2026-12-07 UI is the same layout at measured `1.25x`: cell tile 75x40, X origins measured
+  at 36/121/206/291, Y pitch 50. `BoardGeometry.from_scale(1.25)` uses the scaled reference
+  origins and still detects every board in the sample. New colours are darker: green `(17,83,55)`,
+  red `(123,40,48)`, gray `(43,42,47)`; the gray fill needs a second dark-neutral band, and gap
+  `(36,35,40)` must stay unknown. The small diamond can be partly covered by a purple digit, so
+  the diamond-pixel threshold is lower; a bag still wins through its gold icon.
+- The new UI header can sit closer to the board. `ocr_board_header` tries the scaled band and,
+  if it yields no known outcome, a tight fallback band before rejecting the board.
 
 ## Pipeline
 
@@ -48,15 +63,19 @@ analytics; cell numbers are intentionally not required.
    analytics do not need them. The live Solver uses a separate screenshot/manual path.
 5. **Chat OCR.** RapidOCR reads bands relative to the board top: header above, Wallet below,
    player command line above the header. Parsers are conservative and keep raw text.
-6. **Outcome and money.** The test environment resets the balance to the bet before a round:
-   `bet = balance_after - net` and `payout = balance_after` for a cash-out or perfect clear,
-   `0` for a bomb. `net` is the signed value in parentheses. A cash-out below the bet is valid
-   and is still a net loss. A bomb has balance 0 and net = -bet. Header keywords identify
-   `Perfect Clear`, `BOOM`, and cash-out/timed-out; wallet/gray evidence resolves unknown headers.
+6. **Outcome and money.** Two Wallet semantics are supported. The test environment resets the
+   balance to the bet: `bet = balance_after - net`, `payout = balance_after` for a cash-out or
+   perfect clear, `0` for a bomb. Production recordings keep a cumulative balance: the supplied
+   non-BOOM bet map gives `payout = bet + net`, and a BOOM always has `bet = -net`, `payout = 0`.
+   `net` is the signed value in parentheses. A cash-out below the bet is valid and is still a net
+   loss. Header keywords identify `Perfect Clear`, `BOOM`, and cash-out/timed-out; with a
+   production bet map a BOOM header is trusted when the cumulative balance is nonzero.
 7. **Association.** Each board uses the header/wallet/player bands at its own `top`; the pipeline
    does not pair boards by arbitrary chat proximity.
-8. **Deduplication.** The key is the normalized grid (blue→green), balance, net, and end reason;
-   the higher-confidence representative wins. Scrolling duplicates collapse.
+8. **Deduplication.** With an external bet map, rounds are keyed by the normalized fill grid
+   (blue→green); a recognized header beats a wallet-only fallback, so an edge-clipped sighting
+   cannot turn a BOOM into a cash-out. Without a bet map the original key (grid, balance, net,
+   end reason) is preserved. Scrolling duplicates collapse to the best sighting.
 9. **Validation.** The complete board becomes a `Game`; every safe cell needs a reward. Mine
    count comes from red cells; bet is 100..30000; `payout - bet` must equal the Wallet net.
    Rejections are recorded with a machine-readable reason (missing wallet, unknown end, missing
@@ -94,8 +113,15 @@ CropProfile(
 )
 ```
 
-The profile is data. `IngestConfig` adds `cuts: tuple[(start, end), ...]` and `step_sec`. A profile
-change invalidates derived records and requires a re-ingest.
+The profile is data. `IngestConfig` adds `cuts: tuple[(start, end), ...]`, `step_sec`, and
+`board_scale`. A profile change invalidates derived records and requires a re-ingest. The profile
+name is stored with the games; JSONL is written after persistence so its `crop_profile_id`
+matches the DB.
+
+Non-BOOM production bets can be loaded with `--bet-map PATH`: a text sidecar with one integer
+per non-BOOM round in appearance order, blank lines and `#` comments ignored. It is user data and
+belongs in git-ignored `data/`. BOOM rounds do not consume a sidecar value. A count mismatch
+raises instead of guessing or skipping.
 
 ## CLI
 
@@ -106,6 +132,16 @@ niko ingest calibrate --video recording.mkv --left-px ... --right-px ... \
 niko ingest run --video recording.mkv --left-px ... --right-px ... \
   --top-px ... --bottom-px ... --start-sec ... --end-sec ... \
   --cut 38-39 --cut 140-149 --step 1.0 --out data/games.jsonl [--db data/niko.db]
+```
+
+For the 2026-12-07 profile:
+
+```bash
+niko ingest run --video "samples/2026-12-07 11-35-30.mkv" \
+  --left-px 540 --right-px 985 --top-px 110 --bottom-px 20 \
+  --crop-name 2026-12-07 --board-scale 1.25 --step 0.15 --ocr-dedup-window 0 \
+  --bet-map data/bets_2026-12-07.txt \
+  --out data/games_2026-12-07.jsonl --db data/niko_2026-12-07.db
 ```
 
 For dense scrolling recordings, `--step 0.1`/`0.15` can be used with
@@ -145,12 +181,18 @@ ingest-job repository. A completed `(video_sha256, profile_id)` job is skipped o
   header/wallet/player string parsers, end-reason inference, Game building, dedup, persistence.
 - `vision` tests: fixture board detection and OCR on the two committed images.
 - `slow`/`vision` tests: PyAV segment iteration; skip when the local sample is absent.
+- New geometry/scaling tests build synthetic 1.25x boards; production money/bet-map tests cover
+  BOOM `-net`, non-BOOM `bet+net`, ordering, and count mismatch. A regression test covers the
+  small diamond partly covered by a purple digit.
 - Never use the full source video in the committed test suite.
 
 ## Open items
 
 - Final-board numbers are not OCR'd; the live Solver uses colour-coded digits plus manual
   correction instead. Cyan/blue separation and multi-scale UI support remain rough.
+- Production non-BOOM bets are invisible in the video (cumulative Wallet); a local sidecar is
+  still required. Edge-clipped duplicate sightings are rejected as missing wallet but their
+  rounds are retained from a clearer sighting.
 - Player OCR needs a wider crop/review queue.
 - The final-board detector geometry is calibrated for this resolution/crop; add a versioned
   calibration profile for other recordings. The live detector is likewise calibrated to one UI

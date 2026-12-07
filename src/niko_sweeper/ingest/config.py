@@ -77,6 +77,7 @@ class IngestConfig(BaseModel):
     cuts: tuple[TimeRange, ...] = ()
     step_sec: float = Field(default=1.0, gt=0.0)
     first_frame_sec: float | None = Field(default=None, ge=0.0)
+    board_scale: float = Field(default=1.0, gt=0.0)
 
     @model_validator(mode="after")
     def _validate_cuts(self) -> Self:
