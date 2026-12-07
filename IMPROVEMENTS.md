@@ -193,6 +193,13 @@ prioritized by the user later.
   boundary can be seen with a clipped Wallet; these duplicates are dropped while the round is
   retained from a clearer sighting. The job counter reports them, so the raw rejection count is
   higher than the number of lost rounds.
+- **OCR dedup can drop a whole round on fast scroll.** `--ocr-dedup-window` keys on the normalized
+  grid and skips later frames of that grid within the window. When a round is first sighted
+  edge-clipped (header or Wallet outside the crop) and the usable middle sightings arrive inside
+  the window, every OCR attempt is skipped and the round never reaches the pending set. The
+  2026-12-08 ingest lost 5 non-BOOM rounds with `--ocr-dedup-window 2.0` (33 vs 38, caught by the
+  bet-map count check) and recovered them at window 0. Dedup should key on `(top, grid)` or
+  re-OCR after a failed attempt.
 - **Review confidence calibration is manual.** The Review queue exists, but the threshold is a
   fixed default rather than calibrated against reviewed outcomes.
 - **DB idempotency has an edge.** A completed `(video_sha256, profile_id)` job is skipped, but a
