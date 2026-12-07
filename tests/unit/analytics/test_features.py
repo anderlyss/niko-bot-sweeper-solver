@@ -7,6 +7,8 @@ from niko_sweeper.analytics.features import (
     FeatureDataset,
     GameEndReason,
     GameFeatures,
+    all_safe_diamond_probability,
+    all_safe_reward_counts,
 )
 from niko_sweeper.domain.board import CELL_COUNT, Board, Cell, all_coords
 from niko_sweeper.domain.enums import (
@@ -334,3 +336,24 @@ def test_game_features_reject_invalid_mine_count(mine_count: int) -> None:
 
     with pytest.raises(ValidationError, match="8, 9, or None"):
         GameFeatures.model_validate(payload)
+
+
+def test_all_safe_reward_counts_includes_post_loss_cells() -> None:
+    board = build_board(
+        bombs=8,
+        revealed_bags=3,
+        revealed_diamonds=2,
+        post_loss_bags=4,
+        post_loss_diamonds=6,
+    )
+    game = make_game(board=board, outcome=GameOutcome.LOSS, mine_count=8)
+
+    assert all_safe_reward_counts([game]) == (8, 15)
+    assert all_safe_diamond_probability([game]) == pytest.approx(8 / 15)
+
+
+def test_all_safe_diamond_probability_is_none_without_safe_cells() -> None:
+    game = make_game(board=build_board())
+
+    assert all_safe_reward_counts([game]) == (0, 0)
+    assert all_safe_diamond_probability([game]) is None

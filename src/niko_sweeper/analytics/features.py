@@ -174,6 +174,34 @@ _DATAFRAME_COLUMNS = (
 )
 
 
+def all_safe_reward_counts(games: Iterable[Game]) -> tuple[int, int]:
+    """Return ``(diamonds, cells)`` over the final board's visible safe cells.
+
+    Every non-mine cell appears either as :attr:`~niko_sweeper.domain.enums.CellState.REVEALED`
+    (player-opened) or :attr:`~niko_sweeper.domain.enums.CellState.POST_LOSS` (gray, auto-shown
+    at round end). Counting both gives the unconditional reward distribution the simulator
+    samples when it assigns a reward to each safe cell. Counting only revealed cells is biased
+    by the player's opening choices.
+    """
+    diamonds = 0
+    cells = 0
+    for game in games:
+        for cell in game.board.cells:
+            if cell.state is CellState.REVEALED or cell.state is CellState.POST_LOSS:
+                cells += 1
+                if cell.reward is RewardType.DIAMOND:
+                    diamonds += 1
+    return diamonds, cells
+
+
+def all_safe_diamond_probability(games: Iterable[Game]) -> float | None:
+    """Return the final-board safe-cell diamond rate, or ``None`` when no safe cells exist."""
+    diamonds, cells = all_safe_reward_counts(games)
+    if cells == 0:
+        return None
+    return diamonds / cells
+
+
 class FeatureDataset(BaseModel):
     """An immutable collection of game features with modelling helpers.
 
