@@ -87,7 +87,14 @@ prioritized by the user later.
   p≈0.49) while H1–H7 are rejected (p≈0.00). H8 permits the observed three-adjacent safe cells
   and rare four-runs. λ=0.45 was chosen from a small grid (0.0/0.3/0.45/0.6/0.8); it is a
   one-parameter statistical model, not the confirmed original algorithm. The live Solver still
-  uses the legacy H6 belief; an H8-aware belief and a fresh payout/first-click refit remain open.
+  uses the legacy H6 belief; an H8-aware belief and a fresh first-click tournament remain open.
+  The all-8 payout refit is done.
+- **Candidate H9: forbid five or more mines in one orthogonal line.** No observed board (639
+  total) contains a five-in-a-row mine run, but H8's soft mine-edge penalty gives such a run a
+  small non-zero probability (a straight five-run has `E=4`, weight `exp(-0.45*4) ≈ 0.165`).
+  Test a hard or stronger soft line-length cap against the 103 all-8 boards and more new data;
+  four-runs are observed, so the candidate is specifically `5+`, not `4+`. Do not add it as a
+  hard rule until the likelihood/comparison and a larger sample support it.
 - **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
   a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
   Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
