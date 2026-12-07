@@ -39,12 +39,22 @@ class BoardEditor(QWidget):
         self,
         *,
         read_only: bool = False,
+        blank_zero: bool = False,
+        cell_aspect: float = 1.0,
         tokens: ThemeTokens = DARK_TOKENS,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        if cell_aspect <= 0.0:
+            raise ValueError("cell_aspect must be positive")
         self._tokens = tokens
         self._read_only = read_only
+        # The live game draws zero as an empty cell; the manual editor keeps "0" visible so a
+        # reviewer can distinguish a read zero from an unread number.
+        self._blank_zero = blank_zero
+        # The in-game cells are wider than tall; the overlay uses that aspect to stay compact.
+        # The manual editor keeps square cells.
+        self._cell_aspect = cell_aspect
         self._board: Board | None = None
         self._selected: CellCoord | None = None
         self._probabilities: dict[CellCoord, float] = {}
@@ -56,6 +66,16 @@ class BoardEditor(QWidget):
     def read_only(self) -> bool:
         """Return whether cell edits are ignored."""
         return self._read_only
+
+    @property
+    def blank_zero(self) -> bool:
+        """Return whether a detected zero number is painted as an empty cell."""
+        return self._blank_zero
+
+    @property
+    def cell_aspect(self) -> float:
+        """Return the cell height-to-width ratio used by the painter."""
+        return self._cell_aspect
 
     @property
     def selected_coord(self) -> CellCoord | None:
@@ -157,11 +177,11 @@ class BoardEditor(QWidget):
     def sizeHint(self) -> QSize:
         return self._preferred_size()
 
-    @staticmethod
-    def _preferred_size() -> QSize:
+    def _preferred_size(self) -> QSize:
+        cell_height = PREFERRED_CELL_SIZE * self._cell_aspect
         width = BOARD_COLS * PREFERRED_CELL_SIZE + (BOARD_COLS - 1) * CELL_GAP
-        height = BOARD_ROWS * PREFERRED_CELL_SIZE + (BOARD_ROWS - 1) * CELL_GAP
-        return QSize(width + 2 * BOARD_MARGIN, height + 2 * BOARD_MARGIN)
+        height = BOARD_ROWS * cell_height + (BOARD_ROWS - 1) * CELL_GAP
+        return QSize(width + 2 * BOARD_MARGIN, round(height) + 2 * BOARD_MARGIN)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         del event
@@ -194,7 +214,7 @@ class BoardEditor(QWidget):
                 glyph,
             )
 
-        if cell.adjacent_mines is not None:
+        if cell.adjacent_mines is not None and not (self._blank_zero and cell.adjacent_mines == 0):
             painter.setFont(self._glyph_font(rect, size_fraction=0.38))
             painter.setPen(text_color)
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(cell.adjacent_mines))
@@ -279,22 +299,27 @@ class BoardEditor(QWidget):
         return None
 
     def _rect_for(self, coord: CellCoord) -> QRectF:
-        cell_size, origin_x, origin_y = self._geometry()
-        left = origin_x + coord.col * (cell_size + CELL_GAP)
-        top = origin_y + coord.row * (cell_size + CELL_GAP)
-        return QRectF(left, top, cell_size, cell_size)
+        cell_width, cell_height, origin_x, origin_y = self._geometry()
+        left = origin_x + coord.col * (cell_width + CELL_GAP)
+        top = origin_y + coord.row * (cell_height + CELL_GAP)
+        return QRectF(left, top, cell_width, cell_height)
 
-    def _geometry(self) -> tuple[float, float, float]:
+    def _geometry(self) -> tuple[float, float, float, float]:
         available_width = self.width() - 2 * BOARD_MARGIN - (BOARD_COLS - 1) * CELL_GAP
         available_height = self.height() - 2 * BOARD_MARGIN - (BOARD_ROWS - 1) * CELL_GAP
-        cell_size = max(
+        cell_width = max(
             MIN_CELL_SIZE,
-            min(available_width / BOARD_COLS, available_height / BOARD_ROWS),
+            min(
+                available_width / BOARD_COLS,
+                available_height / (BOARD_ROWS * self._cell_aspect),
+            ),
         )
-        board_width = BOARD_COLS * cell_size + (BOARD_COLS - 1) * CELL_GAP
-        board_height = BOARD_ROWS * cell_size + (BOARD_ROWS - 1) * CELL_GAP
+        cell_height = cell_width * self._cell_aspect
+        board_width = BOARD_COLS * cell_width + (BOARD_COLS - 1) * CELL_GAP
+        board_height = BOARD_ROWS * cell_height + (BOARD_ROWS - 1) * CELL_GAP
         return (
-            cell_size,
+            cell_width,
+            cell_height,
             (self.width() - board_width) / 2,
             (self.height() - board_height) / 2,
         )

@@ -14,7 +14,12 @@ soft mine-edge λ=0.48) and the all-8 payout, paints probabilities and the best 
 board, auto-solves after detection/edits, and shows an approximate cash-out hint. 6F
 implemented: a Qt-free live-session store (`ui/live_session.py`) with sample stderr, a normal
 95% CI, net/hour, and delta versus the H8-aware 200-particle all-8 target, plus a Session screen
-for manual logging and clearing. Packaging is stage 7.
+for manual logging and clearing. 6G implemented: an isolated `ui/live_overlay.py` frameless
+always-on-top overlay at 60% opacity that captures the active screen, detects every live board
+at the reference and 1.25x UI scales, selects the lowest board, reads Bet/Current Reward with a
+conservative label parser, auto-solves in a single background worker with backpressure, and
+positions itself beside the board (right, then left, clamped). The main window is hidden, not
+destroyed, and restored on exit. Packaging is stage 7.
 
 ## Goals
 
@@ -78,8 +83,27 @@ and read analytics without touching a terminal. English UI. No network.
      cash-out comparison. The current rules allow safe numbers 0/1/2/3 (3 is possible again),
      keep the H2 three-cell clear set, and have no flood fill. Historical recordings may still
      contain 9-mine boards.
-   - A compact **Completed game** card records the outcome of the round without leaving the
-     screen: final `Payout`, an `Outcome` combo (cash out / perfect clear / bomb), and an
+    - **Enter live solver mode** hides the main window (it stays alive) and opens a compact
+      frameless always-on-top overlay at 60% opacity. The overlay periodically captures the
+      screen, detects all 4×7 boards (reference 60×32 and 1.25x 75×40 cells), ignores any board
+      that intersects its own window so its painted board is never fed back into detection, and
+      always chooses the lowest visible board. With no board it shows a "Searching for board…"
+      placeholder with no stale board, probabilities, amounts, or hint; it keeps the last window
+      position rather than jumping. Detection, OCR, and solving run in one background worker at a
+      time; ticks during a scan are dropped (backpressure) so the UI never freezes. The overlay
+      paints opened/hidden cells, numbers (zero as no digit), bag/diamond glyphs, `S`/`B`
+      probabilities, the best-click ring, Bet and Current Reward (a dash when unreadable), method,
+      survival, safe/mine counts, and the cash-out hint. It positions to the right of the board
+      with a small gap, falls back to the left when the right edge would overflow, centres
+      vertically, and clamps to the available screen geometry. **Exit live solver mode** closes
+      the overlay and restores the main window.
+    - Live Bet/Current Reward OCR is conservative and label-driven (`Bet: … | Current
+      Reward: …`); it never guesses a missing or out-of-range amount. The scan text is read from
+      the band below the board and capped to the board's horizontal span so the overlay's own
+      panel cannot be mistaken for game text. Screen capture is local only; the app still makes
+      no network or Discord-automation calls.
+    - A compact **Completed game** card records the outcome of the round without leaving the
+      screen: final `Payout`, an `Outcome` combo (cash out / perfect clear / bomb), and an
      optional tri-state **Followed advice** checkbox. **Set bomb** fills Bomb and payout `0`
      but does not log. **Send to session** validates the existing Bet field (100..30,000) and
      the payout (>= 0), derives `net = payout - bet`, takes advice from the latest solve
@@ -131,6 +155,10 @@ Apply these design principles proportionally (the original prompt notes are loca
 - `ui/main_window.py` — navigation shell.
 - `ui/screens/*` — one module per screen.
 - `ui/live_session.py` — Qt-free live-session JSONL store and summary statistics.
+- `ui/live_scan.py` — Qt-free board selection, scan orchestration, DPI mapping, and overlay
+  placement used by the live overlay.
+- `ui/live_overlay.py` — frameless always-on-top overlay widget and its single background scan
+  worker; all capture/detector/OCR/analyzer dependencies are injected.
 - `ui/widgets/board_view.py` — custom painted 4×7 board; handles mouse and keyboard.
 - `ui/theme/` — tokens, QSS, icon assets.
 - Services (ingest, solver, analytics) are plain Python and testable without Qt; the UI calls
@@ -158,6 +186,11 @@ Apply these design principles proportionally (the original prompt notes are loca
 
 - Headless smoke tests with `QT_QPA_PLATFORM=offscreen`: window constructs, navigation switches,
   board widget renders, solver screen updates from a fixture request, Verify navigation and
-  verification mark work, and the Session screen logs/loads/clears entries.
+  verification mark work, and the Session screen logs/loads/clears entries. Live-overlay tests
+  inject a fake capture, detector, OCR reader, and analyzer so no real screenshot is taken; they
+  cover searching/no-board, auto-solve rendering, scan failure, and entering/exiting live mode
+  restoring the hidden main window and its auto-solve state.
+- Pure tests cover lowest-board selection, ignoring the overlay footprint, right/left/clamped
+  placement, DPI pixel mapping, multi-board and 1.25x detection, and Bet/Reward text variants.
 - Service-level tests cover behavior; do not test Qt internals.
 - Manual E2E checklist in stage 6: import → review → games → solver → analytics → export.

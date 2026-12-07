@@ -268,7 +268,15 @@ from the 2,000-game positive-cell follow-up.*
 - All-8 payout model (`NEW_ERA_ALL8_REWARD_CONFIG`) for probabilities and cash-out hints; the
   legacy 1.18 fit and all-9 new-era config remain available.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.
-- Cash-out hint is one-step and approximate; it is not a guaranteed EV.
+- **Enter live solver mode** hides the main window and opens a small 60%-opacity always-on-top
+  overlay. It captures the active screen, detects every 4×7 board at the reference and 1.25x UI
+  scales, always chooses the lowest visible board, ignores its own painted board, OCRs the
+  unfinished-game `Bet: … | Current Reward: …` text, and auto-solves without a Solve button.
+  The overlay sits to the right of the board, falls back to the left when there is no room, and
+  clamps to the screen. It shows a "Searching for board…" placeholder with no stale values when
+  no board is visible. **Exit live solver mode** restores the main window.
+- Cash-out hint is one-step and approximate; it is not a guaranteed EV. Live capture, OCR, and
+  solving run on a background worker; the overlay drops a tick while a scan is still running.
 
 The Session benchmark is the H8-aware 200-particle all-8 target:
 **+4,423.21/game** at first click `(3,3)`, a 25,000 bet, and 20 games/hour, measured on 2,000
@@ -291,9 +299,12 @@ install starts empty.
 
 1. Import a recording or open a live board.
 2. Review and verify parsed rounds; only verified games feed analytics.
-3. In the live Solver, enter bet/current reward/payout and solve.
-4. Log completed rounds in Session or send them from Solver.
-5. Treat every recommendation as decision support, not a promise.
+3. In the live Solver, enter bet/current reward/payout and solve manually, or choose
+   **Enter live solver mode** to scan the screen with the always-on-top overlay.
+4. In live mode, keep the game board visible; the overlay auto-detects, OCRs the amounts, and
+   auto-solves the lowest board. Press **Exit live solver mode** to restore the main window.
+5. Log completed rounds in Session or send them from Solver.
+6. Treat every recommendation as decision support, not a promise.
 
 ## Limitations
 
@@ -306,7 +317,12 @@ install starts empty.
   has only 13 winning-row diamonds and needs more independent data. The live Solver now uses the
   H8-aware belief and the all-8 payout by default; the legacy H6 belief and old payout configs
   remain available for historical data.
-- Live number/amount entry is manual; OCR of the game header/nonzero digits remains future work.
+- Live number entry remains manual; the overlay only auto-reads the Bet/Current Reward text.
+- The live overlay searches the screen under the overlay/cursor and is clamped to that screen's
+  available geometry. Multi-monitor users move the overlay to the monitor they want scanned;
+  Windows/DPI scaling is handled by mapping captured pixels back to logical coordinates.
+- OCR and board detection are conservative: unreadable amounts show a dash, and a detected but
+  ambiguous board is shown with a warning rather than a confident result.
 - First-click and strategy rankings have wide confidence intervals; no policy is proven against
   live outcomes. The H8 benchmark is an in-sample synthetic result on fitted models.
 - The H8 sampler assumes exactly eight mines and drops the H2 clear-set/first-click prior, and

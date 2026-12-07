@@ -143,6 +143,11 @@ QFrame#Card {{
     border: 1px solid {t.border};
     border-radius: 12px;
 }}
+QWidget#LiveOverlay {{
+    background-color: {t.surface};
+    border: 1px solid {t.border};
+    border-radius: 12px;
+}}
 QGroupBox {{
     background-color: {t.surface};
     border: 1px solid {t.border};

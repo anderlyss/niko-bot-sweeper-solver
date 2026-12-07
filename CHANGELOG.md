@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- **Live solver mode**: the Solver screen can hide the main window and open a compact frameless
+  always-on-top overlay at 60% opacity. It captures the active screen, detects every 4×7 board at
+  the reference and 1.25x UI scales, selects the lowest board, ignores its own painted board,
+  conservatively OCRs the Bet/Current Reward text, and auto-solves in one background worker with
+  backpressure. The overlay positions right, falls back left, and clamps to the screen; a
+  "Searching for board…" state clears stale board/probabilities/amounts. Exiting restores the
+  main window. `ingest.live_board` gained multi-board and scale-aware detection while keeping the
+  single-board API.
+
 ### Changed
 
 - Live Solver now defaults to the H8-aware MCMC belief: `H8MCMCSampler` with 200 samples,

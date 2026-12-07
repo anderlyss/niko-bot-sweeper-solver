@@ -5,8 +5,10 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_overlay import LiveOverlay
 from niko_sweeper.ui.main_window import NAVIGATION, MainWindow
 from niko_sweeper.ui.screens.review import ReviewScreen
+from niko_sweeper.ui.screens.solver import SolverScreen
 from niko_sweeper.ui.screens.verify import VerifyScreen
 
 pytestmark = pytest.mark.ui
@@ -61,3 +63,33 @@ def test_open_review_selects_game(seeded_context: AppContext, qtbot: QtBot) -> N
     assert review.show_all_checkbox.isChecked()
     assert review.player_edit.text() == "bob"
     assert review.queue_table.rowCount() == 2
+
+
+def test_live_mode_hides_and_restores_the_main_window(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    overlay = LiveOverlay(capture=lambda: None, scan_interval_ms=50)
+    qtbot.addWidget(overlay)
+    window = MainWindow(app_context, overlay_factory=lambda: overlay)
+    qtbot.addWidget(window)
+    window.show()
+
+    solver = window.screens["solver"]
+    assert isinstance(solver, SolverScreen)
+    solver.auto_solve_checkbox.setChecked(True)
+    board = solver.board_editor.board()
+    assert board is not None
+
+    solver.live_button.click()
+
+    assert window.isVisible() is False
+    assert overlay.isVisible() is True
+    assert window.live_overlay is overlay
+
+    overlay.exit_button.click()
+
+    assert window.isVisible() is True
+    assert overlay.isVisible() is False
+    assert solver.auto_solve_checkbox.isChecked() is True
+    assert solver.board_editor.board() == board

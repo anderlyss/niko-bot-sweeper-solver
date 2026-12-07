@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -209,7 +209,12 @@ class SolverScreen(QWidget):
     The screen never decides what the board contains on its own: detection fills the editable
     board, and the user can correct any cell before solving. Detection and solver failures are
     reported in labels instead of dialogs so the screen stays usable with a bad screenshot.
+
+    Signals:
+        liveModeRequested: Emitted when the user asks for the always-on-top live overlay.
     """
+
+    liveModeRequested = Signal()
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -300,6 +305,14 @@ class SolverScreen(QWidget):
         self.clear_button = QPushButton("Clear")
         self.clear_button.clicked.connect(self.clear)
         toolbar.addWidget(self.clear_button)
+        self.live_button = QPushButton("Enter live solver mode")
+        self.live_button.setObjectName("PrimaryButton")
+        self.live_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.live_button.setToolTip(
+            "Hide this window and scan the screen with a small always-on-top overlay."
+        )
+        self.live_button.clicked.connect(self.liveModeRequested.emit)
+        toolbar.addWidget(self.live_button)
         self.auto_solve_checkbox = QCheckBox("Auto-solve")
         self.auto_solve_checkbox.setToolTip(
             "Re-solve automatically after a successful detection or a board edit."

@@ -436,6 +436,11 @@ Sub-stages:
 - **6F — Live session tracker.** Manual JSONL log of live rounds (bet, payout, action, advice,
   followed), a session summary with the sample 95% CI, net/hour from preferences, and the delta
   versus the H6-aware edge-start -3.2k/game target; persisted outside the verified game database.
+- **6G — Live solver overlay.** Hide the main window and open a frameless always-on-top overlay
+  at 60% opacity that captures the active screen, detects all live boards at the reference and
+  1.25x scales, selects the lowest board, ignores its own painted board, OCRs Bet/Current Reward,
+  auto-solves off the UI thread with backpressure, and positions right/left/clamped. Exit
+  restores the main window.
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
@@ -452,7 +457,11 @@ MCMC default from stage 5.16 (the H6 belief remains injectable), with the exact 
 manual E2E/packaging pass remains for stage 7. 6F implemented: a Qt-free live-session JSONL store
 and summary (sample stderr, normal 95% CI, net/hour, delta vs the stage 5.16 H8-aware 200 all-8
 target), a Session screen for manual logging/clearing, eight-screen navigation, and tests. The
-target is model-derived, not a guarantee, and the session log is manual.
+target is model-derived, not a guarantee, and the session log is manual. 6G implemented: an
+isolated `ui/live_scan.py` (Qt-free selection/geometry) and `ui/live_overlay.py` (frameless
+always-on-top overlay plus one background scan worker) reuse the live-board detector and
+`analyze_live_board`; multi-board and 1.25x detection were added without changing the
+single-board API, and the Bet/Current Reward OCR parser is conservative.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

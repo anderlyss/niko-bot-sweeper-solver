@@ -34,6 +34,9 @@ HEADER_FALLBACK_GAP: int = 2
 PLAYER_ABOVE_TOP: int = 120
 PLAYER_BOTTOM: int = 55
 WALLET_HEIGHT: int = 40
+BET_REWARD_GAP_BELOW: int = 2
+BET_REWARD_BAND_HEIGHT: int = 130
+BET_REWARD_X_PAD: int = 8
 
 RGB_NDIM = 3
 RGB_CHANNELS = 3
@@ -46,6 +49,8 @@ def _scale_px(value: int, scale: float) -> int:
 
 
 _WALLET_TOKEN = re.compile(r"wall[ce]t\w*", re.IGNORECASE)
+_BET_TOKEN = re.compile(r"\bbet\b", re.IGNORECASE)
+_REWARD_TOKEN = re.compile(r"\b(?:current\s+)?reward\b", re.IGNORECASE)
 _NUMBER = re.compile(
     r"[-+]?\s*(?:\d{1,3}(?:[., ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)",
 )
@@ -109,6 +114,20 @@ class WalletInfo:
     balance: int
     net: int
     bet: int
+    raw_text: str
+    confidence: float
+
+
+@dataclass(frozen=True, slots=True)
+class BetRewardInfo:
+    """Bet and current-reward amounts read from the unfinished-game text.
+
+    Either field is ``None`` when its label or a plausible amount is missing. A missing value is
+    never guessed; the overlay shows a dash instead.
+    """
+
+    bet: int | None
+    reward: int | None
     raw_text: str
     confidence: float
 
@@ -220,6 +239,77 @@ def parse_wallet(
         raw_text=text,
         confidence=confidence,
     )
+
+
+def parse_bet_reward(text: str, confidence: float = 0.0) -> BetRewardInfo | None:
+    """Parse a ``Bet: … | Current Reward: …`` line from an unfinished game.
+
+    The parser is label-driven: a number is only accepted from the text between its own label
+    and the other label. The bet must fall inside the supported 100..30,000 range; the current
+    reward must be non-negative. A missing or implausible amount stays ``None`` instead of being
+    guessed, and ``None`` is returned when neither label is present.
+
+    Args:
+        text: Raw OCR text near the board.
+        confidence: Mean OCR confidence for the crop, stored for provenance.
+
+    Returns:
+        The parsed amounts, or ``None`` when the text contains neither label.
+    """
+    normalized = text.translate(_FULLWIDTH)
+    bet_match = _BET_TOKEN.search(normalized)
+    reward_match = _REWARD_TOKEN.search(normalized)
+    if bet_match is None and reward_match is None:
+        return None
+
+    bet = _labeled_amount(
+        normalized,
+        bet_match,
+        reward_match,
+        minimum=int(MIN_BET),
+        maximum=int(MAX_BET),
+    )
+    reward = _labeled_amount(
+        normalized,
+        reward_match,
+        bet_match,
+        minimum=0,
+        maximum=None,
+    )
+    if bet is None and reward is None:
+        return None
+    return BetRewardInfo(
+        bet=bet,
+        reward=reward,
+        raw_text=text,
+        confidence=confidence,
+    )
+
+
+def _labeled_amount(
+    text: str,
+    match: re.Match[str] | None,
+    other: re.Match[str] | None,
+    *,
+    minimum: int,
+    maximum: int | None,
+) -> int | None:
+    if match is None:
+        return None
+    start = match.end()
+    end = other.start() if other is not None and other.start() > start else len(text)
+    number = _NUMBER.search(text[start:end])
+    if number is None:
+        return None
+    try:
+        value = _to_int(number.group(0))
+    except ValueError:
+        return None
+    if value < minimum:
+        return None
+    if maximum is not None and value > maximum:
+        return None
+    return value
 
 
 def infer_end_reason(
@@ -337,6 +427,42 @@ def ocr_board_wallet(image: np.ndarray, top: int, scale: float = 1.0) -> OcrText
     """Read the wallet below ``top``; ``None`` when the crop is empty."""
     crop = wallet_crop(image, top, scale)
     return None if crop is None else read_text(crop)
+
+
+def bet_reward_crop(
+    image: np.ndarray,
+    bounds: tuple[int, int, int, int],
+    scale: float = 1.0,
+) -> np.ndarray | None:
+    """Return the band that holds the unfinished-game Bet/Reward text.
+
+    The band starts just below the board grid and is kept within the board's horizontal span so
+    it cannot read the overlay's own panel when the overlay sits beside the game.
+    """
+    left, _top, right, bottom = bounds
+    height, width = image.shape[0], image.shape[1]
+    y0 = min(height, max(0, bottom + _scale_px(BET_REWARD_GAP_BELOW, scale)))
+    y1 = min(height, max(y0, bottom + _scale_px(BET_REWARD_BAND_HEIGHT, scale)))
+    x0 = min(width, max(0, left - _scale_px(BET_REWARD_X_PAD, scale)))
+    x1 = min(width, max(x0, right + _scale_px(BET_REWARD_X_PAD, scale)))
+    if y1 <= y0 or x1 <= x0:
+        return None
+    return image[y0:y1, x0:x1]
+
+
+def ocr_bet_reward(
+    image: np.ndarray,
+    bounds: tuple[int, int, int, int],
+    scale: float = 1.0,
+) -> BetRewardInfo | None:
+    """Read and parse the Bet/Current-Reward text below a board."""
+    crop = bet_reward_crop(image, bounds, scale)
+    if crop is None:
+        return None
+    text = read_text(crop)
+    if not text.text:
+        return None
+    return parse_bet_reward(text.text, text.confidence)
 
 
 def ocr_player_line(image: np.ndarray, top: int, scale: float = 1.0) -> OcrText | None:

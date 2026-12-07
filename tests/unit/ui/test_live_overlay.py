@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import numpy as np
+import pytest
+from PySide6.QtCore import Qt
+from pytestqt.qtbot import QtBot
+
+from niko_sweeper.domain.board import CellCoord, all_coords
+from niko_sweeper.domain.enums import RewardType
+from niko_sweeper.ingest.live_board import LiveBoardObservation, LiveCellObservation
+from niko_sweeper.ingest.ocr import BetRewardInfo
+from niko_sweeper.ui.live_analysis import CashOutHint, LiveAnalysis
+from niko_sweeper.ui.live_overlay import WINDOW_OPACITY, LiveOverlay
+from niko_sweeper.ui.live_scan import CapturedScreen
+
+pytestmark = pytest.mark.ui
+
+SCREEN_WIDTH = 1920
+SCREEN_HEIGHT = 1080
+
+
+def _frame() -> CapturedScreen:
+    return CapturedScreen(
+        image=np.zeros((SCREEN_HEIGHT, SCREEN_WIDTH, 3), dtype=np.uint8),
+        screen_geometry=(0.0, 0.0, float(SCREEN_WIDTH), float(SCREEN_HEIGHT)),
+        available_geometry=(0.0, 0.0, float(SCREEN_WIDTH), float(SCREEN_HEIGHT)),
+    )
+
+
+def _observation(*, opened_zero: bool = False) -> LiveBoardObservation:
+    cells = []
+    for coord in all_coords():
+        if opened_zero and coord == CellCoord(col=0, row=0):
+            cells.append(
+                LiveCellObservation(
+                    coord=coord,
+                    opened=True,
+                    adjacent_mines=0,
+                    reward=RewardType.MONEY_BAG,
+                    confidence=1.0,
+                )
+            )
+        else:
+            cells.append(
+                LiveCellObservation(
+                    coord=coord,
+                    opened=False,
+                    adjacent_mines=None,
+                    reward=None,
+                    confidence=1.0,
+                )
+            )
+    return LiveBoardObservation(
+        cells=tuple(cells),
+        bounds=(10, 10, 274, 282),
+        warnings=(),
+        confidence=1.0,
+    )
+
+
+def _analysis() -> LiveAnalysis:
+    best = CellCoord(col=1, row=1)
+    return LiveAnalysis(
+        probabilities={best: 0.1},
+        best_click=best,
+        best_survival=0.9,
+        safe_count=1,
+        mine_count=27,
+        method="h8_mcmc",
+        elapsed_ms=12.0,
+        sample_count=200,
+        cashout=CashOutHint(
+            recommend_cash_out=True,
+            current_reward=Decimal(47),
+            continue_value=Decimal(10),
+            mean_reward=Decimal(1),
+            perfect_bonus=Decimal(2),
+            perfect_probability=0.0,
+        ),
+    )
+
+
+def _bet_reward(_image: np.ndarray, _observation: LiveBoardObservation):
+    return BetRewardInfo(
+        bet=100,
+        reward=47,
+        raw_text="Bet: 100 | Current Reward: 47",
+        confidence=0.9,
+    )
+
+
+def _make_overlay(
+    *,
+    boards: list[LiveBoardObservation],
+    analyzer,
+) -> LiveOverlay:
+    return LiveOverlay(
+        capture=_frame,
+        detector=lambda _image: list(boards),
+        bet_reward_reader=_bet_reward,
+        analyzer=analyzer,
+        scan_interval_ms=50,
+    )
+
+
+def test_overlay_is_transparent_frameless_and_on_top(qtbot: QtBot) -> None:
+    overlay = _make_overlay(boards=[], analyzer=lambda _board, **_kwargs: _analysis())
+    qtbot.addWidget(overlay)
+    overlay.show()
+
+    assert overlay.windowOpacity() == pytest.approx(WINDOW_OPACITY)
+    flags = overlay.windowFlags()
+    assert flags & Qt.WindowType.FramelessWindowHint
+    assert flags & Qt.WindowType.WindowStaysOnTopHint
+    assert overlay.board_editor.read_only is True
+    assert overlay.board_editor.blank_zero is True
+    assert overlay.board_editor.cell_aspect == pytest.approx(0.55)
+
+
+def test_overlay_enters_searching_state_and_later_solves(qtbot: QtBot) -> None:
+    boards: list[LiveBoardObservation] = []
+    overlay = _make_overlay(boards=boards, analyzer=lambda _board, **_kwargs: _analysis())
+    qtbot.addWidget(overlay)
+    overlay.show()
+    overlay.start_scanning()
+
+    assert "Searching for board" in overlay.status_label.text()
+    assert overlay.board_editor.board() is None
+    assert overlay.bet_value.text() == "Bet: —"
+
+    boards.append(_observation(opened_zero=True))
+    qtbot.waitUntil(lambda: overlay.board_editor.board() is not None, timeout=5_000)
+
+    assert overlay.analysis is not None
+    assert overlay.bet_value.text() == "Bet: 100"
+    assert overlay.reward_value.text() == "Reward: 47"
+    assert overlay.method_value.text() == "H8 MCMC"
+    assert overlay.survival_value.text() == "90.0%"
+    assert overlay.hint_label.property("tone") == "success"
+    assert "Cash out" in overlay.hint_label.text()
+    assert "solved" in overlay.status_label.text()
+    assert overlay.side_label.text() == "placed right"
+
+    boards.clear()
+    qtbot.waitUntil(
+        lambda: "Searching for board" in overlay.status_label.text(),
+        timeout=5_000,
+    )
+    assert overlay.board_editor.board() is None
+    assert overlay.bet_value.text() == "Bet: —"
+    assert overlay.analysis is None
+
+
+def test_overlay_reports_a_scan_failure_without_stale_board(qtbot: QtBot) -> None:
+    def failing_detector(_image: np.ndarray) -> list[LiveBoardObservation]:
+        raise ValueError("boom")
+
+    overlay = LiveOverlay(
+        capture=_frame,
+        detector=failing_detector,
+        bet_reward_reader=_bet_reward,
+        analyzer=lambda _board, **_kwargs: _analysis(),
+        scan_interval_ms=50,
+    )
+    qtbot.addWidget(overlay)
+    overlay.show()
+    overlay.start_scanning()
+
+    qtbot.waitUntil(
+        lambda: "Screen scan failed" in overlay.status_label.text(),
+        timeout=5_000,
+    )
+    assert overlay.status_label.property("tone") == "error"
+    assert overlay.board_editor.board() is None

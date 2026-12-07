@@ -293,13 +293,29 @@ prioritized by the user later.
 - **No mid-frame cancel.** Ingest cancellation is cooperative between sampled frames; a single
   frame's OCR/detection cannot be interrupted.
 - **No app icon/window branding.** Packaging/branding is part of 6D/7.
-- **Live amounts are manual.** The Solver screen takes bet/current reward by hand; header OCR
-  for these values is not implemented. The H6 overlay and auto-solve are in place, but nonzero
-  detected numbers still need manual correction before the probabilities are trustworthy.
+- **Manual Solver amounts stay manual.** The Solver screen still takes bet/current reward by
+  hand. The live overlay OCRs the unfinished-game Bet/Current Reward line, but non-zero cell
+  numbers and rewards still need manual correction in the main Solver flow before the
+  probabilities are trustworthy.
 - **Live session is manual and single-target.** The Session screen depends on hand-entered bets,
   payouts, and actions, stores one global log, and compares only against the -8k H6-aware target.
   The normal 95% CI covers sampling noise, not generator/payout-model uncertainty. Add per-action
   breakdowns, export, and a configurable target if the workflow proves useful.
+
+- **Live overlay searches one screen at a time.** It captures the screen under the overlay or
+  cursor and clamps to that screen's available geometry. Multi-monitor users must move the
+  overlay to the monitor they want scanned; there is no combined virtual-desktop capture.
+- **Live overlay OCR is best-effort.** The Bet/Current Reward band below the board can include
+  the Cash Out button or other chat text. The parser is label-driven and never guesses, but a
+  skin/layout change can make the amounts unreadable; they then show a dash.
+- **Overlay may overlap on very narrow screens.** Placement prefers right, then left; when
+  neither side fits it clamps to the screen and may cover part of the board, which makes that
+  board get ignored by the self-detection guard until the window is moved.
+- **Live overlay board is render-only.** It does not offer the manual cell corrections of the
+  Solver screen; an unreadable digit/reward must be fixed in the main Solver flow.
+- **Original live detector scoring is heuristic.** Multi-board/scale detection groups
+  cell-sized components into 4×7 bands; unusual skins, heavy overlap, or partial boards are
+  rejected rather than guessed.
 
 ## Ideas (not scheduled)
 

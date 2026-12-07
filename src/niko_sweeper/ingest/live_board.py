@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from statistics import median
 from typing import Final
 
 import numpy as np
@@ -33,14 +34,23 @@ from niko_sweeper.domain.enums import CellState, RewardType
 CELL_WIDTH: Final = 60
 CELL_HEIGHT: Final = 32
 
-MIN_CELL_AREA: Final = 900
-MAX_CELL_AREA: Final = 2400
-MIN_CELL_WIDTH: Final = 48
-MAX_CELL_WIDTH: Final = 72
-MIN_CELL_HEIGHT: Final = 26
-MAX_CELL_HEIGHT: Final = 38
+# The live UI has been observed at the reference geometry and at 1.25x (75x40 cells). The
+# candidate bounds are deliberately wide enough for both (and a little headroom) and are
+# filtered again by the width/height aspect ratio before a component is treated as a cell.
+MIN_CANDIDATE_AREA: Final = 700
+MAX_CANDIDATE_AREA: Final = 5200
+MIN_CANDIDATE_WIDTH: Final = 46
+MAX_CANDIDATE_WIDTH: Final = 100
+MIN_CANDIDATE_HEIGHT: Final = 24
+MAX_CANDIDATE_HEIGHT: Final = 54
 
-CLUSTER_TOLERANCE: Final = 15.0
+MIN_SCALE: Final = 0.8
+MAX_SCALE: Final = 1.6
+SCALE_ASPECT_TOLERANCE: Final = 0.15
+SCALE_GROUP_TOLERANCE: Final = 0.08
+CENTER_TOLERANCE_FRACTION: Final = 0.45
+BAND_GAP_FRACTION: Final = 1.6
+
 RGB_NDIM: Final = 3
 RGB_CHANNELS: Final = 3
 
@@ -90,7 +100,7 @@ CYAN_MAX_RED: Final = 90
 DIGIT_MIN_PIXELS: Final = 8
 DIAMOND_MIN_CYAN_PIXELS: Final = 8
 DIAMOND_MIN_CYAN_TO_GOLD_RATIO: Final = 0.5
-WHOLE_FILL_PIXELS: Final = int(CELL_WIDTH * CELL_HEIGHT * 0.35)
+WHOLE_FILL_FRACTION: Final = 0.35
 DIGIT_INTERIOR_MARGIN: Final = 2
 
 
@@ -120,6 +130,7 @@ class LiveBoardObservation:
     bounds: tuple[int, int, int, int]
     warnings: tuple[str, ...]
     confidence: float
+    scale: float = 1.0
 
     def to_board(self) -> Board:
         """Convert the live observation into a domain board.
@@ -188,14 +199,46 @@ class _CellComponent:
 
 
 def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
-    """Detect the live 4x7 board in a full RGB screenshot.
+    """Detect one live 4x7 board in a full RGB screenshot.
+
+    This is the single-board entry point used by the manual Solver screen. When several boards
+    are visible it returns the lowest one, matching the live-overlay preference, but callers
+    that need every board should use :func:`detect_live_boards`.
 
     Args:
         image: RGB screenshot with shape ``(height, width, 3)``.
 
     Returns:
-        A complete board observation, or ``None`` when the screenshot does not contain exactly
-        28 cell-sized components that cluster into four columns and seven rows.
+        The lowest complete board observation, or ``None`` when no complete 4x7 grid is found.
+
+    Raises:
+        ValueError: If ``image`` is not an ``HxWx3`` RGB array.
+    """
+    boards = detect_live_boards(image)
+    if not boards:
+        return None
+    return max(
+        boards,
+        key=lambda observation: (
+            _center_y(observation.bounds),
+            float(observation.bounds[1]),
+        ),
+    )
+
+
+def detect_live_boards(image: np.ndarray) -> tuple[LiveBoardObservation, ...]:
+    """Detect every live 4x7 board in a full RGB screenshot.
+
+    Cells are grouped into scale classes (the reference 60x32 UI and the 1.25x 75x40 UI), then
+    clustered into columns and rows. A group is accepted only when it forms complete 4x7 grids,
+    so unrelated cell-sized UI components are ignored instead of being folded into a board.
+
+    Args:
+        image: RGB screenshot with shape ``(height, width, 3)``.
+
+    Returns:
+        Board observations sorted by screen top-to-bottom then left-to-right. An empty tuple
+        means no complete board was found.
 
     Raises:
         ValueError: If ``image`` is not an ``HxWx3`` RGB array.
@@ -211,51 +254,23 @@ def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
     )
 
     labels, label_count = ndimage.label(masks.hidden | masks.green | masks.blue)
-    components = _cell_components(labels, int(label_count))
-    if len(components) != CELL_COUNT:
-        return None
-
-    column_centers = _cluster_centers(
-        [component.center_x for component in components], BOARD_COLS, CLUSTER_TOLERANCE
-    )
-    row_centers = _cluster_centers(
-        [component.center_y for component in components], BOARD_ROWS, CLUSTER_TOLERANCE
-    )
-    if column_centers is None or row_centers is None:
-        return None
-
-    assigned: dict[CellCoord, _CellComponent] = {}
+    components = _candidate_components(labels, int(label_count))
+    scaled: list[tuple[float, _CellComponent]] = []
     for component in components:
-        col = _nearest_index(component.center_x, column_centers, CLUSTER_TOLERANCE)
-        row = _nearest_index(component.center_y, row_centers, CLUSTER_TOLERANCE)
-        if col is None or row is None:
-            return None
-        coord = CellCoord(col=col, row=row)
-        if coord in assigned:
-            return None
-        assigned[coord] = component
-    if len(assigned) != CELL_COUNT:
-        return None
+        scale = _component_scale(component)
+        if scale is not None:
+            scaled.append((scale, component))
 
-    warnings: list[str] = []
-    observations = [
-        _observe_cell(rgb, masks, assigned[coord], coord, warnings) for coord in all_coords()
-    ]
+    observations: list[LiveBoardObservation] = []
+    for group in _group_by_scale(scaled):
+        observations.extend(_boards_in_group(group, rgb, masks))
 
-    left = min(component.left for component in components)
-    top = min(component.top for component in components)
-    right = max(component.right for component in components)
-    bottom = max(component.bottom for component in components)
-    confidence = round(
-        sum(observation.confidence for observation in observations) / CELL_COUNT,
-        4,
-    )
-    return LiveBoardObservation(
-        cells=tuple(observations),
-        bounds=(left, top, right, bottom),
-        warnings=tuple(warnings),
-        confidence=confidence,
-    )
+    observations.sort(key=lambda observation: (observation.bounds[1], observation.bounds[0]))
+    return tuple(observations)
+
+
+def _center_y(bounds: tuple[int, int, int, int]) -> float:
+    return (bounds[1] + bounds[3]) / 2.0
 
 
 def _hidden_mask(rgb: np.ndarray) -> np.ndarray:
@@ -303,7 +318,7 @@ def _blue_mask(rgb: np.ndarray) -> np.ndarray:
     return blue_fill
 
 
-def _cell_components(labels: np.ndarray, label_count: int) -> list[_CellComponent]:
+def _candidate_components(labels: np.ndarray, label_count: int) -> list[_CellComponent]:
     components: list[_CellComponent] = []
     for label_id, slices in enumerate(ndimage.find_objects(labels), start=1):
         if label_id > label_count or slices is None:
@@ -312,29 +327,158 @@ def _cell_components(labels: np.ndarray, label_count: int) -> list[_CellComponen
         left, right = int(slices[1].start), int(slices[1].stop)
         width = right - left
         height = bottom - top
-        if not MIN_CELL_WIDTH <= width <= MAX_CELL_WIDTH:
+        if not MIN_CANDIDATE_WIDTH <= width <= MAX_CANDIDATE_WIDTH:
             continue
-        if not MIN_CELL_HEIGHT <= height <= MAX_CELL_HEIGHT:
+        if not MIN_CANDIDATE_HEIGHT <= height <= MAX_CANDIDATE_HEIGHT:
             continue
         area = int(np.count_nonzero(labels[slices] == label_id))
-        if not MIN_CELL_AREA <= area <= MAX_CELL_AREA:
+        if not MIN_CANDIDATE_AREA <= area <= MAX_CANDIDATE_AREA:
             continue
         components.append(_CellComponent(left=left, top=top, right=right, bottom=bottom, area=area))
     return components
 
 
-def _cluster_centers(
-    values: Sequence[float], expected: int, tolerance: float
-) -> tuple[float, ...] | None:
+def _component_scale(component: _CellComponent) -> float | None:
+    width_scale = component.width / CELL_WIDTH
+    height_scale = component.height / CELL_HEIGHT
+    if abs(width_scale - height_scale) > SCALE_ASPECT_TOLERANCE:
+        return None
+    scale = (width_scale + height_scale) / 2.0
+    if not MIN_SCALE <= scale <= MAX_SCALE:
+        return None
+    return scale
+
+
+def _group_by_scale(
+    scaled: Sequence[tuple[float, _CellComponent]],
+) -> list[list[tuple[float, _CellComponent]]]:
+    groups: list[list[tuple[float, _CellComponent]]] = []
+    for scale, component in sorted(scaled, key=lambda item: item[0]):
+        if groups and scale - groups[-1][0][0] <= SCALE_GROUP_TOLERANCE:
+            groups[-1].append((scale, component))
+        else:
+            groups.append([(scale, component)])
+    return groups
+
+
+def _cluster_values(values: Sequence[float], tolerance: float) -> list[list[float]]:
     clusters: list[list[float]] = []
     for value in sorted(values):
         if clusters and value - clusters[-1][-1] <= tolerance:
             clusters[-1].append(value)
         else:
             clusters.append([value])
-    if len(clusters) != expected:
-        return None
-    return tuple(sum(cluster) / len(cluster) for cluster in clusters)
+    return clusters
+
+
+def _index_bands(
+    centers: Sequence[float],
+    expected: int,
+    gap_threshold: float,
+) -> list[list[int]]:
+    if not centers:
+        return []
+    bands: list[list[int]] = []
+    current = [0]
+    for index in range(1, len(centers)):
+        if centers[index] - centers[index - 1] > gap_threshold:
+            bands.append(current)
+            current = [index]
+        else:
+            current.append(index)
+    bands.append(current)
+
+    split_bands: list[list[int]] = []
+    for band in bands:
+        if len(band) > expected and len(band) % expected == 0:
+            split_bands.extend(
+                band[start : start + expected] for start in range(0, len(band), expected)
+            )
+        else:
+            split_bands.append(band)
+    return split_bands
+
+
+def _boards_in_group(
+    group: Sequence[tuple[float, _CellComponent]],
+    rgb: np.ndarray,
+    masks: _ColorMasks,
+) -> list[LiveBoardObservation]:
+    components = [component for _scale, component in group]
+    scale = round(median(item[0] for item in group), 3)
+    median_width = median(component.width for component in components)
+    median_height = median(component.height for component in components)
+    x_tolerance = max(4.0, median_width * CENTER_TOLERANCE_FRACTION)
+    y_tolerance = max(4.0, median_height * CENTER_TOLERANCE_FRACTION)
+
+    x_clusters = _cluster_values([component.center_x for component in components], x_tolerance)
+    y_clusters = _cluster_values([component.center_y for component in components], y_tolerance)
+    x_centers = [sum(cluster) / len(cluster) for cluster in x_clusters]
+    y_centers = [sum(cluster) / len(cluster) for cluster in y_clusters]
+
+    lookup: dict[tuple[int, int], _CellComponent] = {}
+    for component in components:
+        x_index = _nearest_index(component.center_x, x_centers, x_tolerance)
+        y_index = _nearest_index(component.center_y, y_centers, y_tolerance)
+        if x_index is None or y_index is None:
+            continue
+        key = (x_index, y_index)
+        if key in lookup:
+            return []
+        lookup[key] = component
+
+    x_bands = _index_bands(x_centers, BOARD_COLS, median_width * BAND_GAP_FRACTION)
+    y_bands = _index_bands(y_centers, BOARD_ROWS, median_height * BAND_GAP_FRACTION)
+    observations: list[LiveBoardObservation] = []
+    for x_band in x_bands:
+        if len(x_band) != BOARD_COLS:
+            continue
+        for y_band in y_bands:
+            if len(y_band) != BOARD_ROWS:
+                continue
+            assigned: dict[CellCoord, _CellComponent] = {}
+            valid = True
+            for row, y_index in enumerate(y_band):
+                for col, x_index in enumerate(x_band):
+                    candidate = lookup.get((x_index, y_index))
+                    if candidate is None:
+                        valid = False
+                        break
+                    assigned[CellCoord(col=col, row=row)] = candidate
+                if not valid:
+                    break
+            if not valid or len(assigned) != CELL_COUNT:
+                continue
+            observations.append(_build_observation(rgb, masks, assigned, scale))
+    return observations
+
+
+def _build_observation(
+    rgb: np.ndarray,
+    masks: _ColorMasks,
+    assigned: dict[CellCoord, _CellComponent],
+    scale: float,
+) -> LiveBoardObservation:
+    warnings: list[str] = []
+    observations = [
+        _observe_cell(rgb, masks, assigned[coord], coord, warnings) for coord in all_coords()
+    ]
+    components = tuple(assigned.values())
+    left = min(component.left for component in components)
+    top = min(component.top for component in components)
+    right = max(component.right for component in components)
+    bottom = max(component.bottom for component in components)
+    confidence = round(
+        sum(observation.confidence for observation in observations) / CELL_COUNT,
+        4,
+    )
+    return LiveBoardObservation(
+        cells=tuple(observations),
+        bounds=(left, top, right, bottom),
+        warnings=tuple(warnings),
+        confidence=confidence,
+        scale=scale,
+    )
 
 
 def _nearest_index(value: float, centers: Sequence[float], tolerance: float) -> int | None:
@@ -426,7 +570,8 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
         )
     )
 
-    if blue_pixels >= WHOLE_FILL_PIXELS or red_pixels >= WHOLE_FILL_PIXELS:
+    whole_fill_pixels = int(tile.shape[0] * tile.shape[1] * WHOLE_FILL_FRACTION)
+    if blue_pixels >= whole_fill_pixels or red_pixels >= whole_fill_pixels:
         warnings.append(f"cell ({coord.col}, {coord.row}): whole blue/red fill, digit not guessed")
         return None
 

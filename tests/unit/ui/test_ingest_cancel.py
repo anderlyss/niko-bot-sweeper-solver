@@ -36,7 +36,7 @@ def test_cancellation_returns_partial_result_with_warning(
         yield frame(2.0)
 
     monkeypatch.setattr(pipeline, "iter_cropped_frames", frames)
-    monkeypatch.setattr(pipeline, "detect_boards", lambda _image: [])
+    monkeypatch.setattr(pipeline, "detect_boards", lambda _image, _geometry: [])
 
     result = pipeline.ingest_video(make_config(tmp_path), should_cancel=cancel.is_set)
 
@@ -54,7 +54,7 @@ def test_no_cancellation_keeps_previous_behaviour(
         yield frame(1.0)
 
     monkeypatch.setattr(pipeline, "iter_cropped_frames", frames)
-    monkeypatch.setattr(pipeline, "detect_boards", lambda _image: [])
+    monkeypatch.setattr(pipeline, "detect_boards", lambda _image, _geometry: [])
 
     result = pipeline.ingest_video(make_config(tmp_path))
 

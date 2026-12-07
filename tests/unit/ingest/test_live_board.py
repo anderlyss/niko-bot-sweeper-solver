@@ -12,7 +12,7 @@ from niko_sweeper.domain.board import (
     all_coords,
 )
 from niko_sweeper.domain.enums import CellState, RewardType
-from niko_sweeper.ingest.live_board import detect_live_board
+from niko_sweeper.ingest.live_board import detect_live_board, detect_live_boards
 
 IMAGE_HEIGHT = 493
 IMAGE_WIDTH = 370
@@ -160,3 +160,63 @@ def test_image_without_28_cells_returns_none() -> None:
             _draw_cell(image, (col, row), HIDDEN)
 
     assert detect_live_board(image) is None
+
+
+SCALED_CELL_WIDTH = 75
+SCALED_CELL_HEIGHT = 40
+SCALED_GAP = 10
+SCALED_ORIGIN_X = 50
+SCALED_PITCH_X = SCALED_CELL_WIDTH + SCALED_GAP
+SCALED_PITCH_Y = SCALED_CELL_HEIGHT + SCALED_GAP
+
+
+def _scaled_origin(col: int, row: int, top: int) -> tuple[int, int]:
+    return (
+        SCALED_ORIGIN_X + col * SCALED_PITCH_X,
+        top + row * SCALED_PITCH_Y,
+    )
+
+
+def _draw_scaled_board(
+    image: np.ndarray,
+    top: int,
+    opened: set[tuple[int, int]],
+) -> None:
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS):
+            x, y = _scaled_origin(col, row, top)
+            fill = GREEN if (col, row) in opened else HIDDEN
+            _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), fill)
+
+
+def _scaled_image(tops: tuple[int, ...]) -> np.ndarray:
+    board_height = (BOARD_ROWS - 1) * SCALED_PITCH_Y + SCALED_CELL_HEIGHT
+    width = SCALED_ORIGIN_X + (BOARD_COLS - 1) * SCALED_PITCH_X + SCALED_CELL_WIDTH + 50
+    height = max(tops) + board_height + 50
+    image = np.full((height, width, 3), BACKGROUND, dtype=np.uint8)
+    for top in tops:
+        _draw_scaled_board(image, top, {(0, 6), (0, 5), (1, 5)})
+    return image
+
+
+def test_detects_the_1_25x_live_ui_scale() -> None:
+    observation = detect_live_board(_scaled_image((40,)))
+
+    assert observation is not None
+    assert observation.scale == pytest.approx(1.25, abs=0.01)
+    assert observation.bounds == (50, 40, 380, 380)
+    assert sum(cell.opened for cell in observation.cells) == 3
+
+
+def test_detects_multiple_boards_and_returns_the_lowest_from_the_single_board_api() -> None:
+    image = _scaled_image((40, 470))
+
+    boards = detect_live_boards(image)
+
+    assert len(boards) == 2
+    assert [board.bounds[1] for board in boards] == [40, 470]
+    assert all(board.scale == pytest.approx(1.25, abs=0.01) for board in boards)
+
+    lowest = detect_live_board(image)
+    assert lowest is not None
+    assert lowest.bounds == boards[-1].bounds

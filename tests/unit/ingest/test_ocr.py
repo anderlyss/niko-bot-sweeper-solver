@@ -7,8 +7,10 @@ from niko_sweeper.ingest.ocr import (
     HeaderInfo,
     IngestEndReason,
     WalletInfo,
+    bet_reward_crop,
     header_crop,
     infer_end_reason,
+    parse_bet_reward,
     parse_header,
     parse_player,
     parse_wallet,
@@ -84,6 +86,52 @@ def test_parse_wallet_reads_two_numbers(text: str, balance: int, net: int, bet: 
 )
 def test_parse_wallet_rejects_unsupported_or_unrelated_numbers(text: str) -> None:
     assert parse_wallet(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "bet", "reward"),
+    [
+        ("Bet: 100 | Current Reward: 47", 100, 47),
+        ("Bet 25,000 Current Reward 12,345", 25000, 12345),
+        ("bet: １００ current reward: ４７", 100, 47),  # noqa: RUF001
+        ("Current Reward: 47 | Bet: 100", 100, 47),
+        ("Bet: 100", 100, None),
+        ("Current Reward: 47", None, 47),
+        ("Bet: 99 | Current Reward: 47", None, 47),
+        ("Bet: 100 | Current Reward: -2", 100, None),
+        ("Bet: 30001 | Current Reward: 1", None, 1),
+    ],
+)
+def test_parse_bet_reward_reads_labeled_amounts(
+    text: str,
+    bet: int | None,
+    reward: int | None,
+) -> None:
+    parsed = parse_bet_reward(text, confidence=0.8)
+
+    assert parsed is not None
+    assert (parsed.bet, parsed.reward) == (bet, reward)
+    assert parsed.raw_text == text
+    assert parsed.confidence == 0.8
+
+
+@pytest.mark.parametrize("text", ["", "Sweeper won 100", "Bet and reward are hidden"])
+def test_parse_bet_reward_rejects_text_without_both_amounts(text: str) -> None:
+    parsed = parse_bet_reward(text)
+    assert parsed is None or (parsed.bet is None and parsed.reward is None)
+
+
+def test_bet_reward_crop_scales_with_the_ui() -> None:
+    bounds = (42, 96, 306, 368)
+    image = np.zeros((900, 500, 3), dtype=np.uint8)
+
+    base = bet_reward_crop(image, bounds, 1.0)
+    scaled = bet_reward_crop(image, bounds, 1.25)
+
+    assert base is not None and scaled is not None
+    assert base.shape[2] == scaled.shape[2] == 3
+    assert scaled.shape[0] > base.shape[0]
+    assert scaled.shape[1] > base.shape[1]
 
 
 def test_infer_prefers_consistent_explicit_headers() -> None:

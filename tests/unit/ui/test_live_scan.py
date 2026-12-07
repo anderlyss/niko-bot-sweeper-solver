@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import numpy as np
+import pytest
+
+from niko_sweeper.domain.board import all_coords
+from niko_sweeper.ingest.live_board import LiveBoardObservation, LiveCellObservation
+from niko_sweeper.ingest.ocr import BetRewardInfo
+from niko_sweeper.solver import SolverError
+from niko_sweeper.ui.live_analysis import LiveAnalysis
+from niko_sweeper.ui.live_scan import (
+    CapturedScreen,
+    compute_overlay_position,
+    rects_intersect,
+    scan_captured_frame,
+    select_lowest_board,
+)
+
+IMAGE_WIDTH = 100
+IMAGE_HEIGHT = 100
+
+
+def _observation(
+    left: int,
+    top: int,
+    *,
+    warnings: tuple[str, ...] = (),
+) -> LiveBoardObservation:
+    cells = tuple(
+        LiveCellObservation(
+            coord=coord,
+            opened=False,
+            adjacent_mines=None,
+            reward=None,
+            confidence=1.0,
+        )
+        for coord in all_coords()
+    )
+    return LiveBoardObservation(
+        cells=cells,
+        bounds=(left, top, left + 264, top + 272),
+        warnings=warnings,
+        confidence=1.0,
+    )
+
+
+def _frame(width: int = IMAGE_WIDTH, height: int = IMAGE_HEIGHT) -> CapturedScreen:
+    return CapturedScreen(
+        image=np.zeros((height, width, 3), dtype=np.uint8),
+        screen_geometry=(0.0, 0.0, float(width), float(height)),
+        available_geometry=(0.0, 0.0, float(width), float(height)),
+    )
+
+
+def _analysis() -> LiveAnalysis:
+    return LiveAnalysis(
+        probabilities={},
+        best_click=None,
+        best_survival=None,
+        safe_count=0,
+        mine_count=0,
+        method="h8_mcmc",
+        elapsed_ms=1.0,
+        sample_count=10,
+    )
+
+
+def test_selects_the_lowest_board() -> None:
+    top = _observation(10, 10)
+    bottom = _observation(10, 500)
+    middle = _observation(10, 250)
+
+    assert select_lowest_board([top, middle, bottom]) is bottom
+
+
+def test_ignores_boards_that_intersect_the_overlay() -> None:
+    lower = _observation(10, 300)
+    covered = _observation(10, 600)
+    overlay = (0.0, 590.0, 400.0, 900.0)
+
+    selected = select_lowest_board([lower, covered], ignore_rect=overlay)
+
+    assert selected is lower
+    assert select_lowest_board([covered], ignore_rect=overlay) is None
+
+
+def test_rects_intersect_treats_touching_edges_as_separate() -> None:
+    assert rects_intersect((0, 0, 10, 10), (10, 0, 20, 10)) is False
+    assert rects_intersect((0, 0, 10, 10), (9, 0, 20, 10)) is True
+
+
+def test_overlay_prefers_the_right_side() -> None:
+    placement = compute_overlay_position(
+        board=(100.0, 100.0, 364.0, 472.0),
+        overlay_size=(200, 300),
+        screen=(0.0, 0.0, 1920.0, 1080.0),
+    )
+
+    assert placement.side == "right"
+    assert placement.x == 376
+    assert placement.y == 136
+
+
+def test_overlay_uses_the_left_side_when_the_right_has_no_room() -> None:
+    placement = compute_overlay_position(
+        board=(1600.0, 100.0, 1864.0, 472.0),
+        overlay_size=(300, 300),
+        screen=(0.0, 0.0, 1920.0, 1080.0),
+    )
+
+    assert placement.side == "left"
+    assert placement.x == 1288
+
+
+def test_overlay_is_clamped_inside_a_small_screen() -> None:
+    placement = compute_overlay_position(
+        board=(10.0, 10.0, 100.0, 200.0),
+        overlay_size=(400, 300),
+        screen=(0.0, 0.0, 500.0, 400.0),
+    )
+
+    assert 0 <= placement.x <= 100
+    assert 0 <= placement.y <= 100
+
+
+def test_captured_screen_maps_dpi_scaled_pixels_both_ways() -> None:
+    frame = CapturedScreen(
+        image=np.zeros((200, 200, 3), dtype=np.uint8),
+        screen_geometry=(0.0, 0.0, 100.0, 100.0),
+        available_geometry=(0.0, 0.0, 100.0, 100.0),
+    )
+
+    image_rect = frame.global_rect_to_image((10.0, 20.0, 50.0, 60.0))
+
+    assert image_rect == (20.0, 40.0, 100.0, 120.0)
+    assert frame.image_rect_to_global(image_rect) == (10.0, 20.0, 50.0, 60.0)
+
+
+def test_scan_reads_bet_reward_and_returns_the_lowest_board() -> None:
+    captured: list[Decimal | None] = []
+
+    def analyzer(
+        _board: object,
+        *,
+        bet: Decimal | None = None,
+        current_reward: Decimal | None = None,
+    ) -> LiveAnalysis:
+        captured.extend((bet, current_reward))
+        return _analysis()
+
+    top = _observation(10, 5)
+    bottom = _observation(10, 45)
+    result = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image: [top, bottom],
+        bet_reward_reader=lambda _image, _observation: BetRewardInfo(
+            bet=100,
+            reward=47,
+            raw_text="Bet: 100 | Current Reward: 47",
+            confidence=0.9,
+        ),
+        analyzer=analyzer,
+    )
+
+    assert result.observation is bottom
+    assert result.bet == 100
+    assert result.reward == 47
+    assert captured == [Decimal(100), Decimal(47)]
+    assert result.board_rect == (10.0, 45.0, 274.0, 317.0)
+    assert result.warning is None
+
+
+def test_scan_does_not_treat_informational_nonzero_notes_as_warnings() -> None:
+    result = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image: [_observation(10, 5, warnings=("cell (0, 0): non-zero number 1",))],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=lambda _board, **_kwargs: _analysis(),
+    )
+
+    assert result.observation is not None
+    assert result.warning is None
+
+
+def test_scan_reports_no_board_without_stale_data() -> None:
+    result = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image: [],
+    )
+
+    assert result.observation is None
+    assert result.analysis is None
+    assert result.board_rect is None
+    assert result.bet is None
+    assert result.reward is None
+
+
+def test_scan_turns_a_solver_rejection_into_a_warning() -> None:
+    def failing_analyzer(_board: object, **_kwargs: object) -> LiveAnalysis:
+        raise SolverError("no consistent assignment")
+
+    result = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image: [_observation(10, 5)],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=failing_analyzer,
+    )
+
+    assert result.observation is not None
+    assert result.analysis is None
+    assert result.warning is not None
+    assert "no consistent assignment" in result.warning
+
+
+@pytest.mark.parametrize("bad_shape", [(10, 10), (10, 10, 4)])
+def test_captured_screen_rejects_non_rgb(bad_shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="RGB"):
+        CapturedScreen(
+            image=np.zeros(bad_shape, dtype=np.uint8),
+            screen_geometry=(0.0, 0.0, 10.0, 10.0),
+            available_geometry=(0.0, 0.0, 10.0, 10.0),
+        )

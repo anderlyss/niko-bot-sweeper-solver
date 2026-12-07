@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_overlay import LiveOverlay
 from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.screens.analytics import AnalyticsScreen
 from niko_sweeper.ui.screens.games import GamesScreen
@@ -32,6 +33,7 @@ from niko_sweeper.ui.screens.solver import SolverScreen
 from niko_sweeper.ui.screens.verify import VerifyScreen
 
 NavigationEntry = tuple[str, str, Callable[[AppContext], QWidget]]
+OverlayFactory = Callable[[], LiveOverlay]
 
 NAVIGATION: tuple[NavigationEntry, ...] = (
     ("import", "Import", ImportScreen),
@@ -48,9 +50,19 @@ NAVIGATION: tuple[NavigationEntry, ...] = (
 class MainWindow(QMainWindow):
     """Application shell with one sidebar button per screen."""
 
-    def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        context: AppContext,
+        parent: QWidget | None = None,
+        *,
+        overlay_factory: OverlayFactory | None = None,
+    ) -> None:
         super().__init__(parent)
         self.context = context
+        self._overlay_factory: OverlayFactory = (
+            overlay_factory if overlay_factory is not None else LiveOverlay
+        )
+        self._live_overlay: LiveOverlay | None = None
         self.setWindowTitle("Niko Sweeper Solver")
         primary_screen = QGuiApplication.primaryScreen()
         if primary_screen is not None:
@@ -89,6 +101,9 @@ class MainWindow(QMainWindow):
         verify = self.screens.get("verify")
         if isinstance(verify, VerifyScreen):
             verify.reviewRequested.connect(self.open_review)
+        solver = self.screens.get("solver")
+        if isinstance(solver, SolverScreen):
+            solver.liveModeRequested.connect(self.enter_live_mode)
         self.navigate("import")
 
     def _build_sidebar(self) -> QWidget:
@@ -143,6 +158,33 @@ class MainWindow(QMainWindow):
         key = self._keys[index]
         self.navigation_buttons[key].setChecked(True)
         self.statusBar().showMessage(f"{self.navigation_buttons[key].text()} ready")
+
+    @property
+    def live_overlay(self) -> LiveOverlay | None:
+        """Return the lazily created live overlay, if live mode has been entered."""
+        return self._live_overlay
+
+    def enter_live_mode(self) -> None:
+        """Hide the main window and show the always-on-top live overlay.
+
+        The overlay is created once and reused. Hiding the main window keeps its state and makes
+        the room for the small overlay; it is not destroyed.
+        """
+        if self._live_overlay is None:
+            self._live_overlay = self._overlay_factory()
+            self._live_overlay.exitRequested.connect(self.exit_live_mode)
+        self.hide()
+        self._live_overlay.show()
+        self._live_overlay.start_scanning()
+
+    def exit_live_mode(self) -> None:
+        """Close the overlay and restore the main window."""
+        if self._live_overlay is not None:
+            self._live_overlay.stop_scanning()
+            self._live_overlay.close()
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def _on_preferences_saved(self, preferences: UserPreferences) -> None:
         analytics = self.screens.get("analytics")
