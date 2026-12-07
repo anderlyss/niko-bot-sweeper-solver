@@ -48,13 +48,22 @@ is profitable under optimal play.
 - Across 131 reconstructed final boards there is **no orthogonal run of 4+ mines**, and
   3-runs/3-of-4 2x2 blocks are less frequent than a uniform placement; plain adjacency is normal.
   H4 (no four-in-a-row) is a proxy for the stronger H5 constraint.
-- **The 131 recorded video boards and the current live version are the hardened version: both
-  forbid any safe cell with 3 or 4 adjacent mines** (hard H5) and have no four-in-a-row mine run.
-  Across 2539 safe cells the number distribution is only 0/1/2. A much older version, long before
-  the recording, could show number 3.
+- **Era-dependent generator rules.** The 131 recorded video boards and the pre-2026-12-07 live
+  version are the **hardened version**: both forbid any safe cell with 3 or 4 adjacent mines
+  (hard H5) and have no four-in-a-row mine run. A much older version, long before the recording,
+  could show number 3. The **2026-12-07 night-time live version changed**: safe cells with 3
+  adjacent mines are back, four-runs are no longer strictly forbidden (3 of 103 boards have one),
+  and mine placement is more dispersed. That era is modelled by H8 (connectivity plus soft
+  mine-edge dispersion); H5/H6 stay as the legacy models. Generator/solver rules must be
+  version-aware, and H8 is statistical, not a confirmed original algorithm.
+- **All non-mine cells are 4-connected (H7, observed).** Across all 639 observed final boards
+  (new 8-mine, legacy 8-mine, legacy all-9), the numbered-safe and zero cells form exactly one
+  orthogonal component. Uniform, H5 and H6 simulations violate this often, so connectivity is
+  treated as a real constraint and is part of H7/H8.
 - Live numbers are color-coded: 0 = no digit, 1 = blue, 2 = purple, 3 = red; 3 is unused in the
-  hardened version. Generator/solver rules must be version-aware.
-- The sample has 81 nine-mine and 50 eight-mine boards; the newest time bucket is all nine-mine.
+  hardened (pre-2026-12-07) version and is expected again in the new era.
+- The sample has 81 nine-mine and 50 eight-mine boards; the newest old time bucket is all
+  nine-mine. The 2026-12-07 sample is all eight-mine.
 - Recordings scroll Discord chat and show final boards plus bet/win text; some rounds are won
   early, some mid-round, some at the end.
 - Recordings include other players' rounds, not only the user's.
@@ -103,8 +112,9 @@ is profitable under optimal play.
 | Q13 | ~~Does the first click open one cell or the 3-cell clear area?~~ Resolved: it opens the 3 clear cells: the click and two orthogonal neighbours (H2). | Generator, EV | Confirmed |
 | Q14 | How do cell rewards split between a fixed value and a bet fraction? | Payout model, EV | Regression |
 | Q15 | ~~Are flood-filled cells colored/counted as player-opened?~~ Resolved: there is no flood fill; opening a zero reveals only that cell. | Payout features, perfect clear, EV | Confirmed |
-| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | H4 no-four is a proxy; H5 no-3-adjacent/no-four is the hard rule; H6 adds a soft 3-run fit for simulation |
-| Q17 | Does the current/recorded version forbid any safe cell with 3+ adjacent mines? | Generator, EV | Confirmed on all 131 boards; H5 hard constraint; older version could show 3. H2 clear set is also confirmed. |
+| Q16 | Is there a no-four-in-a-row or anti-cluster generator constraint? | Generator, solver prior, EV | Legacy: H4 no-four is a proxy; H5 no-3-adjacent/no-four is the hard rule; H6 adds a soft 3-run fit. New era (2026-12-07): no hard four-run/3-adjacent ban; H8 connectivity plus soft mine-edge dispersion. |
+| Q17 | Does the current/recorded version forbid any safe cell with 3+ adjacent mines? | Generator, EV | Legacy: yes on all 131 boards (H5). New era: no, 21 of 103 boards contain a safe cell with 3 adjacent mines. Era-aware H5/H8 required. H2 clear set confirmed. |
+| Q20 | Do all non-mine cells form one 4-connected component? | Generator, solver prior | Observed 639/639; modelled as H7 hard connectivity inside H8. Statistical upper bound on violations ~0.47%, not a proof. |
 | Q18 | Are live number colors and rules version-dependent? | Solver, generator | 0 none, 1 blue, 2 purple, 3 red; 3 unused in current; older version allowed 3 |
 | Q19 | ~~Does the live first click open the 3 clear cells, and does live flood fill?~~ Resolved: first click opens the click + 2 orthogonal neighbours; no flood fill. | Solver, generator, EV | Confirmed from 4 live screenshots |
 

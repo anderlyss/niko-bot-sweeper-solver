@@ -89,8 +89,9 @@ analytics; cell numbers are intentionally not required.
   60x32 cells at 68x40 pitch (the sample UI), requires exactly 28 cell-sized components, and
   rejects partial boards, post-bomb red boards, and extra button/border components.
 - Hidden cells are neutral dark; opened cells are green. Zero has no digit; 1 is blue, 2 is
-  purple, 3 is red (3 only in a much older version; the current/live hardened version has no 3).
-  Rewards are gold bags or cyan diamonds. Detection is colour/threshold based, not OCR.
+  purple, 3 is red (3 only in a much older version and again in the 2026-12-07 era; the legacy
+  hardened version has no 3). Rewards are gold bags or cyan diamonds. Detection is
+  colour/threshold based, not OCR.
 - The Solver screen supports file and clipboard screenshots, auto-detection, manual number/state
   correction, and the exact visible-number solver. No flood fill is assumed; the first click
   opens the 3 clear cells (the click plus two orthogonal neighbours, H2).
@@ -98,8 +99,9 @@ analytics; cell numbers are intentionally not required.
   plus two orthogonal neighbours. They include clear cells numbered 0 and 2, so the set is not
   necessarily all zeroes; the detector reads 2 correctly. The fourth screenshot has one manual
   click on top of the 3 automatic cells.
-- Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0; the solver uses a uniform
-  8/9-mine prior and does not yet condition on H4/H5. Manual correction is the fallback.
+- Limits: fixed UI scale/geometry; a cyan-tinted 1 can be read as 0; the live solver uses the
+  legacy H6 belief and does not yet condition on the new-era H7/H8 generator. Manual correction
+  is the fallback.
 
 ## Crop profile
 

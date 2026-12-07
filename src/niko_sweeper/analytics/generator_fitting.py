@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Sequence
-from typing import Self
+from typing import Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -26,7 +26,25 @@ from niko_sweeper.domain.board import (
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.domain.game import Game
 from niko_sweeper.simulator.generator import generate_round
+from niko_sweeper.simulator.patterns import (
+    isolated_mine_cells,
+    mine_component_count,
+    safe_component_sizes,
+    safe_isolated_cells,
+)
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
+
+GeneratorEra = Literal["legacy", "new"]
+_LEGACY_HYPOTHESES = (
+    GeneratorHypothesis.H1,
+    GeneratorHypothesis.H2,
+    GeneratorHypothesis.H3,
+    GeneratorHypothesis.H4,
+    GeneratorHypothesis.H5,
+    GeneratorHypothesis.H6,
+)
+_NEW_ERA_HYPOTHESES = (*_LEGACY_HYPOTHESES, GeneratorHypothesis.H7, GeneratorHypothesis.H8)
+_DEFAULT_SOFT_MINE_EDGE_LAMBDA = 0.45
 
 _MINE_COUNT_LOW = 8
 _MINE_COUNT_HIGH = 9
@@ -205,6 +223,10 @@ class BoardSummary(BaseModel):
     four_run_rate: float = Field(ge=0.0, le=1.0)
     three_plus_safe_rate: float = Field(ge=0.0, le=1.0)
     adjacency_rate: float = Field(ge=0.0)
+    safe_disconnected_rate: float = Field(ge=0.0, le=1.0)
+    isolated_safe_rate: float = Field(ge=0.0)
+    mine_component_rate: float = Field(ge=0.0)
+    isolated_mine_rate: float = Field(ge=0.0)
     first_click_neighbor_rate: float | None = None
     first_click_rest_rate: float | None = None
 
@@ -243,6 +265,10 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
     four_run_boards = 0
     three_plus_safe_fraction_sum = 0.0
     adjacency_edges = 0
+    disconnected_safe_boards = 0
+    isolated_safe_cells = 0
+    mine_components = 0
+    isolated_mines = 0
 
     for board in boards:
         for mine in board.mines:
@@ -261,6 +287,10 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
         three_plus_safe_fraction_sum += (
             _safe_cells_with_three_adjacent_mines(board.mines) / safe_cells
         )
+        disconnected_safe_boards += len(safe_component_sizes(board.mines)) > 1
+        isolated_safe_cells += safe_isolated_cells(board.mines)
+        mine_components += mine_component_count(board.mines)
+        isolated_mines += isolated_mine_cells(board.mines)
 
         if board.first_click is not None:
             first_click_boards += 1
@@ -296,16 +326,28 @@ def summarize_boards(boards: Sequence[ObservedBoard]) -> BoardSummary:
         four_run_rate=four_run_boards / board_count,
         three_plus_safe_rate=three_plus_safe_fraction_sum / board_count,
         adjacency_rate=adjacency_edges / board_count,
+        safe_disconnected_rate=disconnected_safe_boards / board_count,
+        isolated_safe_rate=isolated_safe_cells / board_count,
+        mine_component_rate=mine_components / board_count,
+        isolated_mine_rate=isolated_mines / board_count,
         first_click_neighbor_rate=neighbor_rate,
         first_click_rest_rate=rest_rate,
     )
 
 
-def summary_distance(left: BoardSummary, right: BoardSummary) -> float:
+def summary_distance(
+    left: BoardSummary,
+    right: BoardSummary,
+    *,
+    include_connectivity: bool = True,
+) -> float:
     """Return the Euclidean distance between two summary vectors.
 
     Pattern rates are always compared; first-click components are included only when both
-    summaries contain them.
+    summaries contain them. The safe-cell connectivity and mine-component components are
+    included only when ``include_connectivity`` is true. Legacy-era comparisons keep them out so
+    their H1-H6 distances stay comparable with earlier reports; new-era comparisons include them
+    because H7/H8 make connectivity a modelling target.
     """
     components: list[tuple[float, float]] = [
         *zip(left.mine_count_prior, right.mine_count_prior, strict=True),
@@ -317,6 +359,15 @@ def summary_distance(left: BoardSummary, right: BoardSummary) -> float:
         (left.three_plus_safe_rate, right.three_plus_safe_rate),
         (left.adjacency_rate, right.adjacency_rate),
     ]
+    if include_connectivity:
+        components.extend(
+            [
+                (left.safe_disconnected_rate, right.safe_disconnected_rate),
+                (left.isolated_safe_rate, right.isolated_safe_rate),
+                (left.mine_component_rate, right.mine_component_rate),
+                (left.isolated_mine_rate, right.isolated_mine_rate),
+            ]
+        )
     if left.first_click_neighbor_rate is not None and right.first_click_neighbor_rate is not None:
         components.append((left.first_click_neighbor_rate, right.first_click_neighbor_rate))
     if left.first_click_rest_rate is not None and right.first_click_rest_rate is not None:
@@ -341,12 +392,14 @@ class HypothesisFit(BaseModel):
 
 
 class GeneratorFitReport(BaseModel):
-    """Comparison of H1-H6 against observed boards.
+    """Comparison of generator hypotheses against observed boards.
 
-    ``best_hypothesis`` is the smallest summary distance. ``selected_hypothesis`` is the rule
-    used for simulation: H5, the confirmed current/recorded hard rule, unless H6 has a lower
-    summary distance. H6 is a soft statistical refinement of H5, not a confirmed rule; H5
-    remains the hard baseline. H1-H4 are proxy candidates and are never selected.
+    In the legacy era the comparison covers H1-H6 and selects H5, the legacy hardened hard rule,
+    unless H6 has a lower summary distance. H6 is a soft statistical refinement of H5, not a
+    confirmed rule; H5 remains the legacy hard baseline. H1-H4 are proxy candidates and are never
+    selected. In the ``new`` era the comparison adds H7 (safe-cell connectivity baseline) and H8
+    (connectivity plus soft mine-edge dispersion, the 2026-12-07 model); H8 is selected only when
+    it improves on H7. H8 is a statistical model, not a confirmed original algorithm.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -360,6 +413,8 @@ class GeneratorFitReport(BaseModel):
     first_click_known: bool
     seed: int
     simulations_per_hypothesis: int
+    era: GeneratorEra = "legacy"
+    soft_mine_edge_lambda: float = _DEFAULT_SOFT_MINE_EDGE_LAMBDA
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -400,8 +455,14 @@ def _posterior_predictive_p(
     simulated_boards: Sequence[ObservedBoard],
     simulated_summary: BoardSummary,
     seed: int,
+    *,
+    include_connectivity: bool,
 ) -> tuple[float, float]:
-    observed_distance = summary_distance(observed_summary, simulated_summary)
+    observed_distance = summary_distance(
+        observed_summary,
+        simulated_summary,
+        include_connectivity=include_connectivity,
+    )
     rng = np.random.default_rng(seed % (2**64))
     sample_size = observed_summary.n_boards
     at_least_as_extreme = 0
@@ -411,23 +472,88 @@ def _posterior_predictive_p(
         replicate_distance = summary_distance(
             summarize_boards(replicate),
             simulated_summary,
+            include_connectivity=include_connectivity,
         )
         if replicate_distance >= observed_distance:
             at_least_as_extreme += 1
     return observed_distance, at_least_as_extreme / _BOOTSTRAP_REPLICATES
 
 
+def _select_new_era_hypothesis(
+    candidates: Sequence[HypothesisFit],
+    warnings: list[str],
+) -> tuple[GeneratorHypothesis | None, str]:
+    """Select H8 only when it improves on the H7 connectivity baseline.
+
+    H7 is the universal connectivity constraint; H8 is the soft dispersion refinement for the
+    2026-12-07 era. H1-H6 are never selected in the new era: H5/H6 forbid the three-adjacent safe
+    cells that the new boards contain, and H1-H4 are legacy proxies.
+    """
+    by_hypothesis = {candidate.hypothesis: candidate for candidate in candidates}
+    h7 = by_hypothesis.get(GeneratorHypothesis.H7)
+    h8 = by_hypothesis.get(GeneratorHypothesis.H8)
+
+    if h7 is None:
+        if h8 is not None:
+            warnings.append(
+                "H7 was absent from the candidates; H8 is used as the connectivity-plus-"
+                "dispersion model. H8 is statistical, not a confirmed rule."
+            )
+            return (
+                GeneratorHypothesis.H8,
+                "H8 is selected because H7 was unavailable. H8 keeps the connectivity "
+                "constraint and adds a soft mine-edge penalty; it is not a confirmed rule.",
+            )
+        warnings.append("H7 and H8 were absent from the candidates; no new-era rule was selected.")
+        return None, "no new-era candidate was available"
+
+    if h8 is not None and h8.distance < h7.distance - _SELECTION_EPSILON:
+        warnings.append(
+            "H8 is a statistical model of the 2026-12-07 era, not a confirmed original "
+            "algorithm; H7 remains the connectivity baseline."
+        )
+        return (
+            GeneratorHypothesis.H8,
+            f"H8 is selected because its summary distance ({h8.distance:.4f}) is lower than "
+            f"H7's ({h7.distance:.4f}). H8 keeps the universal safe-cell connectivity constraint "
+            "and adds a soft mine-edge dispersion penalty; this is a statistical model, not a "
+            "confirmed rule, and H7 remains the connectivity baseline.",
+        )
+
+    improvement = (
+        "H8 was not available as a candidate"
+        if h8 is None
+        else (
+            f"H8 does not improve on H7 (H7 distance {h7.distance:.4f}, H8 distance "
+            f"{h8.distance:.4f})"
+        )
+    )
+    warnings.append(
+        "H7 is enforced as the connectivity baseline; H8 is a soft new-era refinement only, "
+        "and residual structural distance means the placement model is still approximate."
+    )
+    return (
+        GeneratorHypothesis.H7,
+        f"H7 is selected. {improvement}. H7 keeps the H2 clear set and requires all non-mine "
+        "cells to form one 4-connected component. H5/H6 are legacy-era rules and are not "
+        "selected for the new era.",
+    )
+
+
 def _select_hypothesis(
     best: HypothesisFit,
     candidates: Sequence[HypothesisFit],
     warnings: list[str],
+    era: GeneratorEra = "legacy",
 ) -> tuple[GeneratorHypothesis | None, str]:
-    """Pick the simulation rule: H6 only when it improves on H5, otherwise H5.
+    """Pick the simulation rule for the requested era.
 
-    H6 is a soft statistical refinement of the confirmed H5 hard rule. It is selected only when
-    its summary distance is lower than H5's by more than a small numerical tolerance. H1-H4 are
-    proxy candidates and are never selected, even when their summary distance is smallest.
+    Legacy: H6 only when it improves on H5, otherwise H5. H1-H4 are proxy candidates and are
+    never selected. New: H8 only when it improves on H7, otherwise H7.
     """
+    if era == "new":
+        return _select_new_era_hypothesis(candidates, warnings)
+
     by_hypothesis = {candidate.hypothesis: candidate for candidate in candidates}
     h5 = by_hypothesis.get(GeneratorHypothesis.H5)
     h6 = by_hypothesis.get(GeneratorHypothesis.H6)
@@ -490,31 +616,42 @@ def _select_hypothesis(
     return GeneratorHypothesis.H5, reason
 
 
-def compare_generator_hypotheses(
+def compare_generator_hypotheses(  # noqa: PLR0913 - explicit comparison parameters
     observed: ObservedBoard | Sequence[ObservedBoard],
     simulations_per_hypothesis: int = 200,
     seed: int = 0,
+    *,
+    era: GeneratorEra = "legacy",
+    mine_prior: tuple[float, float] | None = None,
+    soft_mine_edge_lambda: float = _DEFAULT_SOFT_MINE_EDGE_LAMBDA,
 ) -> GeneratorFitReport:
-    """Compare observed final boards against H1-H6 by summary distance.
+    """Compare observed final boards against generator hypotheses by summary distance.
 
     Every game whose final board exposes bombs is accepted, including wins. The observed
-    mine-count prior is Laplace-smoothed and used to simulate every hypothesis. H4/H5/H6 reuse
-    the H2 clear set (first click plus two orthogonal neighbours); H4 rejects an orthogonal
-    four-in-a-row mine run, and H5 also rejects any safe cell with three or four adjacent mines.
-    H6 adds a soft three-run acceptance penalty on top of the H5 hard constraints; it is a
-    statistical refinement, not a confirmed rule. When observed first clicks are known,
-    simulations draw from that first-click pool and the first-click neighbourhood statistics
-    participate in the distance; otherwise a uniform first click is used and those statistics
-    are omitted with a warning.
+    mine-count prior is Laplace-smoothed and used to simulate every hypothesis, unless
+    ``mine_prior`` overrides it (for example ``(1.0, 0.0)`` for an 8-mine-only comparison).
+
+    The legacy era compares H1-H6: H4/H5/H6 reuse the H2 clear set; H4 rejects an orthogonal
+    four-in-a-row mine run, H5 also rejects any safe cell with three or four adjacent mines, and
+    H6 adds a soft three-run acceptance penalty. The new era adds H7, which requires the non-mine
+    cells to form one 4-connected component, and H8, which keeps that constraint and softly
+    penalises orthogonal mine-mine edges. Neither H7 nor H8 forbids three-adjacent safe cells or
+    a rare four-run. When observed first clicks are known, simulations draw from that first-click
+    pool and the first-click neighbourhood statistics participate in the distance; otherwise a
+    uniform first click is used and those statistics are omitted with a warning.
 
     Raises:
-        ValueError: If no observed boards are provided or the simulation count is not positive.
+        ValueError: If no observed boards are provided, the simulation count is not positive, the
+            era is unknown, or the mine prior is invalid.
     """
     if simulations_per_hypothesis < 1:
         raise ValueError("simulations_per_hypothesis must be at least 1")
+    if era not in ("legacy", "new"):
+        raise ValueError(f"unknown generator era: {era}")
     boards = _coerce_observed(observed)
     observed_summary = summarize_boards(boards)
-    prior = laplace_mine_prior(boards)
+    prior = mine_prior if mine_prior is not None else laplace_mine_prior(boards)
+    hypotheses = _LEGACY_HYPOTHESES if era == "legacy" else _NEW_ERA_HYPOTHESES
     known_clicks = [board.first_click for board in boards if board.first_click is not None]
     first_click_known = bool(known_clicks)
     first_click_pool = known_clicks if known_clicks else list(all_coords())
@@ -531,9 +668,13 @@ def compare_generator_hypotheses(
         )
 
     candidates: list[HypothesisFit] = []
-    for index, hypothesis in enumerate(GeneratorHypothesis):
+    for index, hypothesis in enumerate(hypotheses):
         simulation_rng = random.Random(seed + index)
-        config = GeneratorConfig(hypothesis=hypothesis, mine_prior=prior)
+        config = GeneratorConfig(
+            hypothesis=hypothesis,
+            mine_prior=prior,
+            soft_mine_edge_lambda=soft_mine_edge_lambda,
+        )
         simulated = _simulate_boards(
             config,
             first_click_pool,
@@ -547,6 +688,7 @@ def compare_generator_hypotheses(
             simulated,
             simulated_summary,
             seed + index * 1_000_003,
+            include_connectivity=era == "new",
         )
         candidates.append(
             HypothesisFit(
@@ -579,7 +721,7 @@ def compare_generator_hypotheses(
     else:
         conclusion = _INSUFFICIENT_EVIDENCE
 
-    selected, selection_reason = _select_hypothesis(best, candidates, warnings)
+    selected, selection_reason = _select_hypothesis(best, candidates, warnings, era)
 
     if any(abs(candidate.distance - best.distance) <= _TIE_EPSILON for candidate in others):
         warnings.append("at least two hypotheses have the same summary distance")
@@ -594,12 +736,15 @@ def compare_generator_hypotheses(
         first_click_known=first_click_known,
         seed=seed,
         simulations_per_hypothesis=simulations_per_hypothesis,
+        era=era,
+        soft_mine_edge_lambda=soft_mine_edge_lambda,
         warnings=warnings,
     )
 
 
 __all__ = [
     "BoardSummary",
+    "GeneratorEra",
     "GeneratorFitReport",
     "HypothesisFit",
     "ObservedBoard",

@@ -22,11 +22,17 @@ network calls to Discord. This is analysis and decision support only.
 - A round has exactly **8 or 9 mines**. **3 cells are guaranteed clear**; the board is
   generated on the first click. The clear set is the first click plus **two orthogonal
   neighbours** (H2), confirmed from live screenshots; H1 (arbitrary cells) is legacy.
-- **Version-aware generator rules.** The 131 recorded video boards and the current live version
-  are the **hardened version**: both forbid any safe cell with 3 or 4 adjacent mines (numbers only
-  0/1/2; hard H5 constraint) and have no four-in-a-row mine run. A much older version, long before
-  the recording, could show number 3. Live colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is
-  unused in the hardened version.
+- **Version-aware generator rules.** The 131 recorded video boards and the pre-2026-12-07 live
+  version are the **hardened version**: both forbid any safe cell with 3 or 4 adjacent mines
+  (numbers only 0/1/2; hard H5 constraint) and have no four-in-a-row mine run. A much older
+  version, long before the recording, could show number 3. The **2026-12-07 night-time live
+  version changed**: safe cells with 3 adjacent mines are back, four-runs are no longer
+  absolutely forbidden (3 of 103 boards), and mines are more dispersed; model it with H8
+  (H7 safe-cell connectivity plus soft mine-edge dispersion) and keep H1-H6 as legacy. Live
+  colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is unused in the hardened version. H8 is a
+  statistical model, not a confirmed original algorithm.
+- **All non-mine cells are 4-connected in every observed board** (639/639 across both eras).
+  H7 connectivity is a tested constraint inside H8; uniform, H5 and H6 placements violate it.
 - Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
   an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.

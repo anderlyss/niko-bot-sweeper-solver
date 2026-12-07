@@ -17,6 +17,15 @@ from niko_sweeper.domain.enums import CellState, GameOutcome, RewardType
 from niko_sweeper.domain.game import Game
 from niko_sweeper.simulator import GeneratorConfig, GeneratorHypothesis, generate_round
 
+_LEGACY_HYPOTHESES = {
+    GeneratorHypothesis.H1,
+    GeneratorHypothesis.H2,
+    GeneratorHypothesis.H3,
+    GeneratorHypothesis.H4,
+    GeneratorHypothesis.H5,
+    GeneratorHypothesis.H6,
+}
+
 
 def loss_board(bombs: int) -> Board:
     coords = list(all_coords())
@@ -225,7 +234,7 @@ def test_h5_simulated_boards_have_zero_three_plus_and_four_run() -> None:
     assert summary.four_run_rate == 0.0
 
 
-def test_compare_includes_all_six_hypotheses_and_current_summaries() -> None:
+def test_compare_includes_all_legacy_hypotheses_and_current_summaries() -> None:
     rng = random.Random(303)
     boards = []
     for _ in range(12):
@@ -246,7 +255,15 @@ def test_compare_includes_all_six_hypotheses_and_current_summaries() -> None:
     report = compare_generator_hypotheses(boards, simulations_per_hypothesis=15, seed=5)
 
     assert len(report.candidates) == 6
-    assert {candidate.hypothesis for candidate in report.candidates} == set(GeneratorHypothesis)
+    assert {candidate.hypothesis for candidate in report.candidates} == {
+        GeneratorHypothesis.H1,
+        GeneratorHypothesis.H2,
+        GeneratorHypothesis.H3,
+        GeneratorHypothesis.H4,
+        GeneratorHypothesis.H5,
+        GeneratorHypothesis.H6,
+    }
+    assert report.era == "legacy"
     assert report.observed_summary.three_plus_safe_rate == 0.0
     h5_fit = next(
         candidate
@@ -376,7 +393,7 @@ def test_h5_observed_boards_rank_h5_first() -> None:
     )
 
     assert report.best_hypothesis is GeneratorHypothesis.H5
-    assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
+    assert {c.hypothesis for c in report.candidates} == _LEGACY_HYPOTHESES
 
 
 @pytest.mark.slow
@@ -405,7 +422,7 @@ def test_h2_observed_boards_rank_h2_first() -> None:
     )
 
     assert report.best_hypothesis is GeneratorHypothesis.H2
-    assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
+    assert {c.hypothesis for c in report.candidates} == _LEGACY_HYPOTHESES
 
 
 @pytest.mark.slow
@@ -434,7 +451,7 @@ def test_h4_observed_boards_rank_h4_first() -> None:
     )
 
     assert report.best_hypothesis is GeneratorHypothesis.H4
-    assert {c.hypothesis for c in report.candidates} == set(GeneratorHypothesis)
+    assert {c.hypothesis for c in report.candidates} == _LEGACY_HYPOTHESES
 
 
 def test_observed_board_requires_mine_count_eight_or_nine() -> None:
@@ -452,3 +469,126 @@ def test_observed_board_rejects_first_click_inside_mines() -> None:
 
     with pytest.raises(ValidationError, match="must be safe"):
         ObservedBoard(mines=mines, mine_count=8, first_click=first_click)
+
+
+def test_summary_reports_safe_connectivity_and_isolation() -> None:
+    connected_mines = frozenset(list(all_coords())[:8])
+    isolated_safe_mines = frozenset(
+        {
+            CellCoord(col=0, row=3),
+            CellCoord(col=2, row=3),
+            CellCoord(col=1, row=2),
+            CellCoord(col=1, row=4),
+            CellCoord(col=3, row=0),
+            CellCoord(col=3, row=1),
+            CellCoord(col=0, row=0),
+            CellCoord(col=2, row=0),
+        }
+    )
+
+    connected = summarize_boards([board_from_mines(set(connected_mines), None)])
+    disconnected = summarize_boards([board_from_mines(set(isolated_safe_mines), None)])
+
+    assert connected.safe_disconnected_rate == 0.0
+    assert connected.isolated_safe_rate == 0.0
+    assert disconnected.safe_disconnected_rate == 1.0
+    assert disconnected.isolated_safe_rate == 1.0
+
+
+def test_summary_accepts_observed_three_adjacent_and_four_run_boards() -> None:
+    # Top-row four-run plus a safe cell at (1,1) with three mine neighbours.
+    mines = {
+        CellCoord(col=0, row=0),
+        CellCoord(col=1, row=0),
+        CellCoord(col=2, row=0),
+        CellCoord(col=3, row=0),
+        CellCoord(col=0, row=1),
+        CellCoord(col=2, row=1),
+        CellCoord(col=3, row=2),
+        CellCoord(col=3, row=3),
+    }
+
+    observed = ObservedBoard(mines=frozenset(mines), mine_count=8)
+    summary = summarize_boards([observed])
+
+    assert summary.four_run_rate == 1.0
+    assert summary.three_plus_safe_rate > 0.0
+
+
+def test_new_era_compare_includes_h7_and_h8() -> None:
+    rng = random.Random(909)
+    boards = []
+    for _ in range(20):
+        first_click = rng.choice(list(all_coords()))
+        generated = generate_round(
+            GeneratorConfig(hypothesis=GeneratorHypothesis.H8),
+            first_click,
+            rng,
+        )
+        boards.append(
+            ObservedBoard(
+                mines=generated.mines,
+                mine_count=generated.mine_count,
+                first_click=first_click,
+            )
+        )
+
+    report = compare_generator_hypotheses(
+        boards,
+        simulations_per_hypothesis=25,
+        seed=7,
+        era="new",
+        mine_prior=(1.0, 0.0),
+    )
+
+    assert len(report.candidates) == 8
+    assert GeneratorHypothesis.H7 in {candidate.hypothesis for candidate in report.candidates}
+    assert GeneratorHypothesis.H8 in {candidate.hypothesis for candidate in report.candidates}
+    assert report.selected_hypothesis in (GeneratorHypothesis.H7, GeneratorHypothesis.H8)
+    assert report.era == "new"
+
+
+def test_new_era_selects_h8_only_when_it_improves_h7() -> None:
+    summary = summarize_boards([board_from_mines(set(list(all_coords())[:8]), None)])
+    warnings: list[str] = []
+    h7 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H7,
+        distance=0.50,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+    h8 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H8,
+        distance=0.30,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+
+    selected, reason = generator_fitting._select_hypothesis(h8, [h7, h8], warnings, "new")
+
+    assert selected is GeneratorHypothesis.H8
+    assert "lower than H7" in reason
+    assert any("statistical model" in warning for warning in warnings)
+
+
+def test_new_era_keeps_h7_when_h8_does_not_improve() -> None:
+    summary = summarize_boards([board_from_mines(set(list(all_coords())[:8]), None)])
+    warnings: list[str] = []
+    h7 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H7,
+        distance=0.30,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+    h8 = HypothesisFit(
+        hypothesis=GeneratorHypothesis.H8,
+        distance=0.35,
+        posterior_predictive_p=0.5,
+        summary=summary,
+    )
+
+    selected, reason = generator_fitting._select_hypothesis(h8, [h7, h8], warnings, "new")
+
+    assert selected is GeneratorHypothesis.H7
+    assert "does not improve on H7" in reason
+    assert any("connectivity baseline" in warning for warning in warnings)

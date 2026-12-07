@@ -377,6 +377,9 @@ def _fake_h2_generator_report(*_args: object, **_kwargs: object) -> SimpleNamesp
         best_hypothesis=GeneratorHypothesis.H2,
         selected_hypothesis=GeneratorHypothesis.H2,
         selection_reason="synthetic H2",
+        era="legacy",
+        soft_mine_edge_lambda=0.45,
+        observed_summary=SimpleNamespace(safe_disconnected_rate=0.0),
     )
 
 

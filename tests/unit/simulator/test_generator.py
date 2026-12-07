@@ -314,3 +314,119 @@ def test_invalid_diamond_probability_is_rejected() -> None:
             random.Random(0),
             diamond_probability=1.5,
         )
+
+
+def safe_component_count(mines: frozenset[CellCoord]) -> int:
+    remaining = set(all_coords()) - set(mines)
+    components = 0
+    while remaining:
+        components += 1
+        stack = [remaining.pop()]
+        while stack:
+            coord = stack.pop()
+            for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                neighbor = CellCoord(col=coord.col + dcol, row=coord.row + drow)
+                if neighbor in remaining:
+                    remaining.remove(neighbor)
+                    stack.append(neighbor)
+    return components
+
+
+def mine_edge_count(mines: frozenset[CellCoord]) -> int:
+    edges = 0
+    for coord in mines:
+        for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            neighbor = CellCoord(col=coord.col + dcol, row=coord.row + drow)
+            if neighbor in mines and neighbor.index > coord.index:
+                edges += 1
+    return edges
+
+
+@pytest.mark.parametrize("hypothesis", [GeneratorHypothesis.H7, GeneratorHypothesis.H8])
+@pytest.mark.parametrize("first_click", FIRST_CLICKS)
+def test_h7_h8_safe_cells_are_connected(
+    hypothesis: GeneratorHypothesis,
+    first_click: CellCoord,
+) -> None:
+    config = GeneratorConfig(hypothesis=hypothesis)
+    for seed in range(30):
+        generated = generate_round(config, first_click, random.Random(seed))
+        assert safe_component_count(generated.mines) == 1
+
+
+def test_h7_h8_reuse_the_h2_clear_set() -> None:
+    first_click = CellCoord(col=2, row=0)
+    for hypothesis in (GeneratorHypothesis.H7, GeneratorHypothesis.H8):
+        for seed in range(20):
+            h2 = generate_round(
+                GeneratorConfig(hypothesis=GeneratorHypothesis.H2),
+                first_click,
+                random.Random(seed),
+            )
+            actual = generate_round(
+                GeneratorConfig(hypothesis=hypothesis),
+                first_click,
+                random.Random(seed),
+            )
+            assert h2.clear_cells == actual.clear_cells
+            for coord in actual.clear_cells - {first_click}:
+                assert abs(coord.col - first_click.col) + abs(coord.row - first_click.row) == 1
+
+
+def test_h8_lambda_zero_reproduces_h7() -> None:
+    first_click = CellCoord(col=1, row=3)
+    h7 = GeneratorConfig(hypothesis=GeneratorHypothesis.H7)
+    h8 = GeneratorConfig(hypothesis=GeneratorHypothesis.H8, soft_mine_edge_lambda=0.0)
+    for seed in range(25):
+        expected = generate_round(h7, first_click, random.Random(seed), diamond_probability=0.2)
+        actual = generate_round(h8, first_click, random.Random(seed), diamond_probability=0.2)
+
+        assert actual == expected
+
+
+def test_h8_positive_lambda_reduces_mine_edges() -> None:
+    first_click = CellCoord(col=1, row=3)
+    h7 = GeneratorConfig(hypothesis=GeneratorHypothesis.H8, soft_mine_edge_lambda=0.0)
+    h8 = GeneratorConfig(hypothesis=GeneratorHypothesis.H8, soft_mine_edge_lambda=1.0)
+    h7_edges = [
+        mine_edge_count(generate_round(h7, first_click, random.Random(seed)).mines)
+        for seed in range(400)
+    ]
+    h8_edges = [
+        mine_edge_count(generate_round(h8, first_click, random.Random(seed)).mines)
+        for seed in range(400)
+    ]
+
+    assert sum(h8_edges) / len(h8_edges) < sum(h7_edges) / len(h7_edges)
+
+
+def test_h8_permits_three_adjacent_safe_cells_and_rare_four_runs() -> None:
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H8)
+    first_click = CellCoord(col=0, row=0)
+    saw_three_adjacent = False
+    saw_four_run = False
+    for seed in range(2000):
+        generated = generate_round(config, first_click, random.Random(seed))
+        saw_three_adjacent = saw_three_adjacent or has_three_adjacent_safe_cell(generated.mines)
+        saw_four_run = saw_four_run or has_four_run(generated.mines)
+        if saw_three_adjacent and saw_four_run:
+            return
+    pytest.fail("H8 did not produce both a three-adjacent safe cell and a four-run in 2000 boards")
+
+
+def test_h8_is_deterministic_for_a_fixed_seed() -> None:
+    first_click = CellCoord(col=1, row=3)
+    config = GeneratorConfig(hypothesis=GeneratorHypothesis.H8)
+    for seed in range(20):
+        first = generate_round(config, first_click, random.Random(seed))
+        second = generate_round(config, first_click, random.Random(seed))
+        assert first == second
+
+
+def test_invalid_soft_mine_edge_lambda_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_mine_edge_lambda=-0.1)
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_mine_edge_lambda=float("inf"))
+    with pytest.raises(ValidationError):
+        GeneratorConfig(soft_mine_edge_lambda=float("nan"))

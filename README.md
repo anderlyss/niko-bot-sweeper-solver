@@ -89,19 +89,28 @@ but their CIs still include zero. The 300-game first-click positives were mostly
 - The first click is always safe and opens **three** cells: the click plus two orthogonal
   neighbours (H2).
 - No flood fill: a zero opens only itself.
-- The hardened H5 version forbids safe cells with 3+ adjacent mines and orthogonal four-in-a-row
-  mine runs. The new sample is 100% 9-mine boards; the old sample has both 8 and 9.
+- The legacy hardened H5 version forbids safe cells with 3+ adjacent mines and orthogonal
+  four-in-a-row mine runs. The 2026-12-07 night-time live version changed: safe cells with 3
+  adjacent mines are back, four-runs are no longer absolutely forbidden, and mines are more
+  dispersed.
 - H6 keeps every H5 hard rule and softly penalizes orthogonal three-in-a-row mine windows:
-  `exp(-λ·n3)`, λ=1.0.
+  `exp(-λ·n3)`, λ=1.0. It stays the legacy statistical refinement.
+- Across all 639 observed boards the non-mine cells form one orthogonally 4-connected component
+  (H7). Uniform, H5 and H6 simulations violate this 41–59% of the time, so connectivity is a
+  real constraint.
+- H8 models the new era: H7 connectivity plus a soft orthogonal mine-edge penalty
+  `exp(-0.45·E)`. On the 103 new all-8 boards H1–H7 are rejected (p≈0.00) and H8 is consistent
+  (distance 0.187, p≈0.49). H8 is a one-parameter statistical model, not the confirmed original
+  algorithm.
 - On the old 131 boards: H5 p≈0.01, H6 p≈0.89. On the new 486 boards: H5 p≈0.00, H6 λ=1 p≈0.185.
-  H6 remains the better model; the exact original generator is still unknown.
+  Legacy datasets keep H5/H6 selection; the new sample selects H8.
 - The developer re-enabled 8-mine boards on 2026-12-07 and then made 8 the only live count. The
   live Solver now uses `P(8)=1`, `P(9)=0`; the old `(0.383, 0.617)` prior is retired. The
   historical simulator and stored data still accept both counts.
 
 ![Generator fit](docs/images/generator_fit.png)
 
-*Posterior-predictive p-values. H5 is rejected; H6 remains consistent with both eras.*
+*Posterior-predictive p-values. H5 is rejected; H6 remains consistent with the legacy eras.*
 
 ### 3. How is payout computed?
 
@@ -213,11 +222,13 @@ install starts empty.
 
 ## Limitations
 
-- Sample sizes: 131 old verified rounds and 486 new corrected rounds; the new sample is all
-  9-mine and has only 105 wins.
-- H6 is a one-parameter statistical fit, not the original generator.
+- Sample sizes: 131 old verified rounds, 486 corrected all-9 rounds, and 103 new all-8 rounds
+  (53 wins, 50 bombs); the new-era win count is still small.
+- H8 is a one-parameter statistical fit for the 2026-12-07 era, not the original generator. The
+  legacy H5/H6 models remain in place for the hardened-era data.
 - Payout semantics are fitted; the new-era diamond multiplier 4.0 conflicts with the legacy
-  1.18 and needs more independent data.
+  1.18 and needs more independent data. The live Solver still uses the legacy H6 belief until an
+  H8-aware belief and payout refit are validated.
 - Live number/amount entry is manual; OCR of the game header/nonzero digits remains future work.
 - First-click and strategy rankings have wide confidence intervals; no positive policy is proven.
 - Session confidence intervals show sampling noise, not model uncertainty.

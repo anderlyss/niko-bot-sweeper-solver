@@ -19,6 +19,7 @@ from niko_sweeper import __version__
 from niko_sweeper.analytics.dataset import dataset_fingerprint
 from niko_sweeper.analytics.features import FeatureDataset, GameEndReason
 from niko_sweeper.analytics.generator_fitting import (
+    GeneratorEra,
     GeneratorFitReport,
     ObservedBoard,
     compare_generator_hypotheses,
@@ -72,6 +73,7 @@ class ReportConfig(BaseModel):
     simulations: int = Field(default=500, ge=1)
     seed: int = 0
     generator_hypothesis: GeneratorHypothesis | None = None
+    generator_era: GeneratorEra = "legacy"
     generator_simulations: int = Field(default=100, ge=1)
 
     @field_validator("bet", mode="before")
@@ -169,6 +171,7 @@ def _generator_section(
             boards,
             simulations_per_hypothesis=config.generator_simulations,
             seed=config.seed,
+            era=config.generator_era,
         )
     except Exception as exc:  # a report must still be produced
         warnings.append(f"generator fitting failed: {exc}")
@@ -480,6 +483,11 @@ def _section_generator(ctx: _ReportContext) -> str:
     lines.extend(
         [
             f"Selected hypothesis: `{selected}`",
+            "",
+            f"- Era: `{ctx.generator.era}`",
+            f"- Soft mine-edge lambda (H8): {ctx.generator.soft_mine_edge_lambda}",
+            f"- Observed safe-cell disconnection rate: "
+            f"{ctx.generator.observed_summary.safe_disconnected_rate:.4f}",
             "",
             f"Selection: {selection_reason}",
             "",

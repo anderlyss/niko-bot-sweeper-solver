@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 
 import typer
 from rich.console import Console
@@ -151,11 +151,21 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         typer.Option(
             "--generator-hypothesis",
             help=(
-                "Generator hypothesis to simulate; default: selected hypothesis (H6 soft "
-                "refinement or H5 hard rule), else best fitted hypothesis, else H1."
+                "Generator hypothesis to simulate; default: selected hypothesis (era-aware), "
+                "else best fitted hypothesis, else H1."
             ),
         ),
     ] = None,
+    generator_era: Annotated[
+        Literal["legacy", "new"],
+        typer.Option(
+            "--generator-era",
+            help=(
+                "Generator era: 'legacy' (H1-H6, default) or 'new' (H1-H8, selects H7/H8). "
+                "Use 'new' for 2026-12-07-era all-8 boards."
+            ),
+        ),
+    ] = "legacy",
 ) -> None:
     """Write a reproducible Markdown report, charts, and manifest."""
     from niko_sweeper.analytics.report import (  # noqa: PLC0415
@@ -172,6 +182,7 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
             simulations=simulations,
             seed=seed,
             generator_hypothesis=generator_hypothesis,
+            generator_era=generator_era,
         )
         result = build_report(games, config)
     except (OSError, ValueError) as exc:
@@ -182,6 +193,90 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
     console.print(f"- Manifest: {result.manifest_path}")
     for chart in result.chart_paths:
         console.print(f"- Chart: {chart}")
+    for warning in result.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warning}")
+
+
+@app.command("generator-audit")
+def generator_audit(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
+    jsonl: JsonlOption = None,
+    db: DbOption = None,
+    old_jsonl: Annotated[
+        Path | None,
+        typer.Option(
+            "--old-jsonl",
+            help="Historical mixed 8/9-mine JSONL; its 8-mine subset is the fair comparison.",
+            dir_okay=False,
+        ),
+    ] = None,
+    old9_jsonl: Annotated[
+        Path | None,
+        typer.Option(
+            "--old9-jsonl",
+            help="Historical all-9-mine corrected JSONL, checked as a separate era.",
+            dir_okay=False,
+        ),
+    ] = None,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Output directory for results.json and report.md."),
+    ] = Path("data/reports/generator_audit"),
+    seed: Annotated[int, typer.Option("--seed", help="Random seed.")] = 0,
+    simulations: Annotated[
+        int, typer.Option("--simulations", min=1, help="Simulations per hypothesis (8-mine).")
+    ] = 1000,
+    legacy_simulations: Annotated[
+        int,
+        typer.Option("--legacy-simulations", min=1, help="Simulations per hypothesis (all-9 era)."),
+    ] = 300,
+    soft_mine_edge_lambda: Annotated[
+        float,
+        typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
+    ] = 0.45,
+) -> None:
+    """Audit the 2026-12-07 generator era and write results.json plus report.md."""
+    import sys  # noqa: PLC0415
+
+    from niko_sweeper.analytics.dataset import load_games_from_jsonl  # noqa: PLC0415
+    from niko_sweeper.analytics.generator_audit import run_generator_audit  # noqa: PLC0415
+
+    new_games = _load_or_exit(jsonl, db)
+    legacy_games = None
+    if old_jsonl is not None:
+        try:
+            legacy_games = load_games_from_jsonl(old_jsonl)
+        except (OSError, ValueError) as exc:
+            _fail(str(exc))
+    legacy_9_games = None
+    if old9_jsonl is not None:
+        try:
+            legacy_9_games = load_games_from_jsonl(old9_jsonl)
+        except (OSError, ValueError) as exc:
+            _fail(str(exc))
+
+    try:
+        result = run_generator_audit(
+            new_games,
+            new_source=str(jsonl or db),
+            legacy_games=legacy_games,
+            legacy_source=str(old_jsonl) if old_jsonl is not None else "",
+            legacy_9_games=legacy_9_games,
+            legacy_9_source=str(old9_jsonl) if old9_jsonl is not None else "",
+            out_dir=out,
+            command=" ".join(sys.argv),
+            seed=seed,
+            simulations=simulations,
+            legacy_simulations=legacy_simulations,
+            soft_mine_edge_lambda=soft_mine_edge_lambda,
+        )
+    except (OSError, ValueError) as exc:
+        _fail(str(exc))
+
+    console.print("Generator audit written:")
+    console.print(f"- Results: {out / 'results.json'}")
+    console.print(f"- Report: {out / 'report.md'}")
+    console.print(f"- Selected model: {result.selected_model}")
+    console.print(f"- H7 verdict: {result.h7_verdict}")
     for warning in result.warnings:
         console.print(f"[yellow]Warning:[/yellow] {warning}")
 

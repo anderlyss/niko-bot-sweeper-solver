@@ -4,10 +4,31 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
-from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, CellCoord, all_coords
+from niko_sweeper.domain.board import CellCoord, all_coords
 from niko_sweeper.domain.enums import RewardType
+from niko_sweeper.simulator.patterns import (
+    count_mine_edges as _count_mine_edges,
+)
+from niko_sweeper.simulator.patterns import (
+    count_three_runs as _count_three_runs,
+)
+from niko_sweeper.simulator.patterns import (
+    has_four_run as _has_four_run,
+)
+from niko_sweeper.simulator.patterns import (
+    has_three_adjacent_safe_cell as _has_three_adjacent_safe_cell,
+)
+from niko_sweeper.simulator.patterns import (
+    neighbor_count as _neighbor_count,
+)
+from niko_sweeper.simulator.patterns import (
+    neighbors as _neighbors,
+)
+from niko_sweeper.simulator.patterns import (
+    safe_component_count as _safe_component_count,
+)
 from niko_sweeper.simulator.types import (
     GeneratedRound,
     GeneratorConfig,
@@ -16,60 +37,11 @@ from niko_sweeper.simulator.types import (
 
 _CORNER_DEGREE = 2
 _EDGE_DEGREE = 3
-_FOUR_RUN_LENGTH = 4
-_THREE_ADJACENT_THRESHOLD = 3
 _H4_MAX_ATTEMPTS = 1000
 _H5_MAX_ATTEMPTS = 100_000
 _H6_MAX_ATTEMPTS = 100_000
-_THREE_RUN_LENGTH = 3
-
-
-def _run_windows(run_length: int) -> tuple[int, ...]:
-    """Return bitmasks of every straight orthogonal window of ``run_length`` cells."""
-    windows: list[int] = []
-    for row in range(BOARD_ROWS):
-        for start_col in range(BOARD_COLS - run_length + 1):
-            mask = 0
-            for offset in range(run_length):
-                mask |= 1 << (row * BOARD_COLS + start_col + offset)
-            windows.append(mask)
-    for col in range(BOARD_COLS):
-        for start_row in range(BOARD_ROWS - run_length + 1):
-            mask = 0
-            for offset in range(run_length):
-                mask |= 1 << ((start_row + offset) * BOARD_COLS + col)
-            windows.append(mask)
-    return tuple(windows)
-
-
-_FOUR_RUN_WINDOWS = _run_windows(_FOUR_RUN_LENGTH)
-_THREE_RUN_WINDOWS = _run_windows(_THREE_RUN_LENGTH)
-
-
-def _mines_mask(mines: Iterable[CellCoord]) -> int:
-    mask = 0
-    for coord in mines:
-        mask |= 1 << coord.index
-    return mask
-
-
-def _has_four_run(mines: frozenset[CellCoord]) -> bool:
-    """Return whether ``mines`` contains an orthogonal run of four or more cells.
-
-    The board is 4x7, so an all-mine four-cell window is exactly a run of at least four.
-    Checking the precomputed windows is cheaper than scanning the full grid.
-    """
-    mask = _mines_mask(mines)
-    return any(mask & window == window for window in _FOUR_RUN_WINDOWS)
-
-
-def _count_three_runs(mines: frozenset[CellCoord]) -> int:
-    """Return the number of orthogonal three-cell windows filled entirely with mines.
-
-    Windows may overlap, so a longer mine run contributes one window per three-cell slice.
-    """
-    mask = _mines_mask(mines)
-    return sum(mask & window == window for window in _THREE_RUN_WINDOWS)
+_H7_MAX_ATTEMPTS = 100_000
+_H8_MAX_ATTEMPTS = 100_000
 
 
 def _sample_mines_without_four_run(
@@ -91,40 +63,6 @@ def _sample_mines_without_four_run(
         f"could not sample an H4 board without a four-in-a-row mine run after "
         f"{_H4_MAX_ATTEMPTS} attempts"
     )
-
-
-def _neighbors(coord: CellCoord) -> tuple[CellCoord, ...]:
-    result: list[CellCoord] = []
-    for dcol, drow in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-        col = coord.col + dcol
-        row = coord.row + drow
-        if 0 <= col < BOARD_COLS and 0 <= row < BOARD_ROWS:
-            result.append(CellCoord(col=col, row=row))
-    return tuple(sorted(result, key=lambda candidate: candidate.index))
-
-
-_NEIGHBOR_MASKS: tuple[int, ...] = tuple(
-    sum(1 << neighbor.index for neighbor in _neighbors(coord)) for coord in all_coords()
-)
-
-
-def _neighbor_count(coord: CellCoord) -> int:
-    return len(_neighbors(coord))
-
-
-def _has_three_adjacent_safe_cell(mines: frozenset[CellCoord]) -> bool:
-    """Return whether any safe (non-mine) cell has at least three mine neighbours.
-
-    Mines themselves are ignored: a mine surrounded by other mines does not violate H5, only
-    a clickable cell would reveal a forbidden number.
-    """
-    mine_mask = _mines_mask(mines)
-    for index, neighbor_mask in enumerate(_NEIGHBOR_MASKS):
-        if mine_mask & (1 << index):
-            continue
-        if (mine_mask & neighbor_mask).bit_count() >= _THREE_ADJACENT_THRESHOLD:
-            return True
-    return False
 
 
 def _sample_mines_without_four_run_or_three_adjacent(
@@ -183,6 +121,59 @@ def _sample_mines_h6(
     )
 
 
+def _sample_mines_h7(
+    available: list[CellCoord],
+    mine_count: int,
+    rng: random.Random,
+) -> frozenset[CellCoord]:
+    """Rejection-sample a uniform placement whose safe cells are one 4-connected component.
+
+    H7 is the connectivity baseline. Every observed final board, across the old 8/9-mine
+    sample and the 2026-12-07 all-8 sample, has a single connected non-mine component; uniform
+    and H5/H6 placements violate it often enough that it is treated as a real constraint.
+
+    Raises:
+        RuntimeError: If no connected placement is found within the bounded attempt budget.
+    """
+    for _ in range(_H7_MAX_ATTEMPTS):
+        mines = frozenset(rng.sample(available, mine_count))
+        if _safe_component_count(mines) == 1:
+            return mines
+    raise RuntimeError(
+        f"could not sample an H7 board with connected safe cells after {_H7_MAX_ATTEMPTS} attempts"
+    )
+
+
+def _sample_mines_h8(
+    available: list[CellCoord],
+    mine_count: int,
+    rng: random.Random,
+    soft_mine_edge_lambda: float,
+) -> frozenset[CellCoord]:
+    """Rejection-sample an H7-valid placement with a soft mine-adjacency penalty.
+
+    H8 is the new-era statistical model. It keeps the H7 connectivity constraint and accepts
+    a uniform connected placement with probability ``exp(-lambda * E)``, where ``E`` is the
+    number of unordered orthogonal mine-mine edges. The penalty disperses mines; it is soft, so
+    three-runs, safe cells with three adjacent mines, and rare four-runs all remain possible, as
+    the 2026-12-07 boards require. A zero lambda reproduces H7 exactly.
+
+    Raises:
+        RuntimeError: If no candidate is accepted within the bounded attempt budget.
+    """
+    for _ in range(_H8_MAX_ATTEMPTS):
+        mines = _sample_mines_h7(available, mine_count, rng)
+        if soft_mine_edge_lambda == 0.0:
+            return mines
+        edges = _count_mine_edges(mines)
+        if rng.random() < math.exp(-soft_mine_edge_lambda * edges):
+            return mines
+    raise RuntimeError(
+        f"could not sample an H8 board after {_H8_MAX_ATTEMPTS} attempts with "
+        f"lambda_edges={soft_mine_edge_lambda}"
+    )
+
+
 def _cell_weight(coord: CellCoord, config: GeneratorConfig) -> float:
     count = _neighbor_count(coord)
     if count == _CORNER_DEGREE:
@@ -233,6 +224,8 @@ def _clear_set(
         GeneratorHypothesis.H4,
         GeneratorHypothesis.H5,
         GeneratorHypothesis.H6,
+        GeneratorHypothesis.H7,
+        GeneratorHypothesis.H8,
     ):
         extra = rng.sample(list(_neighbors(first_click)), 2)
     else:
@@ -264,8 +257,8 @@ def generate_round(
 
     Raises:
         ValueError: If ``first_click`` is outside the board or the probability is invalid.
-        RuntimeError: If H4, H5, or H6 cannot find a valid mine placement within its bounded
-            attempt budget.
+        RuntimeError: If H4-H8 cannot find a valid mine placement within its bounded attempt
+            budget.
     """
     if not 0.0 <= diamond_probability <= 1.0:
         raise ValueError("diamond_probability must be in [0, 1]")
@@ -287,6 +280,15 @@ def generate_round(
             mine_count,
             rng,
             config.soft_three_run_lambda,
+        )
+    elif config.hypothesis is GeneratorHypothesis.H7:
+        mines = _sample_mines_h7(available, mine_count, rng)
+    elif config.hypothesis is GeneratorHypothesis.H8:
+        mines = _sample_mines_h8(
+            available,
+            mine_count,
+            rng,
+            config.soft_mine_edge_lambda,
         )
     else:
         mines = frozenset(rng.sample(available, mine_count))

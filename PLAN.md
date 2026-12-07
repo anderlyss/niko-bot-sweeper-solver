@@ -289,6 +289,28 @@ checks, not more tuning on these seeds.
 POMCP remains no-go.
 
 
+## Stage 5.13 — 2026-12-07-era generator (H7/H8)
+
+The night-time live generator changed: safe cells with 3 adjacent mines returned, four-runs are
+no longer absolutely forbidden (3 of 103 boards), and mine placement is more dispersed. Re-audit
+the 103 all-8 production boards against the legacy 8-mine subset and the 486 all-9 sample, test
+the H7 safe-cell connectivity hypothesis, and fit a new-era model without weakening the legacy
+selection.
+
+**Status:** implemented. H7 is universal in all 639 observed boards (safe cells always form one
+4-connected component) while uniform/H5/H6 simulations violate it 41–59% of the time. H1–H7 are
+rejected on the 103 new boards (p≈0.00); H8 (H7 connectivity + soft orthogonal mine-edge penalty
+`exp(-0.45·E)`) is consistent (distance 0.187, p≈0.49) and selected. H8 allows the observed
+three-adjacent safe cells and rare four-runs. Legacy datasets keep H1–H6 selection and their
+comparison distances; the era is explicit (`--generator-era legacy|new`). `niko
+generator-audit` writes `data/reports/generator_2026-12-07/results.json` and `report.md` with the
+feature tables, hypothesis distances, parameters, and warnings. H8 is a one-parameter
+statistical model, not a confirmed original algorithm.
+
+**Acceptance:** H7/H8 invariant, determinism, observed-board-validity and era-selection tests;
+legacy H5/H6 selection unchanged; audit artifact reproducible from fixed seeds; ruff, mypy and
+the fast suite pass.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:

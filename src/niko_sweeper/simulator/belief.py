@@ -34,11 +34,15 @@ from typing import Protocol
 
 from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
-from niko_sweeper.simulator.generator import (
-    _count_three_runs,
-    _has_four_run,
-    _has_three_adjacent_safe_cell,
-    generate_round,
+from niko_sweeper.simulator.generator import generate_round
+from niko_sweeper.simulator.patterns import (
+    count_three_runs as _count_three_runs,
+)
+from niko_sweeper.simulator.patterns import (
+    has_four_run as _has_four_run,
+)
+from niko_sweeper.simulator.patterns import (
+    has_three_adjacent_safe_cell as _has_three_adjacent_safe_cell,
 )
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
 from niko_sweeper.solver.constraints import (

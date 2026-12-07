@@ -18,12 +18,13 @@ prioritized by the user later.
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
 ## Solver
-- **All-8 live refit is pending.** The live rule changed to exactly 8 mines on 2026-12-07.
-  `DEFAULT_LIVE_MINE_PRIOR` is now `(1.0, 0.0)` and the exact fallback uses `mine_count=8`, but
-  the new-era payout fit, H6 generator prior, first-click tournament, and `TARGET_MEAN_NET` were
-  all measured on the all-9 sample. Do not treat the current Session target as valid for all-8
-  play; refit after the new sample. Historical recordings and stored games still contain both
-  counts.
+- **All-8 live refit is partially done.** The live rule changed to exactly 8 mines on
+  2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is now `(1.0, 0.0)`, the exact fallback uses
+  `mine_count=8`, and the 103-game all-8 generator fit now selects H8 (`niko generator-audit`).
+  The new-era payout fit, H8-aware live belief, first-click tournament, and `TARGET_MEAN_NET`
+  still come from the legacy all-9/H6 sample. Do not treat the current Session target or live
+  probabilities as valid for all-8 play; refit after more new sample. Historical recordings and
+  stored games still contain both counts.
 
 - **Fully revealed boards.** A board with zero hidden cells currently raises
   `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed
@@ -70,31 +71,37 @@ prioritized by the user later.
   selected for simulation, but it is a one-parameter statistical refinement, not a confirmed
   rule; H5 remains the hard baseline. Best H6 EVGreedy is -8,906/game (-178,126/hour), still
   negative.
-- **H6 λ=0.95 candidate for the new era.** On the 486-game 2026-12-05 sample, λ=0.95 had the
+- **H6 λ=0.95 candidate for the legacy era.** On the 486-game 2026-12-05 sample, λ=0.95 had the
   lowest mean summary distance across 5 seeds; λ=1.0 had a higher mean p but was unstable
-  (`p` range 0.005–0.450). Live remains at λ=1.0 for stability until more data confirms 0.95.
-- **Candidate H7: orthogonal connectivity of safe cells.** The user-defined meaning of "empty"
-  is every non-mine cell, including numbered safe cells and zero cells-not only zeros. The
-  hypothesis is that all non-mine cells form one 4-connected component using orthogonal moves
-  only. This is not currently modelled by H5/H6. Test on the 131 + 486 final boards: build the
-  safe-cell mask, compute its 4-connected components, count components and isolated safe cells,
-  and compare the distribution against H5/H6 simulations. Treat it as a candidate hypothesis,
-  not a rule; no decision until the observed connectivity distribution and simulated baselines
-  are compared. A zero-only variant is not the primary hypothesis.
+  (`p` range 0.005–0.450). The new era is modelled by H8 instead; H6 remains the legacy
+  statistical refinement.
+- **H7 is resolved: safe-cell connectivity is universal in the observed data.** Across all 639
+  final boards (103 new 8-mine, 50 legacy 8-mine, 486 legacy all-9), the non-mine cells form one
+  orthogonally 4-connected component; the one-sided 95% upper bound on violations is ~0.47%.
+  Uniform/H5/H6 simulations violate connectivity 41–59% of the time, so H7 is a real constraint
+  and is hard inside H8. It is still not a mathematical proof of the live rule.
+- **H8 is the new-era generator, with residual uncertainty.** H7 connectivity plus a soft
+  orthogonal mine-edge penalty `exp(-0.45·E)` fits the 103 all-8 boards (distance 0.187,
+  p≈0.49) while H1–H7 are rejected (p≈0.00). H8 permits the observed three-adjacent safe cells
+  and rare four-runs. λ=0.45 was chosen from a small grid (0.0/0.3/0.45/0.6/0.8); it is a
+  one-parameter statistical model, not the confirmed original algorithm. The live Solver still
+  uses the legacy H6 belief; an H8-aware belief and a fresh payout/first-click refit remain open.
 - **H6 is a one-parameter fit, not proof of the original.** The 3-run penalty was chosen from
   a small grid; the posterior-predictive p is strong but the exact generator remains unknown.
   Keep H5 as the hard baseline and expose H6 as a statistical model in reports/EV.
-- **H5 is the current hardened rule.** The 131 recorded video boards and the current live version
-  are the hardened version and forbid any safe cell with 3+ adjacent mines and any four-run. A
-  much older version, long before the recording, could show number 3. The generator prior needs
-  an explicit era switch; H5 is the default for recorded/live analysis, not a soft hypothesis.
+- **H5 is the legacy hardened rule.** The 131 recorded video boards and the pre-2026-12-07 live
+  version are the hardened version and forbid any safe cell with 3+ adjacent mines and any
+  four-run. The 2026-12-07 night-time live version changed and is modelled by H8; H5/H6 must not
+  be applied to the new era without approval. A much older version, long before the recording,
+  could show number 3. The generator prior is era-aware.
 - **Live numbers are color-coded.** 0 = no digit, 1 = blue, 2 = purple, 3 = red; 3 is unused in
-  the current version and 4 is unknown. Screenshot OCR/template matching must handle these
-  colors; manual numbers remain the fallback.
-- **Live rules are resolved.** The live version matches the video: the first click opens the
-  click plus two orthogonal neighbours (H2), no flood fill, no number 3. Four screenshots confirm
-  H2; three of them show only the automatic cells, including numbers 0 and 2. The solver must use
-  these rules, not the old flood-fill/H1 model.
+  the hardened version and expected again in the new era; 4 is unknown. Screenshot OCR/template
+  matching must handle these colors; manual numbers remain the fallback.
+- **Live H2 rules are resolved; the number-3 rule is era-dependent.** The first click opens the
+  click plus two orthogonal neighbours (H2) and there is no flood fill; four screenshots confirm
+  H2. The hardened/pre-2026-12-07 version had no number 3, but the new era allows 3, so the live
+  solver must not assume H5 forever. The solver still uses the legacy H6 belief and needs an
+  era-aware generator/belief.
 - **Live solver has no perfect-clear count from the exact fallback.** `ui.live_analysis` uses
   the H6 MCMC particles for survival and the perfect-clear chance, but when no chain can be
   seeded it falls back to exact visible-number probabilities and assumes a zero perfect-clear

@@ -51,10 +51,16 @@ class GeneratorHypothesis(StrEnum):
     H1 is the legacy random clear set: the first click plus two arbitrary cells. H2 is the
     confirmed current/recorded clear set: the first click plus two orthogonal neighbours. H3
     keeps the legacy weighted clear set; H4 applies the H2 clear set and rejects four-in-a-row
-    mine runs; H5 is the current/recorded hard rule: H2 plus no four-run and no safe cell with
+    mine runs; H5 is the legacy hardened rule: H2 plus no four-run and no safe cell with
     three or four adjacent mines. H6 is a statistical refinement of H5: it keeps every H5 hard
     constraint and softly penalises orthogonal three-in-a-row mine windows. H6 is not a
-    confirmed rule; H5 remains the hard baseline. A much older version could show a three.
+    confirmed rule; H5 remains the legacy hard baseline. H7 keeps the H2 clear set and uniformly
+    places mines, rejecting placements where the non-mine cells split into more than one
+    4-connected component; it is the connectivity baseline. H8 is the 2026-12-07 era model: it
+    keeps the H7 connectivity constraint and softly penalises orthogonal mine-mine edges, which
+    disperses mines while still allowing three-adjacent-safe cells and rare four-runs. H8 is a
+    statistical model, not a confirmed original algorithm. A much older version could show a
+    three-adjacent safe cell; the H5 rule is era-specific.
     """
 
     H1 = "H1"
@@ -63,6 +69,8 @@ class GeneratorHypothesis(StrEnum):
     H4 = "H4"
     H5 = "H5"
     H6 = "H6"
+    H7 = "H7"
+    H8 = "H8"
 
 
 def _reject_float_money(value: object) -> object:
@@ -91,6 +99,10 @@ class GeneratorConfig(BaseModel):
     ``soft_three_run_lambda`` weights the H6 rejection acceptance probability
     ``exp(-lambda * n3)``, where ``n3`` is the number of orthogonal three-in-a-row mine windows.
     It applies only to H6; H1-H5 ignore it. A value of zero makes H6 reproduce H5 exactly.
+
+    ``soft_mine_edge_lambda`` weights the H8 rejection acceptance probability
+    ``exp(-lambda * E)``, where ``E`` is the number of unordered orthogonal mine-mine edges. It
+    applies only to H8; a value of zero makes H8 reproduce H7 exactly.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -102,6 +114,7 @@ class GeneratorConfig(BaseModel):
     edge_weight: float = Field(default=1.2, gt=0.0)
     interior_weight: float = Field(default=1.0, gt=0.0)
     soft_three_run_lambda: float = Field(default=1.0, ge=0.0)
+    soft_mine_edge_lambda: float = Field(default=0.45, ge=0.0)
 
     @field_validator("mine_prior")
     @classmethod
@@ -115,11 +128,11 @@ class GeneratorConfig(BaseModel):
             raise ValueError("cell weights must be finite")
         return value
 
-    @field_validator("soft_three_run_lambda")
+    @field_validator("soft_three_run_lambda", "soft_mine_edge_lambda")
     @classmethod
     def _check_finite_lambda(cls, value: float) -> float:
         if not math.isfinite(value):
-            raise ValueError("soft_three_run_lambda must be finite")
+            raise ValueError("soft penalties must be finite")
         return value
 
 

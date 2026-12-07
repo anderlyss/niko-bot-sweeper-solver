@@ -30,28 +30,64 @@ observed final boards:
   numbers 0/1/2, zero four-runs). H4 is only the no-four-run proxy. A much older version, long
   before the recording, could show number 3; keep an explicit era switch instead of assuming H5
   for every historical board.
-- **H6 — soft three-run anti-cluster.** Every H5 hard constraint, with H5-valid placements
-  accepted with probability `exp(-lambda * n3)` where `n3` is the number of orthogonal
-  three-in-a-row mine windows (default λ=1.0). H6 is a statistical refinement, not a confirmed
-  rule; λ=0 reproduces H5. On the verified 131 boards H6 has distance 0.067 (p≈0.89) versus
-  H5 0.438, and is selected for simulation while H5 remains the hard baseline.
+- **H6 — soft three-run anti-cluster (legacy refinement).** Every H5 hard constraint, with
+  H5-valid placements accepted with probability `exp(-lambda * n3)` where `n3` is the number of
+  orthogonal three-in-a-row mine windows (default λ=1.0). H6 is a statistical refinement, not a
+  confirmed rule; λ=0 reproduces H5. On the verified 131 legacy boards H6 has distance 0.067
+  (p≈0.89) versus H5 0.438, and is selected for legacy simulation while H5 remains the hard
+  baseline.
+- **H7 — safe-cell connectivity baseline.** H2 clear set, then uniform mine placement,
+  rejection-sampled until every non-mine cell (numbered-safe and zero cells) belongs to one
+  orthogonally 4-connected component. This is not era-specific: all 639 observed final boards
+  (103 new-era 8-mine, 50 legacy 8-mine, 486 legacy 9-mine) are connected, while uniform, H5 and
+  H6 placements are connected only about 40–59% of the time. H7 is therefore a real generator
+  constraint, but it does not fit mine density alone.
+- **H8 — 2026-12-07 new-era model.** H7 connectivity hard constraint plus a soft mine-edge
+  dispersion penalty: a uniform H7-valid placement is accepted with probability
+  `exp(-lambda_edges * E)`, where `E` is the number of unordered orthogonal mine-mine edges
+  (default `soft_mine_edge_lambda=0.45`). It has no hard no-four-run or no-3-adjacent rule, so
+  three-adjacent safe cells and rare four-runs remain possible, as the new boards require. It is
+  a one-parameter statistical model, not a confirmed original algorithm; `λ_edges=0` reproduces
+  H7. On the 103 new-era boards H8 has distance 0.187 (p≈0.49) while H7 has 1.340 (p≈0.00).
+
+The **era switch** is explicit. `legacy` compares H1–H6 and keeps H5/H6 selection; `new`
+compares H1–H8 and selects H8 only when it improves on the H7 connectivity baseline. Legacy
+summary distances exclude the connectivity components so older H5/H6 fits stay comparable; the
+new era includes them. H8 must not be applied to the hardened-era recordings without approval.
+
+The 2026-12-07 audit is reproducible with:
+
+```bash
+uv run niko generator-audit --jsonl data/games_2026-12-07.jsonl \
+  --old-jsonl data/games_verified_final_2026-11-29.jsonl \
+  --old9-jsonl data/games_2026-12-05_corrected.jsonl \
+  --out data/reports/generator_2026-12-07 --seed 0 \
+  --simulations 1000 --legacy-simulations 300
+```
+
+It writes `results.json` and `report.md` with the per-dataset feature tables and uncertainty,
+hypothesis distances/p-values, selected parameters, and warnings.
 
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
-with Laplace smoothing and stored with the fitted model. The sample has 81 nine-mine and 50
-eight-mine boards; the newest time bucket is all nine-mine, so the prior is era-confounded.
+with Laplace smoothing and stored with the fitted model. The verified legacy sample has 81
+nine-mine and 50 eight-mine boards; the corrected 486-board sample is all nine-mine and the
+2026-12-07 sample is all eight-mine. The prior is therefore era-confounded, and comparisons use
+a forced `(1,0)` or `(0,1)` prior where the mine count is part of the comparison design.
 
 Fitting method: exact likelihood where feasible, otherwise approximate Bayesian computation
 (ABC) or simulation-based comparison of summary statistics. The summary includes mine-count
 prior, mine rate by cell degree, mine degree distribution, three-run rate, 3-of-4 2x2 block rate,
-four-run rate, safe-cell number distribution / three-adjacent rate, adjacency edges, and
+four-run rate, safe-cell number distribution / three-adjacent rate, adjacency edges, safe-cell
+4-connected component count and isolated-safe rate, mine component/isolated-mine rates, and
 first-click statistics when known. Generator fitting uses **all final boards with bomb cells**,
 wins and losses, because the bot shows the whole board. Report which hypotheses are rejected.
 
-With H2, H5 has distance 0.438 (H4 0.661, H1 0.523, H2 0.755, H3 0.716) and H6 improves it to
-0.067 (p≈0.89). H4 remains invalid because it violates no3. H6 is selected for simulation as a
-soft statistical refinement; H5 remains the confirmed hard baseline. The H6 penalty is
-one-parameter and the first click stays unknown, so the exact original algorithm is still not
-identified.
+On the legacy 131 boards, with H2, H5 has distance 0.438 (H4 0.661, H1 0.523, H2 0.755, H3
+0.716) and H6 improves it to 0.067 (p≈0.89); H6 is selected for legacy simulation as a soft
+statistical refinement while H5 remains the confirmed hard baseline. On the 2026-12-07 all-8
+sample, H1–H7 are rejected (p≈0.00) and H8 is consistent (distance 0.187, p≈0.49), so H8 is
+selected for the new era. These are summary-distance checks, not exact likelihoods; the original
+algorithm and the first click remain unidentified.
 
 ## Round flow
 
@@ -304,9 +340,12 @@ manifest under the requested output directory:
 
 Charts: observed net distribution, end-reason counts, observed-vs-predicted payout for the best
 OLS diagnostic, and net/hour by simulated strategy. The manifest stores the dataset fingerprint,
-config, seed, version, warnings, and files. Generator simulations use the best fitted hypothesis
-unless the user explicitly overrides it. The desktop Analytics screen will render the same data
-interactively.
+config, seed, version, warnings, and files. Generator simulations use the selected hypothesis
+unless the user explicitly overrides it. `niko report --generator-era new` switches the generator
+comparison and simulation to H7/H8; the default remains `legacy` so old datasets keep H5/H6
+selection and comparable distances. The desktop Analytics screen still calls the legacy
+comparison. The dedicated `niko generator-audit` command writes the fuller structural audit
+described above.
 
 ## Testing
 
