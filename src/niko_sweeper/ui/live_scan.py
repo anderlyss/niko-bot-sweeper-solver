@@ -21,7 +21,8 @@ from niko_sweeper.ui.live_analysis import LiveAnalysis, analyze_live_board
 Rect = tuple[float, float, float, float]
 """``(left, top, right, bottom)`` in logical or image-pixel coordinates."""
 
-Detector = Callable[[np.ndarray], Sequence[LiveBoardObservation]]
+Detector = Callable[[np.ndarray, Rect | None], Sequence[LiveBoardObservation]]
+"""Detect boards in an image, dropping components inside the optional overlay rectangle."""
 BetRewardReader = Callable[[np.ndarray, LiveBoardObservation], BetRewardInfo | None]
 Analyzer = Callable[..., LiveAnalysis]
 
@@ -226,7 +227,7 @@ def scan_captured_frame(
     rendered board instead of a crash.
     """
     ignore_rect = frame.global_rect_to_image(overlay_rect)
-    boards = tuple(detector(frame.image))
+    boards = tuple(detector(frame.image, ignore_rect))
     observation = select_lowest_board(boards, ignore_rect=ignore_rect)
     if observation is None:
         return LiveScanResult(

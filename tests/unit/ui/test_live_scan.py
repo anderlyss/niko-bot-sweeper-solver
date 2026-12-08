@@ -67,6 +67,22 @@ def _analysis() -> LiveAnalysis:
     )
 
 
+def test_scan_passes_the_overlay_rect_to_the_detector() -> None:
+    seen: list[tuple[float, float, float, float] | None] = []
+
+    def detector(
+        _image: np.ndarray,
+        ignore_rect: tuple[float, float, float, float] | None,
+    ) -> list[LiveBoardObservation]:
+        seen.append(ignore_rect)
+        return []
+
+    result = scan_captured_frame(_frame(), (10.0, 20.0, 50.0, 60.0), detector=detector)
+
+    assert result.observation is None
+    assert seen == [(10.0, 20.0, 50.0, 60.0)]
+
+
 def test_selects_the_lowest_board() -> None:
     top = _observation(10, 10)
     bottom = _observation(10, 500)
@@ -155,7 +171,7 @@ def test_scan_reads_bet_reward_and_returns_the_lowest_board() -> None:
     result = scan_captured_frame(
         _frame(),
         (0.0, 0.0, 0.0, 0.0),
-        detector=lambda _image: [top, bottom],
+        detector=lambda _image, _ignore: [top, bottom],
         bet_reward_reader=lambda _image, _observation: BetRewardInfo(
             bet=100,
             reward=47,
@@ -177,7 +193,9 @@ def test_scan_does_not_treat_informational_nonzero_notes_as_warnings() -> None:
     result = scan_captured_frame(
         _frame(),
         (0.0, 0.0, 0.0, 0.0),
-        detector=lambda _image: [_observation(10, 5, warnings=("cell (0, 0): non-zero number 1",))],
+        detector=lambda _image, _ignore: [
+            _observation(10, 5, warnings=("cell (0, 0): non-zero number 1",))
+        ],
         bet_reward_reader=lambda _image, _observation: None,
         analyzer=lambda _board, **_kwargs: _analysis(),
     )
@@ -190,7 +208,7 @@ def test_scan_reports_no_board_without_stale_data() -> None:
     result = scan_captured_frame(
         _frame(),
         (0.0, 0.0, 0.0, 0.0),
-        detector=lambda _image: [],
+        detector=lambda _image, _ignore: [],
     )
 
     assert result.observation is None
@@ -207,7 +225,7 @@ def test_scan_turns_a_solver_rejection_into_a_warning() -> None:
     result = scan_captured_frame(
         _frame(),
         (0.0, 0.0, 0.0, 0.0),
-        detector=lambda _image: [_observation(10, 5)],
+        detector=lambda _image, _ignore: [_observation(10, 5)],
         bet_reward_reader=lambda _image, _observation: None,
         analyzer=failing_analyzer,
     )

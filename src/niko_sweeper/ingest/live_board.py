@@ -46,7 +46,10 @@ MAX_CANDIDATE_HEIGHT: Final = 54
 
 MIN_SCALE: Final = 0.8
 MAX_SCALE: Final = 1.6
-SCALE_ASPECT_TOLERANCE: Final = 0.15
+# A hovered cell's mask can grow a few pixels on one axis (observed height 45 for a 40px cell),
+# so keep a little more aspect slack than the pure cell ratio. Candidate width/height bounds and
+# the complete 4x7 requirement still reject non-cell blocks.
+SCALE_ASPECT_TOLERANCE: Final = 0.22
 SCALE_GROUP_TOLERANCE: Final = 0.08
 CENTER_TOLERANCE_FRACTION: Final = 0.45
 BAND_GAP_FRACTION: Final = 1.6
@@ -56,9 +59,11 @@ RGB_CHANNELS: Final = 3
 
 # The neutral hidden fill is close to (68, 69, 76) on the old skin; the outer page background
 # is (57, 58, 65). A second neutral-dark range admits the darker 2026-12 UI, whose hidden fill is
-# near (50, 50, 55) or (43, 42, 47), while the gap/border (36, 36, 41) and the page background
-# (26, 26, 30) stay below it. Both ranges must also keep clear of both backgrounds so a plain
-# background or gap never registers as a cell.
+# near (50, 50, 55) or (43, 42, 47) and brightens to about (54..58, 53..57, 58..64) under the
+# cursor, while the gap/border (36, 36, 41) and the page background (26, 26, 30) stay below it.
+# The dark fill is labelled separately from the old skin: its hover colours are nearly identical
+# to the old page background, so one shared mask would either drop the hover cell or merge an old
+# board into its background. See ``_ColorMasks``.
 REFERENCE_BACKGROUND: Final = (57, 58, 65)
 REFERENCE_HIDDEN: Final = (68, 69, 76)
 HIDDEN_COLOR_TOLERANCE: Final = 9.0
@@ -75,6 +80,12 @@ DARK_BACKGROUND_MIN_DISTANCE: Final = 10.0
 GREEN_RED_EXCESS: Final = 18
 GREEN_BLUE_EXCESS: Final = 8
 GREEN_MIN_VALUE: Final = 60
+# A just-opened cell briefly fades through a dim green/teal fill, e.g. (30, 60, 49) or (37, 50,
+# 52). Counting that as opened keeps a top-row open from making the whole grid disappear between
+# two settled frames.
+DIM_GREEN_MIN_RED_EXCESS: Final = 10
+DIM_GREEN_CHANNEL_SLACK: Final = 3
+DIM_GREEN_MIN_VALUE: Final = 45
 
 BLUE_MIN_VALUE: Final = 170
 BLUE_MIN_RED_EXCESS: Final = 100
@@ -175,9 +186,16 @@ class LiveBoardObservation:
 
 @dataclass(frozen=True, slots=True)
 class _ColorMasks:
-    hidden: np.ndarray
+    legacy_hidden: np.ndarray
+    dark_hidden: np.ndarray
     green: np.ndarray
     blue: np.ndarray
+
+    @property
+    def hidden(self) -> np.ndarray:
+        """Return every hidden fill, from both UI skins."""
+        combined: np.ndarray = self.legacy_hidden | self.dark_hidden
+        return combined
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +223,10 @@ class _CellComponent:
         return (self.top + self.bottom - 1) / 2.0
 
 
-def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
+def detect_live_board(
+    image: np.ndarray,
+    ignore_rect: tuple[float, float, float, float] | None = None,
+) -> LiveBoardObservation | None:
     """Detect one live 4x7 board in a full RGB screenshot.
 
     This is the single-board entry point used by the manual Solver screen. When several boards
@@ -214,6 +235,8 @@ def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
 
     Args:
         image: RGB screenshot with shape ``(height, width, 3)``.
+        ignore_rect: Optional ``(left, top, right, bottom)`` in image pixels whose components
+            belong to the caller's own overlay and must not take part in grid grouping.
 
     Returns:
         The lowest complete board observation, or ``None`` when no complete 4x7 grid is found.
@@ -221,7 +244,7 @@ def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
     Raises:
         ValueError: If ``image`` is not an ``HxWx3`` RGB array.
     """
-    boards = detect_live_boards(image)
+    boards = detect_live_boards(image, ignore_rect)
     if not boards:
         return None
     return max(
@@ -233,15 +256,25 @@ def detect_live_board(image: np.ndarray) -> LiveBoardObservation | None:
     )
 
 
-def detect_live_boards(image: np.ndarray) -> tuple[LiveBoardObservation, ...]:
+def detect_live_boards(
+    image: np.ndarray,
+    ignore_rect: tuple[float, float, float, float] | None = None,
+) -> tuple[LiveBoardObservation, ...]:
     """Detect every live 4x7 board in a full RGB screenshot.
 
     Cells are grouped into scale classes (the reference 60x32 UI and the 1.25x 75x40 UI), then
     clustered into columns and rows. A group is accepted only when it forms complete 4x7 grids,
     so unrelated cell-sized UI components are ignored instead of being folded into a board.
 
+    The old and dark skins are labelled separately because the dark hover fill is nearly the
+    same colour as the old page background; a single label would either lose a hovered cell or
+    merge an old board into its background.
+
     Args:
         image: RGB screenshot with shape ``(height, width, 3)``.
+        ignore_rect: Optional ``(left, top, right, bottom)`` in image pixels. Components that
+            overlap it are dropped before scale grouping, so the live overlay's own painted
+            board cannot poison the real board's grid.
 
     Returns:
         Board observations sorted by screen top-to-bottom then left-to-right. An empty tuple
@@ -255,13 +288,25 @@ def detect_live_boards(image: np.ndarray) -> tuple[LiveBoardObservation, ...]:
 
     rgb = image.astype(np.int32, copy=False)
     masks = _ColorMasks(
-        hidden=_hidden_mask(rgb),
+        legacy_hidden=_legacy_hidden_mask(rgb),
+        dark_hidden=_dark_hidden_mask(rgb),
         green=_green_mask(rgb),
         blue=_blue_mask(rgb),
     )
 
-    labels, label_count = ndimage.label(masks.hidden | masks.green | masks.blue)
-    components = _candidate_components(labels, int(label_count))
+    components: list[_CellComponent] = []
+    # Keep the legacy hidden fill and the opened colours in one graph (their colours are far
+    # apart), and the dark hidden fill in its own graph (see the class docstring).
+    for label_mask in (masks.legacy_hidden | masks.green | masks.blue, masks.dark_hidden):
+        labels, label_count = ndimage.label(label_mask)
+        components.extend(_candidate_components(labels, int(label_count)))
+    if ignore_rect is not None:
+        components = [
+            component
+            for component in components
+            if not _component_intersects(component, ignore_rect)
+        ]
+
     scaled: list[tuple[float, _CellComponent]] = []
     for component in components:
         scale = _component_scale(component)
@@ -276,15 +321,28 @@ def detect_live_boards(image: np.ndarray) -> tuple[LiveBoardObservation, ...]:
     return tuple(observations)
 
 
+def _component_intersects(
+    component: _CellComponent,
+    rect: tuple[float, float, float, float],
+) -> bool:
+    left, top, right, bottom = rect
+    return (
+        component.left < right
+        and component.right > left
+        and component.top < bottom
+        and component.bottom > top
+    )
+
+
 def _center_y(bounds: tuple[int, int, int, int]) -> float:
     return (bounds[1] + bounds[3]) / 2.0
 
 
-def _hidden_mask(rgb: np.ndarray) -> np.ndarray:
+def _legacy_hidden_mask(rgb: np.ndarray) -> np.ndarray:
     red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     spread = np.maximum(np.maximum(red, green), blue) - np.minimum(np.minimum(red, green), blue)
     color_sum = red + green + blue
-    # Compare squared distances so a full-screen scan avoids four square roots over every pixel.
+    # Compare squared distances so a full-screen scan avoids square roots over every pixel.
     background_distance_sq = (
         (red - REFERENCE_BACKGROUND[0]) ** 2
         + (green - REFERENCE_BACKGROUND[1]) ** 2
@@ -295,6 +353,21 @@ def _hidden_mask(rgb: np.ndarray) -> np.ndarray:
         + (green - REFERENCE_HIDDEN[1]) ** 2
         + (blue - REFERENCE_HIDDEN[2]) ** 2
     )
+    near_hidden = hidden_distance_sq <= HIDDEN_COLOR_TOLERANCE**2
+    neutral_dark = (
+        (spread <= NEUTRAL_MAX_SPREAD)
+        & (color_sum >= NEUTRAL_MIN_SUM)
+        & (color_sum <= NEUTRAL_MAX_SUM)
+        & (background_distance_sq >= BACKGROUND_MIN_DISTANCE**2)
+    )
+    legacy_hidden: np.ndarray = near_hidden | neutral_dark
+    return legacy_hidden
+
+
+def _dark_hidden_mask(rgb: np.ndarray) -> np.ndarray:
+    red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    spread = np.maximum(np.maximum(red, green), blue) - np.minimum(np.minimum(red, green), blue)
+    color_sum = red + green + blue
     dark_gap_distance_sq = (
         (red - REFERENCE_DARK_GAP[0]) ** 2
         + (green - REFERENCE_DARK_GAP[1]) ** 2
@@ -305,25 +378,19 @@ def _hidden_mask(rgb: np.ndarray) -> np.ndarray:
         + (green - REFERENCE_DARK_BACKGROUND[1]) ** 2
         + (blue - REFERENCE_DARK_BACKGROUND[2]) ** 2
     )
-    near_hidden = hidden_distance_sq <= HIDDEN_COLOR_TOLERANCE**2
-    neutral_dark = (
-        (spread <= NEUTRAL_MAX_SPREAD)
-        & (color_sum >= NEUTRAL_MIN_SUM)
-        & (color_sum <= NEUTRAL_MAX_SUM)
-        & (background_distance_sq >= BACKGROUND_MIN_DISTANCE**2)
-    )
-    # The darker 2026-12 skin: neutral fill that is clearly lifted above both the 1px gap and the
-    # page while still below the old neutral range.
+    # The 2026-12 skin: neutral fill lifted above the 1px gap and the page, including the
+    # brighter hover state. It is labelled separately from the old skin because the hover colour
+    # overlaps the old page background; that background then forms one oversized component and is
+    # rejected by the candidate size bounds instead of merging a real old board.
     dark_neutral = (
         (spread <= NEUTRAL_MAX_SPREAD)
         & (color_sum >= DARK_NEUTRAL_MIN_SUM)
         & (color_sum <= DARK_NEUTRAL_MAX_SUM)
-        & (background_distance_sq >= BACKGROUND_MIN_DISTANCE**2)
         & (dark_gap_distance_sq >= DARK_BACKGROUND_MIN_DISTANCE**2)
         & (dark_background_distance_sq >= DARK_BACKGROUND_MIN_DISTANCE**2)
     )
-    hidden: np.ndarray = near_hidden | neutral_dark | dark_neutral
-    return hidden
+    dark_hidden: np.ndarray = dark_neutral
+    return dark_hidden
 
 
 def _green_mask(rgb: np.ndarray) -> np.ndarray:
@@ -333,7 +400,13 @@ def _green_mask(rgb: np.ndarray) -> np.ndarray:
         & ((green - blue) > GREEN_BLUE_EXCESS)
         & (green > GREEN_MIN_VALUE)
     )
-    return green_fill
+    dim_green: np.ndarray = (
+        (green >= np.maximum(red, blue) - DIM_GREEN_CHANNEL_SLACK)
+        & ((green - red) > DIM_GREEN_MIN_RED_EXCESS)
+        & (green > DIM_GREEN_MIN_VALUE)
+    )
+    combined: np.ndarray = green_fill | dim_green
+    return combined
 
 
 def _blue_mask(rgb: np.ndarray) -> np.ndarray:
@@ -380,9 +453,11 @@ def _component_scale(component: _CellComponent) -> float | None:
 def _group_by_scale(
     scaled: Sequence[tuple[float, _CellComponent]],
 ) -> list[list[tuple[float, _CellComponent]]]:
+    # Split on a gap between neighbouring scales, not on the distance from the group's smallest
+    # member: a single slightly stretched cell must stay in the same group as its neighbours.
     groups: list[list[tuple[float, _CellComponent]]] = []
     for scale, component in sorted(scaled, key=lambda item: item[0]):
-        if groups and scale - groups[-1][0][0] <= SCALE_GROUP_TOLERANCE:
+        if groups and scale - groups[-1][-1][0] <= SCALE_GROUP_TOLERANCE:
             groups[-1].append((scale, component))
         else:
             groups.append([(scale, component)])

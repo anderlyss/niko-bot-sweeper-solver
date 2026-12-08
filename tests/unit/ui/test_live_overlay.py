@@ -98,7 +98,7 @@ def _make_overlay(
 ) -> LiveOverlay:
     return LiveOverlay(
         capture=_frame,
-        detector=lambda _image: list(boards),
+        detector=lambda _image, _ignore: list(boards),
         bet_reward_reader=_bet_reward,
         analyzer=analyzer,
         scan_interval_ms=50,
@@ -154,7 +154,7 @@ def test_overlay_enters_searching_state_and_later_solves(qtbot: QtBot) -> None:
 
 
 def test_overlay_reports_a_scan_failure_without_stale_board(qtbot: QtBot) -> None:
-    def failing_detector(_image: np.ndarray) -> list[LiveBoardObservation]:
+    def failing_detector(_image: np.ndarray, _ignore: object) -> list[LiveBoardObservation]:
         raise ValueError("boom")
 
     overlay = LiveOverlay(

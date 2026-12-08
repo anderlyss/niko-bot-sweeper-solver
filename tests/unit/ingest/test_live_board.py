@@ -38,6 +38,8 @@ DARK_HIDDEN = (50, 50, 55)
 DARK_HIDDEN_CALIBRATED = (43, 42, 47)
 DARK_GAP = (36, 36, 41)
 DARK_BACKGROUND = (26, 26, 30)
+DARK_HOVER = (54, 53, 60)
+DIM_GREEN = (30, 60, 49)
 
 OpenedCell = tuple[RewardType, int]
 
@@ -257,6 +259,95 @@ def test_dark_hidden_fill_is_separate_from_the_page_background() -> None:
     observation = detect_live_board(image)
 
     assert observation is None
+
+
+def _draw_dark_board(
+    image: np.ndarray,
+    *,
+    origin_x: int,
+    top: int,
+    fills: dict[tuple[int, int], tuple[int, int, int]],
+) -> None:
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS):
+            x = origin_x + col * SCALED_PITCH_X
+            y = top + row * SCALED_PITCH_Y
+            _draw_rect(
+                image,
+                (x, y),
+                (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT),
+                fills.get((col, row), DARK_HIDDEN),
+            )
+
+
+def _dark_board_image(
+    fills: dict[tuple[int, int], tuple[int, int, int]],
+    *,
+    width: int = 430,
+    height: int = 450,
+    background: tuple[int, int, int] = DARK_GAP,
+) -> np.ndarray:
+    image = np.full((height, width, 3), background, dtype=np.uint8)
+    _draw_dark_board(image, origin_x=SCALED_ORIGIN_X, top=40, fills=fills)
+    return image
+
+
+def test_detects_a_top_row_open_with_a_dim_reveal_and_hovered_neighbour() -> None:
+    # Reproduces the live report: the player opens a top-row cell, the fill is still in its dim
+    # reveal fade, and the cursor rests on a hidden neighbour at the same time. The board must
+    # stay detected through both transient colours.
+    image = _dark_board_image(
+        {
+            (0, 0): GREEN,
+            (1, 0): DIM_GREEN,
+            (2, 1): DARK_HOVER,
+        }
+    )
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    assert observation.bounds == (50, 40, 380, 380)
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    assert by_coord[CellCoord(col=0, row=0)].opened
+    assert by_coord[CellCoord(col=1, row=0)].opened
+    assert not by_coord[CellCoord(col=2, row=1)].opened
+
+
+def test_top_row_open_states_do_not_drop_the_board_on_repeat_scans() -> None:
+    base = _dark_board_image({})
+    opened_top = _dark_board_image({(0, 0): GREEN})
+    fading_top = _dark_board_image({(0, 0): DIM_GREEN, (1, 0): GREEN, (2, 1): DARK_HOVER})
+    hovered = _dark_board_image({(0, 0): GREEN, (3, 2): DARK_HOVER})
+
+    for image in (base, opened_top, fading_top, hovered, base, opened_top):
+        boards = detect_live_boards(image)
+        assert len(boards) == 1
+        assert boards[0].bounds == (50, 40, 380, 380)
+
+
+def test_ignore_rect_keeps_the_overlay_board_from_poisoning_the_grid() -> None:
+    # A complete second board sits inside the overlay footprint, offset by half a row. Without
+    # filtering it interleaves row centres and both grids are rejected; the real board must still
+    # be returned when its footprint is supplied as the ignore rectangle.
+    width = 860
+    height = 520
+    image = np.full((height, width, 3), DARK_GAP, dtype=np.uint8)
+    _draw_dark_board(
+        image,
+        origin_x=SCALED_ORIGIN_X,
+        top=40,
+        fills={(0, 6): GREEN, (0, 5): GREEN, (1, 5): GREEN},
+    )
+    _draw_dark_board(image, origin_x=500, top=65, fills={})
+    overlay_rect = (480.0, 50.0, 850.0, 520.0)
+
+    assert detect_live_boards(image) == ()
+    boards = detect_live_boards(image, overlay_rect)
+
+    assert len(boards) == 1
+    assert boards[0].bounds == (50, 40, 380, 380)
+    assert sum(cell.opened for cell in boards[0].cells) == 3
 
 
 def test_detects_multiple_boards_and_returns_the_lowest_from_the_single_board_api() -> None:
