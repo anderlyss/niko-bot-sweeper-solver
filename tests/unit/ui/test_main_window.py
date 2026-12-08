@@ -127,3 +127,26 @@ def test_live_mode_passes_and_updates_the_solver_strategy(
     assert window.isVisible() is False
     assert overlay.strategy is LiveStrategy.H8_AWARE_1000
     overlay.exit_button.click()
+
+
+def test_repeated_live_mode_cycles_restore_the_main_window(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    overlay = LiveOverlay(capture=lambda: None, scan_interval_ms=50)
+    qtbot.addWidget(overlay)
+    window = MainWindow(app_context, overlay_factory=lambda: overlay)
+    qtbot.addWidget(window)
+    window.show()
+
+    solver = window.screens["solver"]
+    assert isinstance(solver, SolverScreen)
+
+    for _ in range(5):
+        assert window.isVisible() is True
+        solver.live_button.click()
+        assert window.isVisible() is False
+        assert overlay.isVisible() is True
+        overlay.exit_button.click()
+        assert window.isVisible() is True
+        assert overlay.isVisible() is False

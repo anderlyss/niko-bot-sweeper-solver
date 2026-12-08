@@ -330,6 +330,11 @@ prioritized by the user later.
 - **H8 EV is one-step, not a POMDP.** It reuses the `H6EVAction` one-step formula and the all-8
   reward fit; it does not plan over future clicks and can behave like the H8-aware click on
   ordinary all-8 particles. Use it as a comparison, not a proven improvement.
+- **Live overlay worker deletion is low-level.** `LiveScanWorker.dispose()` calls
+  `shiboken6.delete` because `QThreadPool` does not delete a runnable with auto-delete disabled
+  and the C++-owned Python wrapper (plus its full-screen frame) would otherwise survive. If the
+  worker/signal lifecycle is refactored, prefer an auto-deleted runnable with a separately owned
+  signal object and remove the direct Shiboken dependency.
 - **Original live detector scoring is heuristic.** Multi-board/scale detection groups
   cell-sized components into 4×7 bands; components inside the caller's overlay rectangle are
   dropped before grouping, but unusual skins, heavy overlap, or partial boards are still

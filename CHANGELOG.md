@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Live overlay mode no longer retains one full-screen scan frame per tick. With
+  `QRunnable.setAutoDelete(False)`, PySide keeps the worker wrapper and its `CapturedScreen`
+  image alive, so a 1920×1080 capture leaked about 5.9 MiB per scan (~5 MiB/s at the 1.2 s
+  interval). `LiveScanWorker.dispose()` now explicitly deletes the runnable after the final
+  signal is delivered, releasing the frame and signals. The overlay, strategies, self-exclusion,
+  and scanning behavior are unchanged.
+
 ## 0.3.0 — 2026-12-08
 
 ### Added

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import weakref
 from decimal import Decimal
 
 import numpy as np
@@ -209,3 +210,50 @@ def test_overlay_scans_with_the_selected_strategy_and_updates_it(qtbot: QtBot) -
     qtbot.waitUntil(lambda: bool(seen), timeout=5_000)
     assert seen[0] is LiveStrategy.H8_AWARE_1000
     overlay.stop_scanning()
+
+
+def _track_current_worker(overlay: LiveOverlay):
+    overlay.start_scanning()
+    worker = overlay._worker
+    assert worker is not None
+    refs = (weakref.ref(worker), weakref.ref(worker.signals))
+    del worker
+    return refs
+
+
+def test_scan_releases_worker_signals_and_captured_frame(qtbot: QtBot) -> None:
+    overlay = _make_overlay(
+        boards=[_observation(opened_zero=True)],
+        analyzer=lambda _board, **_kwargs: _analysis(),
+    )
+    qtbot.addWidget(overlay)
+    overlay.show()
+
+    worker_ref, signals_ref = _track_current_worker(overlay)
+    qtbot.waitUntil(lambda: overlay.analysis is not None, timeout=5_000)
+
+    qtbot.waitUntil(lambda: worker_ref() is None, timeout=5_000)
+    qtbot.waitUntil(lambda: signals_ref() is None, timeout=5_000)
+    overlay.stop_scanning()
+
+
+def test_repeated_scan_cycles_do_not_retain_workers(qtbot: QtBot) -> None:
+    overlay = _make_overlay(
+        boards=[_observation(opened_zero=True)],
+        analyzer=lambda _board, **_kwargs: _analysis(),
+    )
+    qtbot.addWidget(overlay)
+    overlay.show()
+    refs = []
+
+    for _ in range(10):
+        worker_ref, signals_ref = _track_current_worker(overlay)
+        refs.extend((worker_ref, signals_ref))
+        qtbot.waitUntil(lambda: overlay.analysis is not None, timeout=5_000)
+        overlay.stop_scanning()
+        qtbot.waitUntil(lambda: overlay._worker is None, timeout=5_000)
+
+    qtbot.waitUntil(
+        lambda: all(ref() is None for ref in refs),
+        timeout=5_000,
+    )

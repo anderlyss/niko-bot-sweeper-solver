@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Final
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import QObject, QRect, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QCursor, QGuiApplication, QImage, QScreen
 from PySide6.QtWidgets import (
@@ -125,8 +126,15 @@ class LiveScanWorker(QRunnable):
         self.setAutoDelete(False)
 
     def dispose(self) -> None:
-        """Release the signal holder once the final signal has been delivered."""
+        """Release the signals and the runnable after the final signal is delivered.
+
+        ``QThreadPool`` only deletes a runnable when auto-delete is enabled. This worker keeps
+        auto-delete off so its signals stay valid until the result arrives, which leaves the
+        C++-owned Python wrapper alive forever; the wrapper holds the full-screen capture.
+        Deleting the wrapper here releases the frame with it.
+        """
         self.signals.deleteLater()
+        shiboken6.delete(self)
 
     def run(self) -> None:
         try:
