@@ -85,9 +85,10 @@ and read analytics without touching a terminal. English UI. No network.
      contain 9-mine boards.
     - **Enter live solver mode** hides the main window (it stays alive) and opens a compact
       frameless always-on-top overlay at 60% opacity. The overlay periodically captures the
-      screen, detects all 4×7 boards (reference 60×32 and 1.25x 75×40 cells), ignores any board
-      that intersects its own window so its painted board is never fed back into detection, and
-      always chooses the lowest visible board. With no board it shows a "Searching for board…"
+      screen, detects all 4×7 boards (reference 60×32 and 1.25x 75×40 cells, on both the old
+      neutral skin and the darker 2026-12 skin), ignores any board that intersects its own
+      window so its painted board is never fed back into detection, and always chooses the
+      lowest visible board. With no board it shows a "Searching for board…"
       placeholder with no stale board, probabilities, amounts, or hint; it keeps the last window
       position rather than jumping. Detection, OCR, and solving run in one background worker at a
       time; ticks during a scan are dropped (backpressure) so the UI never freezes. The overlay

@@ -54,9 +54,11 @@ BAND_GAP_FRACTION: Final = 1.6
 RGB_NDIM: Final = 3
 RGB_CHANNELS: Final = 3
 
-# The neutral hidden fill is close to (68, 69, 76); the outer page background is (57, 58, 65).
-# A second neutral-dark fallback admits slightly different skins while staying far from both
-# the background and the bright text/icons.
+# The neutral hidden fill is close to (68, 69, 76) on the old skin; the outer page background
+# is (57, 58, 65). A second neutral-dark range admits the darker 2026-12 UI, whose hidden fill is
+# near (50, 50, 55) or (43, 42, 47), while the gap/border (36, 36, 41) and the page background
+# (26, 26, 30) stay below it. Both ranges must also keep clear of both backgrounds so a plain
+# background or gap never registers as a cell.
 REFERENCE_BACKGROUND: Final = (57, 58, 65)
 REFERENCE_HIDDEN: Final = (68, 69, 76)
 HIDDEN_COLOR_TOLERANCE: Final = 9.0
@@ -64,6 +66,11 @@ BACKGROUND_MIN_DISTANCE: Final = 10.0
 NEUTRAL_MIN_SUM: Final = 205
 NEUTRAL_MAX_SUM: Final = 285
 NEUTRAL_MAX_SPREAD: Final = 12
+REFERENCE_DARK_GAP: Final = (36, 36, 41)
+REFERENCE_DARK_BACKGROUND: Final = (26, 26, 30)
+DARK_NEUTRAL_MIN_SUM: Final = 125
+DARK_NEUTRAL_MAX_SUM: Final = 195
+DARK_BACKGROUND_MIN_DISTANCE: Final = 10.0
 
 GREEN_RED_EXCESS: Final = 18
 GREEN_BLUE_EXCESS: Final = 8
@@ -277,24 +284,45 @@ def _hidden_mask(rgb: np.ndarray) -> np.ndarray:
     red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     spread = np.maximum(np.maximum(red, green), blue) - np.minimum(np.minimum(red, green), blue)
     color_sum = red + green + blue
-    background_distance = np.sqrt(
+    # Compare squared distances so a full-screen scan avoids four square roots over every pixel.
+    background_distance_sq = (
         (red - REFERENCE_BACKGROUND[0]) ** 2
         + (green - REFERENCE_BACKGROUND[1]) ** 2
         + (blue - REFERENCE_BACKGROUND[2]) ** 2
     )
-    hidden_distance = np.sqrt(
+    hidden_distance_sq = (
         (red - REFERENCE_HIDDEN[0]) ** 2
         + (green - REFERENCE_HIDDEN[1]) ** 2
         + (blue - REFERENCE_HIDDEN[2]) ** 2
     )
-    near_hidden = hidden_distance <= HIDDEN_COLOR_TOLERANCE
+    dark_gap_distance_sq = (
+        (red - REFERENCE_DARK_GAP[0]) ** 2
+        + (green - REFERENCE_DARK_GAP[1]) ** 2
+        + (blue - REFERENCE_DARK_GAP[2]) ** 2
+    )
+    dark_background_distance_sq = (
+        (red - REFERENCE_DARK_BACKGROUND[0]) ** 2
+        + (green - REFERENCE_DARK_BACKGROUND[1]) ** 2
+        + (blue - REFERENCE_DARK_BACKGROUND[2]) ** 2
+    )
+    near_hidden = hidden_distance_sq <= HIDDEN_COLOR_TOLERANCE**2
     neutral_dark = (
         (spread <= NEUTRAL_MAX_SPREAD)
         & (color_sum >= NEUTRAL_MIN_SUM)
         & (color_sum <= NEUTRAL_MAX_SUM)
-        & (background_distance >= BACKGROUND_MIN_DISTANCE)
+        & (background_distance_sq >= BACKGROUND_MIN_DISTANCE**2)
     )
-    hidden: np.ndarray = near_hidden | neutral_dark
+    # The darker 2026-12 skin: neutral fill that is clearly lifted above both the 1px gap and the
+    # page while still below the old neutral range.
+    dark_neutral = (
+        (spread <= NEUTRAL_MAX_SPREAD)
+        & (color_sum >= DARK_NEUTRAL_MIN_SUM)
+        & (color_sum <= DARK_NEUTRAL_MAX_SUM)
+        & (background_distance_sq >= BACKGROUND_MIN_DISTANCE**2)
+        & (dark_gap_distance_sq >= DARK_BACKGROUND_MIN_DISTANCE**2)
+        & (dark_background_distance_sq >= DARK_BACKGROUND_MIN_DISTANCE**2)
+    )
+    hidden: np.ndarray = near_hidden | neutral_dark | dark_neutral
     return hidden
 
 

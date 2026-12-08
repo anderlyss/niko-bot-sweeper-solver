@@ -184,9 +184,11 @@ prioritized by the user later.
 - **Final-board detector geometry is calibrated to one resolution/crop.** Cell origins, pitch,
   and color thresholds target the 1920x1080 sample with `left=360, right=1245, top=290,
   bottom=130`. Other resolutions/layouts need a versioned calibration profile.
-- **Live detector is calibrated to one UI scale.** It finds 60x32 cells at 68x40 pitch and
-  requires all 28 cells; different UI scale/theme needs a calibration profile. It rejects a
-  post-bomb red board instead of guessing.
+- **Live detector is calibrated to two UI scales and two skins.** It finds 60x32 cells at 68x40
+  pitch and 1.25x 75x40 cells, accepts both the old neutral hidden fill (68,69,76) and the darker
+  2026-12 skin (hidden ~50,50,55 / 43,42,47 with a 36,36,41 gap), and requires all 28 cells; a
+  different scale or a third theme still needs a calibration profile. It rejects a post-bomb red
+  board instead of guessing.
 - **1 s sampling, no stable-scroll detector.** The fixed stride plus grid/wallet dedup worked on
   the sample; fast scrolling could miss boards. Add frame-difference/scroll-stop selection later.
 - **Cell numbers are not OCR'd in final-board ingest.** The live solver uses colour-coded digit

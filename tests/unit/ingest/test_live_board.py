@@ -32,6 +32,13 @@ RED_DIGIT = (220, 50, 50)
 BLUE_BORDER = (88, 101, 242)
 BUTTON = (68, 69, 76)
 
+# The 2026-12 UI skin: the hidden fill is much darker than the old skin, and both the 1px gap
+# and the page background are darker still. The detector must still tell the fill from both.
+DARK_HIDDEN = (50, 50, 55)
+DARK_HIDDEN_CALIBRATED = (43, 42, 47)
+DARK_GAP = (36, 36, 41)
+DARK_BACKGROUND = (26, 26, 30)
+
 OpenedCell = tuple[RewardType, int]
 
 
@@ -206,6 +213,50 @@ def test_detects_the_1_25x_live_ui_scale() -> None:
     assert observation.scale == pytest.approx(1.25, abs=0.01)
     assert observation.bounds == (50, 40, 380, 380)
     assert sum(cell.opened for cell in observation.cells) == 3
+
+
+def _dark_scaled_image(
+    *,
+    hidden: tuple[int, int, int] = DARK_HIDDEN,
+    background: tuple[int, int, int] = DARK_GAP,
+    top: int = 40,
+) -> np.ndarray:
+    width = SCALED_ORIGIN_X + (BOARD_COLS - 1) * SCALED_PITCH_X + SCALED_CELL_WIDTH + 50
+    height = top + (BOARD_ROWS - 1) * SCALED_PITCH_Y + SCALED_CELL_HEIGHT + 50
+    image = np.full((height, width, 3), background, dtype=np.uint8)
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS):
+            x, y = _scaled_origin(col, row, top)
+            fill = GREEN if (col, row) in {(0, 6), (0, 5), (1, 5)} else hidden
+            _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), fill)
+    return image
+
+
+@pytest.mark.parametrize("hidden", [DARK_HIDDEN, DARK_HIDDEN_CALIBRATED])
+def test_detects_the_dark_1_25x_live_ui_skin(hidden: tuple[int, int, int]) -> None:
+    observation = detect_live_board(_dark_scaled_image(hidden=hidden))
+
+    assert observation is not None
+    assert observation.scale == pytest.approx(1.25, abs=0.01)
+    assert observation.bounds == (50, 40, 380, 380)
+    assert sum(cell.opened for cell in observation.cells) == 3
+    hidden_cell = observation.cells[0]
+    assert not hidden_cell.opened
+
+
+def test_dark_gap_and_background_are_not_hidden_cells() -> None:
+    image = _dark_scaled_image(hidden=DARK_GAP, background=DARK_BACKGROUND)
+
+    assert detect_live_boards(image) == ()
+
+
+def test_dark_hidden_fill_is_separate_from_the_page_background() -> None:
+    image = np.full((120, 120, 3), DARK_BACKGROUND, dtype=np.uint8)
+    _draw_rect(image, (20, 20), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), DARK_HIDDEN)
+
+    observation = detect_live_board(image)
+
+    assert observation is None
 
 
 def test_detects_multiple_boards_and_returns_the_lowest_from_the_single_board_api() -> None:
