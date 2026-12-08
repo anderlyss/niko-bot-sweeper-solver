@@ -132,6 +132,10 @@ CYAN_MAX_RED: Final = 125
 DIGIT_MIN_PIXELS: Final = 8
 DIAMOND_MIN_CYAN_PIXELS: Final = 8
 DIAMOND_MIN_CYAN_TO_GOLD_RATIO: Final = 0.5
+# The diamond glyph is centred in the cell (about 0.48 of the width at the 1.25x UI), while a
+# colour-coded number sits to its right. At 0.6 of the width the cyan component is still the
+# icon; a genuine digit's cyan component is further right and must not be mistaken for it.
+DIAMOND_ICON_MAX_CENTER_FRACTION: Final = 0.6
 WHOLE_FILL_FRACTION: Final = 0.35
 DIGIT_INTERIOR_MARGIN: Final = 2
 
@@ -644,8 +648,8 @@ def _observe_cell(
             confidence=round(fill_confidence, 4),
         )
 
-    adjacent_mines = _read_digit(tile, coord, warnings)
     reward = _read_reward(tile)
+    adjacent_mines = _read_digit(tile, coord, reward, warnings)
     confidence = fill_confidence if adjacent_mines is not None else fill_confidence * 0.5
     return LiveCellObservation(
         coord=coord,
@@ -656,7 +660,12 @@ def _observe_cell(
     )
 
 
-def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int | None:
+def _read_digit(
+    tile: np.ndarray,
+    coord: CellCoord,
+    reward: RewardType,
+    warnings: list[str],
+) -> int | None:
     height, width = tile.shape[0], tile.shape[1]
     top = DIGIT_INTERIOR_MARGIN
     bottom = max(top, height - DIGIT_INTERIOR_MARGIN)
@@ -666,37 +675,41 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
     if region.size == 0:
         return 0
 
+    # The live diamond is a large translucent cyan/white glyph centred in the cell. At the
+    # 1.25x UI it crosses the vertical midline, so its pixels land in the digit half and share
+    # the cyan family used for a blue/cyan 1. Remove only the icon component (and a one-pixel
+    # anti-alias fringe); a real digit to its right stays counted. Bags are unaffected because
+    # that icon is gold, not cyan.
+    icon_mask = _diamond_icon_mask(tile) if reward is RewardType.DIAMOND else None
+    region_icon = None if icon_mask is None else icon_mask[top:bottom, left:right]
+
     red, green, blue = region[..., 0], region[..., 1], region[..., 2]
-    blue_pixels = int(
-        np.count_nonzero(
-            (blue > BLUE_MIN_VALUE)
-            & ((blue - red) > BLUE_MIN_RED_EXCESS)
-            & ((blue - green) > BLUE_MIN_GREEN_EXCESS)
-        )
+    blue_pixels = _count_without(
+        (blue > BLUE_MIN_VALUE)
+        & ((blue - red) > BLUE_MIN_RED_EXCESS)
+        & ((blue - green) > BLUE_MIN_GREEN_EXCESS),
+        region_icon,
     )
     # The live digit 1 is often cyan-blue rather than the saturated blue used by the
     # synthetic tests; count the cyan/blue family as the same digit.
-    cyan_pixels = int(
-        np.count_nonzero(
-            (green > CYAN_DIGIT_MIN_GREEN)
-            & (blue > CYAN_DIGIT_MIN_BLUE)
-            & ((blue - red) > CYAN_DIGIT_MIN_BLUE_OVER_RED)
-            & ((green - red) > CYAN_DIGIT_MIN_GREEN_OVER_RED)
-            & (red < CYAN_DIGIT_MAX_RED)
-        )
+    cyan_pixels = _count_without(
+        (green > CYAN_DIGIT_MIN_GREEN)
+        & (blue > CYAN_DIGIT_MIN_BLUE)
+        & ((blue - red) > CYAN_DIGIT_MIN_BLUE_OVER_RED)
+        & ((green - red) > CYAN_DIGIT_MIN_GREEN_OVER_RED)
+        & (red < CYAN_DIGIT_MAX_RED),
+        region_icon,
     )
-    purple_pixels = int(
-        np.count_nonzero(
-            (red > PURPLE_MIN_RED)
-            & (blue > PURPLE_MIN_BLUE)
-            & ((blue - green) > PURPLE_MIN_BLUE_OVER_GREEN)
-            & ((red - green) > PURPLE_MIN_RED_OVER_GREEN)
-        )
+    purple_pixels = _count_without(
+        (red > PURPLE_MIN_RED)
+        & (blue > PURPLE_MIN_BLUE)
+        & ((blue - green) > PURPLE_MIN_BLUE_OVER_GREEN)
+        & ((red - green) > PURPLE_MIN_RED_OVER_GREEN),
+        region_icon,
     )
-    red_pixels = int(
-        np.count_nonzero(
-            (red > RED_MIN_RED) & ((red - green) > RED_MIN_RED_OVER_GREEN) & (blue < RED_MAX_BLUE)
-        )
+    red_pixels = _count_without(
+        (red > RED_MIN_RED) & ((red - green) > RED_MIN_RED_OVER_GREEN) & (blue < RED_MAX_BLUE),
+        region_icon,
     )
 
     whole_fill_pixels = int(tile.shape[0] * tile.shape[1] * WHOLE_FILL_FRACTION)
@@ -721,6 +734,61 @@ def _read_digit(tile: np.ndarray, coord: CellCoord, warnings: list[str]) -> int 
     if value != 0:
         warnings.append(f"cell ({coord.col}, {coord.row}): non-zero number {value}")
     return value
+
+
+def _count_without(mask: np.ndarray, excluded: np.ndarray | None) -> int:
+    """Count ``mask`` pixels, optionally excluding an already-restricted region."""
+    if excluded is None:
+        return int(np.count_nonzero(mask))
+    return int(np.count_nonzero(mask & ~excluded))
+
+
+def _diamond_icon_mask(tile: np.ndarray) -> np.ndarray | None:
+    """Return the pixels of the diamond reward glyph, or ``None`` when none is found.
+
+    The glyph is the largest cyan component whose centre lies in the reward/icon half of the
+    cell. The colour-coded number is drawn to the right, so its cyan component is excluded by
+    the centre test and remains available to the digit reader. The returned mask is dilated by
+    one pixel because the anti-aliased fringe around the glyph shares its colour but is not part
+    of the connected component.
+
+    Args:
+        tile: One opened cell as an ``HxWx3`` RGB array.
+
+    Returns:
+        A boolean ``HxW`` mask of the glyph, or ``None`` when the cell carries no cyan diamond
+        icon (for example a purple fallback diamond or a bag).
+    """
+    width = tile.shape[1]
+    red, green, blue = tile[..., 0], tile[..., 1], tile[..., 2]
+    icon_colour = (
+        (green > CYAN_MIN_GREEN)
+        & (blue > CYAN_MIN_BLUE)
+        & ((blue - red) > CYAN_MIN_BLUE_OVER_RED)
+        & ((green - red) > CYAN_MIN_GREEN_OVER_RED)
+        & (red < CYAN_MAX_RED)
+    )
+    labels, label_count = ndimage.label(icon_colour)
+    best_label = 0
+    best_area = 0
+    for label_id, slices in enumerate(ndimage.find_objects(labels), start=1):
+        if label_id > label_count or slices is None:
+            continue
+        area = int(np.count_nonzero(labels[slices] == label_id))
+        if area < DIAMOND_MIN_CYAN_PIXELS:
+            continue
+        left, right = int(slices[1].start), int(slices[1].stop)
+        center_x = (left + right - 1) / 2.0
+        if center_x > width * DIAMOND_ICON_MAX_CENTER_FRACTION:
+            continue
+        if area > best_area:
+            best_area = area
+            best_label = label_id
+    if best_label == 0:
+        return None
+    icon_mask: np.ndarray = labels == best_label
+    dilated: np.ndarray = ndimage.binary_dilation(icon_mask, iterations=1)
+    return dilated
 
 
 def _read_reward(tile: np.ndarray) -> RewardType:

@@ -30,6 +30,10 @@ CYAN = (45, 175, 225)
 # is a translucent light-blue/white rather than saturated cyan (measured from a live screenshot).
 HIGHLIGHT = (62, 69, 142)
 LIGHT_DIAMOND = (108, 128, 144)
+# Measured over the real highlighted diamond: the translucent glyph is this lighter blue, whose
+# blue-red gap is wide enough to pass the cyan digit test. A synthetic glyph must use it to
+# reproduce the "diamond read as 1" regression.
+HIGHLIGHT_DIAMOND = (89, 119, 143)
 CYAN_DIGIT = (60, 140, 240)
 PURPLE_DIGIT = (135, 55, 175)
 RED_DIGIT = (220, 50, 50)
@@ -73,13 +77,32 @@ def _draw_cell(
     if reward is RewardType.DIAMOND:
         # The live diamond glyph is muted over the blue/purple highlight and saturated cyan over
         # a green fill.
-        diamond_color = LIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+        diamond_color = HIGHLIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
         _draw_rect(image, (x + 18, y + 9), (10, 14), diamond_color)
     elif reward is RewardType.MONEY_BAG:
         _draw_rect(image, (x + 18, y + 9), (10, 14), GOLD)
     if digit:
         colour = {1: CYAN_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
         _draw_rect(image, (x + 34, y + 8), (12, 16), colour)
+
+
+def _draw_centered_diamond(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    fill: tuple[int, int, int],
+    digit: int = 0,
+) -> None:
+    # The live diamond glyph is centred and crosses the 60px midline (x = 30), unlike the bag
+    # icon which stays entirely on the left. The number, when present, is drawn to its right.
+    col, row = coord
+    x = CELL_X_ORIGINS[col]
+    y = CELL_Y_ORIGINS[row]
+    _draw_rect(image, (x, y), (CELL_WIDTH, CELL_HEIGHT), fill)
+    diamond_color = HIGHLIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+    _draw_rect(image, (x + 21, y + 8), (14, 16), diamond_color)
+    if digit:
+        colour = {1: CYAN_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
+        _draw_rect(image, (x + 40, y + 8), (12, 16), colour)
 
 
 def _make_live_image(opened: dict[tuple[int, int], OpenedCell]) -> np.ndarray:
@@ -265,6 +288,26 @@ def _scaled_icon_image(top: int) -> np.ndarray:
     return image
 
 
+def _draw_scaled_centered_diamond(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    top: int,
+    fill: tuple[int, int, int],
+    digit: int = 0,
+) -> None:
+    # Mirrors the real 1.25x glyph measured from the bug screenshot: x 26..44 of a 75px cell,
+    # i.e. it spans the vertical midline (x = 37) and leaks into the digit half. The number,
+    # when present, sits to its right.
+    col, row = coord
+    x, y = _scaled_origin(col, row, top)
+    _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), fill)
+    diamond_color = HIGHLIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+    _draw_rect(image, (x + 26, y + 10), (18, 18), diamond_color)
+    if digit:
+        colour = {1: CYAN_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
+        _draw_rect(image, (x + 50, y + 10), (14, 18), colour)
+
+
 def test_detects_highlighted_and_green_rewards_at_the_1_25x_scale() -> None:
     observation = detect_live_board(_scaled_icon_image(40))
 
@@ -291,6 +334,97 @@ def test_detects_the_1_25x_live_ui_scale() -> None:
     assert observation.scale == pytest.approx(1.25, abs=0.01)
     assert observation.bounds == (50, 40, 380, 380)
     assert sum(cell.opened for cell in observation.cells) == 3
+
+
+def test_highlighted_diamond_without_a_digit_reads_zero() -> None:
+    # Regression: a centred highlighted diamond has no number, but its cyan glyph crosses the
+    # midline and used to be counted as a digit 1.
+    image = _make_live_image({})
+    _draw_centered_diamond(image, (0, 0), HIGHLIGHT)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert diamond.adjacent_mines == 0
+
+
+def test_highlighted_diamond_without_a_digit_reads_zero_at_the_1_25x_scale() -> None:
+    image = _scaled_icon_image(40)
+    _draw_scaled_centered_diamond(image, (0, 0), 40, HIGHLIGHT)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert diamond.adjacent_mines == 0
+
+
+def test_highlighted_diamond_with_a_real_digit_one_reads_one() -> None:
+    image = _scaled_icon_image(40)
+    _draw_scaled_centered_diamond(image, (0, 0), 40, HIGHLIGHT, digit=1)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert diamond.adjacent_mines == 1
+
+
+def test_green_diamond_without_a_digit_reads_zero() -> None:
+    image = _make_live_image({})
+    _draw_centered_diamond(image, (0, 0), GREEN)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert diamond.adjacent_mines == 0
+
+
+@pytest.mark.parametrize("digit", [2, 3])
+def test_green_diamond_with_a_real_digit_two_or_three_reads_it(digit: int) -> None:
+    image = _make_live_image({})
+    _draw_centered_diamond(image, (0, 0), GREEN, digit=digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert diamond.adjacent_mines == digit
+
+
+def test_bag_digit_reading_is_unaffected_by_diamond_handling() -> None:
+    opened: dict[tuple[int, int], OpenedCell] = {
+        (0, 0): (RewardType.MONEY_BAG, 1),
+        (1, 0): (RewardType.MONEY_BAG, 2),
+        (2, 0): (RewardType.MONEY_BAG, 3),
+    }
+
+    observation = detect_live_board(_make_live_image(opened))
+
+    assert observation is not None
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    for (col, row), (reward, digit) in opened.items():
+        cell = by_coord[CellCoord(col=col, row=row)]
+        assert cell.opened
+        assert cell.reward is reward
+        assert cell.adjacent_mines == digit
 
 
 def _dark_scaled_image(

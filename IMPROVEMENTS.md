@@ -196,6 +196,12 @@ prioritized by the user later.
 - **Cell numbers are not OCR'd in final-board ingest.** The live solver uses colour-coded digit
   detection (blue 1, purple 2, red 3; no digit = 0) with manual correction. A cyan-tinted 1 can
   be read as 0, so template/OCR refinement is still needed; manual input is the fallback.
+- **Diamond+digit separation is only synthetically validated.** The live diamond glyph is
+  centred and can cross into the digit half, so the digit reader now removes the cyan glyph
+  component before counting (a no-digit diamond reads 0 without hiding real 1/2/3 digits). The
+  rule assumes a colour-coded number to the right of the glyph; no real screenshot with a
+  diamond *and* a digit has been captured yet. Confirm on a live diamond-with-number cell and
+  widen the position test if the layout differs.
 - **Player OCR is noisy on the calibrated crop.** Names are extracted only when evidence exists,
   but badge fragments and OCR substitutions still leak into some records. Treat `player` as
   low-trust until a review queue or a wider player crop is calibrated.
