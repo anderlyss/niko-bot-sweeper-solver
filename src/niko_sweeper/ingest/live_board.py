@@ -114,6 +114,20 @@ CYAN_DIGIT_MIN_BLUE_OVER_RED: Final = 40
 CYAN_DIGIT_MIN_GREEN_OVER_RED: Final = 20
 CYAN_DIGIT_MAX_RED: Final = 120
 
+# The digit glyph has a saturated dark core (blue 1 around (18, 86, 147), purple 2 around
+# (112, 18, 148), red 3 around (145, 18, 40)). The highlighted diamond is a translucent light
+# cyan around (66..112, 100..130, 137..145), so only the digit 1 core shares the cyan/blue
+# family with the icon. Its light anti-alias fringe touches the icon glyph, which merges both
+# into one cyan component; removing that component would delete the whole 1. The dark blue core
+# is outside the icon palette and outside the icon component, so counting it independently
+# recovers the 1 without treating the icon itself as a digit.
+DEEP_BLUE_MIN_BLUE: Final = 130
+DEEP_BLUE_MIN_BLUE_OVER_RED: Final = 90
+DEEP_BLUE_MIN_GREEN_OVER_RED: Final = 50
+DEEP_BLUE_MAX_RED: Final = 45
+DEEP_BLUE_MAX_GREEN: Final = 115
+DEEP_BLUE_MIN_BLUE_OVER_GREEN: Final = 25
+
 GOLD_MIN_RED: Final = 100
 GOLD_MIN_GREEN: Final = 80
 GOLD_MAX_BLUE: Final = 160
@@ -711,13 +725,29 @@ def _read_digit(
         (red > RED_MIN_RED) & ((red - green) > RED_MIN_RED_OVER_GREEN) & (blue < RED_MAX_BLUE),
         region_icon,
     )
+    # Counted without the icon exclusion: the diamond's translucent pixels never pass this
+    # saturated dark-blue test, while the merged digit-1 core does. See the constant comment.
+    deep_blue_pixels = int(
+        np.count_nonzero(
+            (blue > DEEP_BLUE_MIN_BLUE)
+            & ((blue - red) > DEEP_BLUE_MIN_BLUE_OVER_RED)
+            & ((green - red) > DEEP_BLUE_MIN_GREEN_OVER_RED)
+            & (red < DEEP_BLUE_MAX_RED)
+            & (green < DEEP_BLUE_MAX_GREEN)
+            & ((blue - green) > DEEP_BLUE_MIN_BLUE_OVER_GREEN)
+        )
+    )
 
     whole_fill_pixels = int(tile.shape[0] * tile.shape[1] * WHOLE_FILL_FRACTION)
     if blue_pixels >= whole_fill_pixels or red_pixels >= whole_fill_pixels:
         warnings.append(f"cell ({coord.col}, {coord.row}): whole blue/red fill, digit not guessed")
         return None
 
-    counts = {1: max(blue_pixels, cyan_pixels), 2: purple_pixels, 3: red_pixels}
+    counts = {
+        1: max(blue_pixels, cyan_pixels, deep_blue_pixels),
+        2: purple_pixels,
+        3: red_pixels,
+    }
     value = max(counts, key=lambda digit: counts[digit])
     count = counts[value]
     if count < DIGIT_MIN_PIXELS:

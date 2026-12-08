@@ -37,6 +37,12 @@ HIGHLIGHT_DIAMOND = (89, 119, 143)
 CYAN_DIGIT = (60, 140, 240)
 PURPLE_DIGIT = (135, 55, 175)
 RED_DIGIT = (220, 50, 50)
+# Measured saturated cores of the live digit glyphs. The 1 core is dark blue, close enough to the
+# translucent diamond's cyan family that its light fringe merges with the icon; 2 and 3 have their
+# own hue and never join the icon component.
+DEEP_BLUE_DIGIT = (18, 86, 147)
+PURPLE_DIGIT_CORE = (112, 18, 148)
+RED_DIGIT_CORE = (145, 18, 40)
 BLUE_BORDER = (88, 101, 242)
 BUTTON = (68, 69, 76)
 
@@ -103,6 +109,50 @@ def _draw_centered_diamond(
     if digit:
         colour = {1: CYAN_DIGIT, 2: PURPLE_DIGIT, 3: RED_DIGIT}[digit]
         _draw_rect(image, (x + 40, y + 8), (12, 16), colour)
+
+
+def _draw_digit_glyph(
+    image: np.ndarray,
+    position: tuple[int, int],
+    size: tuple[int, int],
+    digit: int,
+    fringe_colour: tuple[int, int, int],
+) -> None:
+    # The live 1 is drawn with a light fringe over the diamond and a saturated dark-blue core.
+    # Both parts must be present to reproduce the merged icon/digit component of the real UI.
+    x, y = position
+    width, height = size
+    if digit == 1:
+        _draw_rect(image, (x, y), (width, height), fringe_colour)
+        _draw_rect(image, (x + 1, y + 1), (width - 2, height - 2), DEEP_BLUE_DIGIT)
+        return
+    colour = PURPLE_DIGIT_CORE if digit == 2 else RED_DIGIT_CORE
+    _draw_rect(image, (x, y), (width, height), colour)
+
+
+def _draw_overlapping_diamond(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    fill: tuple[int, int, int],
+    digit: int = 0,
+) -> None:
+    # The digit is drawn over the diamond's right edge, matching the real 1.25x screenshot where
+    # the cyan fringe of the 1 merges into the icon component.
+    col, row = coord
+    x = CELL_X_ORIGINS[col]
+    y = CELL_Y_ORIGINS[row]
+    _draw_rect(image, (x, y), (CELL_WIDTH, CELL_HEIGHT), fill)
+    diamond_color = HIGHLIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+    _draw_rect(image, (x + 21, y + 8), (14, 16), diamond_color)
+    if digit:
+        _draw_digit_glyph(image, (x + 30, y + 8), (6, 16), digit, diamond_color)
+
+
+def _draw_bag_with_digit(image: np.ndarray, coord: tuple[int, int], digit: int) -> None:
+    _draw_cell(image, coord, GREEN, RewardType.MONEY_BAG)
+    x = CELL_X_ORIGINS[coord[0]]
+    y = CELL_Y_ORIGINS[coord[1]]
+    _draw_digit_glyph(image, (x + 34, y + 8), (12, 16), digit, CYAN)
 
 
 def _make_live_image(opened: dict[tuple[int, int], OpenedCell]) -> np.ndarray:
@@ -308,6 +358,43 @@ def _draw_scaled_centered_diamond(
         _draw_rect(image, (x + 50, y + 10), (14, 18), colour)
 
 
+def _draw_scaled_overlapping_diamond(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    top: int,
+    fill: tuple[int, int, int],
+    digit: int = 0,
+) -> None:
+    col, row = coord
+    x, y = _scaled_origin(col, row, top)
+    _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), fill)
+    diamond_color = HIGHLIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+    _draw_rect(image, (x + 26, y + 10), (18, 18), diamond_color)
+    if digit:
+        _draw_digit_glyph(image, (x + 37, y + 10), (7, 18), digit, diamond_color)
+
+
+def _draw_scaled_digit(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    top: int,
+    digit: int,
+) -> None:
+    col, row = coord
+    x, y = _scaled_origin(col, row, top)
+    _draw_digit_glyph(image, (x + 50, y + 10), (14, 18), digit, CYAN)
+
+
+def _draw_scaled_bag_with_digit(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    top: int,
+    digit: int,
+) -> None:
+    _draw_scaled_icon_cell(image, coord, top, GREEN, RewardType.MONEY_BAG)
+    _draw_scaled_digit(image, coord, top, digit)
+
+
 def test_detects_highlighted_and_green_rewards_at_the_1_25x_scale() -> None:
     observation = detect_live_board(_scaled_icon_image(40))
 
@@ -425,6 +512,90 @@ def test_bag_digit_reading_is_unaffected_by_diamond_handling() -> None:
         assert cell.opened
         assert cell.reward is reward
         assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [0, 1, 2, 3])
+def test_highlighted_diamond_reads_each_digit_at_the_reference_scale(digit: int) -> None:
+    image = _make_live_image({})
+    _draw_overlapping_diamond(image, (0, 0), HIGHLIGHT, digit=digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=0, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.DIAMOND
+    assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [0, 1, 2, 3])
+def test_highlighted_diamond_reads_each_digit_at_the_1_25x_scale(digit: int) -> None:
+    image = _scaled_icon_image(40)
+    _draw_scaled_overlapping_diamond(image, (0, 0), 40, HIGHLIGHT, digit=digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=0, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.DIAMOND
+    assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [0, 1, 2, 3])
+def test_green_diamond_reads_each_digit_at_the_reference_scale(digit: int) -> None:
+    image = _make_live_image({})
+    _draw_overlapping_diamond(image, (0, 0), GREEN, digit=digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=0, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.DIAMOND
+    assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [0, 1, 2, 3])
+def test_green_diamond_reads_each_digit_at_the_1_25x_scale(digit: int) -> None:
+    image = _scaled_icon_image(40)
+    _draw_scaled_overlapping_diamond(image, (0, 0), 40, GREEN, digit=digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=0, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.DIAMOND
+    assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [1, 2, 3])
+def test_bag_reads_each_digit_at_the_reference_scale(digit: int) -> None:
+    image = _make_live_image({})
+    _draw_bag_with_digit(image, (0, 0), digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=0, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.MONEY_BAG
+    assert cell.adjacent_mines == digit
+
+
+@pytest.mark.parametrize("digit", [1, 2, 3])
+def test_bag_reads_each_digit_at_the_1_25x_scale(digit: int) -> None:
+    image = _scaled_icon_image(40)
+    _draw_scaled_bag_with_digit(image, (2, 0), 40, digit)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    cell = {item.coord: item for item in observation.cells}[CellCoord(col=2, row=0)]
+    assert cell.opened
+    assert cell.reward is RewardType.MONEY_BAG
+    assert cell.adjacent_mines == digit
 
 
 def _dark_scaled_image(
