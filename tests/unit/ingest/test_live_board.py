@@ -26,6 +26,10 @@ HIDDEN = (68, 69, 76)
 GREEN = (28, 96, 67)
 GOLD = (154, 138, 101)
 CYAN = (45, 175, 225)
+# The 2026-12 UI marks the most recently opened cell with a blue/purple fill, and its diamond glyph
+# is a translucent light-blue/white rather than saturated cyan (measured from a live screenshot).
+HIGHLIGHT = (62, 69, 142)
+LIGHT_DIAMOND = (108, 128, 144)
 CYAN_DIGIT = (60, 140, 240)
 PURPLE_DIGIT = (135, 55, 175)
 RED_DIGIT = (220, 50, 50)
@@ -67,7 +71,10 @@ def _draw_cell(
     y = CELL_Y_ORIGINS[row]
     _draw_rect(image, (x, y), (CELL_WIDTH, CELL_HEIGHT), fill)
     if reward is RewardType.DIAMOND:
-        _draw_rect(image, (x + 18, y + 9), (10, 14), CYAN)
+        # The live diamond glyph is muted over the blue/purple highlight and saturated cyan over
+        # a green fill.
+        diamond_color = LIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+        _draw_rect(image, (x + 18, y + 9), (10, 14), diamond_color)
     elif reward is RewardType.MONEY_BAG:
         _draw_rect(image, (x + 18, y + 9), (10, 14), GOLD)
     if digit:
@@ -122,6 +129,23 @@ def test_detects_synthetic_live_board() -> None:
     assert hidden.adjacent_mines is None
     assert hidden.reward is None
     assert any("non-zero number" in warning for warning in observation.warnings)
+
+
+def test_detects_a_highlighted_diamond_cell_at_the_reference_scale() -> None:
+    # The most recently opened cell is filled blue/purple instead of green and carries the muted
+    # light-blue diamond glyph. It must still count as one opened cell and read as a diamond.
+    image = _make_live_image({})
+    _draw_cell(image, (0, 0), HIGHLIGHT, RewardType.DIAMOND)
+
+    observation = detect_live_board(image)
+
+    assert observation is not None
+    assert observation.bounds == (42, 96, 306, 368)
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    diamond = by_coord[CellCoord(col=0, row=0)]
+    assert diamond.opened
+    assert diamond.reward is RewardType.DIAMOND
+    assert sum(cell.opened for cell in observation.cells) == 1
 
 
 def test_to_board_round_trip_preserves_opened_and_hidden_cells() -> None:
@@ -206,6 +230,58 @@ def _scaled_image(tops: tuple[int, ...]) -> np.ndarray:
     for top in tops:
         _draw_scaled_board(image, top, {(0, 6), (0, 5), (1, 5)})
     return image
+
+
+def _draw_scaled_icon_cell(
+    image: np.ndarray,
+    coord: tuple[int, int],
+    top: int,
+    fill: tuple[int, int, int],
+    reward: RewardType,
+) -> None:
+    col, row = coord
+    x, y = _scaled_origin(col, row, top)
+    _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), fill)
+    if reward is RewardType.MONEY_BAG:
+        colour = GOLD
+    else:
+        colour = LIGHT_DIAMOND if fill == HIGHLIGHT else CYAN
+    icon_x = x + SCALED_CELL_WIDTH * 3 // 10
+    icon_y = y + SCALED_CELL_HEIGHT * 3 // 10
+    _draw_rect(image, (icon_x, icon_y), (13, 18), colour)
+
+
+def _scaled_icon_image(top: int) -> np.ndarray:
+    width = SCALED_ORIGIN_X + (BOARD_COLS - 1) * SCALED_PITCH_X + SCALED_CELL_WIDTH + 50
+    height = top + (BOARD_ROWS - 1) * SCALED_PITCH_Y + SCALED_CELL_HEIGHT + 50
+    image = np.full((height, width, 3), BACKGROUND, dtype=np.uint8)
+    for row in range(BOARD_ROWS):
+        for col in range(BOARD_COLS):
+            x, y = _scaled_origin(col, row, top)
+            _draw_rect(image, (x, y), (SCALED_CELL_WIDTH, SCALED_CELL_HEIGHT), HIDDEN)
+    _draw_scaled_icon_cell(image, (0, 0), top, HIGHLIGHT, RewardType.DIAMOND)
+    _draw_scaled_icon_cell(image, (1, 0), top, GREEN, RewardType.DIAMOND)
+    _draw_scaled_icon_cell(image, (2, 0), top, GREEN, RewardType.MONEY_BAG)
+    return image
+
+
+def test_detects_highlighted_and_green_rewards_at_the_1_25x_scale() -> None:
+    observation = detect_live_board(_scaled_icon_image(40))
+
+    assert observation is not None
+    assert observation.scale == pytest.approx(1.25, abs=0.01)
+    assert observation.bounds == (50, 40, 380, 380)
+    by_coord = {cell.coord: cell for cell in observation.cells}
+    highlighted = by_coord[CellCoord(col=0, row=0)]
+    assert highlighted.opened
+    assert highlighted.reward is RewardType.DIAMOND
+    green_diamond = by_coord[CellCoord(col=1, row=0)]
+    assert green_diamond.opened
+    assert green_diamond.reward is RewardType.DIAMOND
+    green_bag = by_coord[CellCoord(col=2, row=0)]
+    assert green_bag.opened
+    assert green_bag.reward is RewardType.MONEY_BAG
+    assert sum(cell.opened for cell in observation.cells) == 3
 
 
 def test_detects_the_1_25x_live_ui_scale() -> None:

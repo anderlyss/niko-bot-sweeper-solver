@@ -59,6 +59,7 @@ def test_parse_header_classifies_keywords(text: str, reason: IngestEndReason) ->
         ("Wallet: 53,718 (+28,718)", 53718, 28718, 25000),
         ("Wallet: 1 234 (-5 678)", 1234, -5678, 6912),
         ("Wallet: 1.234 (-5.678)", 1234, -5678, 6912),
+        ("Wallet: 2,3O8 (-1,2OO)", 2308, -1200, 3508),
         ("Wallet: １２３４（－５６７８）", 1234, -5678, 6912),  # noqa: RUF001
     ],
 )
@@ -82,6 +83,7 @@ def test_parse_wallet_reads_two_numbers(text: str, balance: int, net: int, bet: 
         "Wallet: 25,000 (-1,000) (+2,000)",
         "Wallet: 50 (-10)",
         "Wallet: 40,000 (+1,000)",
+        "Wallet: OO (-1,000)",
     ],
 )
 def test_parse_wallet_rejects_unsupported_or_unrelated_numbers(text: str) -> None:
@@ -100,6 +102,10 @@ def test_parse_wallet_rejects_unsupported_or_unrelated_numbers(text: str) -> Non
         ("Bet: 99 | Current Reward: 47", None, 47),
         ("Bet: 100 | Current Reward: -2", 100, None),
         ("Bet: 30001 | Current Reward: 1", None, 1),
+        ("Bet: 500 | Current Reward: 6OO", 500, 600),
+        ("Bet: 1O0 | Current Reward: 47", 100, 47),
+        ("Bet: 1,0O0 | Current Reward: 6OO", 1000, 600),
+        ("Bet: 1 000 | Current Reward: 6 000", 1000, 6000),
     ],
 )
 def test_parse_bet_reward_reads_labeled_amounts(
@@ -119,6 +125,27 @@ def test_parse_bet_reward_reads_labeled_amounts(
 def test_parse_bet_reward_rejects_text_without_both_amounts(text: str) -> None:
     parsed = parse_bet_reward(text)
     assert parsed is None or (parsed.bet is None and parsed.reward is None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bet: OO",
+        "Current Reward: OO",
+        "Bet: OO | Current Reward: OO",
+    ],
+)
+def test_parse_bet_reward_rejects_a_bare_oo_amount(text: str) -> None:
+    parsed = parse_bet_reward(text)
+    assert parsed is None or (parsed.bet is None and parsed.reward is None)
+
+
+def test_parse_bet_reward_rejects_a_bare_oo_reward_without_touching_the_bet() -> None:
+    parsed = parse_bet_reward("Bet: 500 | Current Reward: OO")
+
+    assert parsed is not None
+    assert parsed.bet == 500
+    assert parsed.reward is None
 
 
 def test_bet_reward_crop_scales_with_the_ui() -> None:

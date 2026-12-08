@@ -69,6 +69,11 @@ _FULLWIDTH = str.maketrans(
         "\u3000": " ",
     }
 )
+# OCR frequently renders ``0`` as ``O``/``o`` inside numeric fields. Fix only a whole numeric
+# token that already contains a real digit, bounded away from identifiers, so labels and words
+# stay untouched and a bare ``OO`` never becomes ``0``.
+_AMOUNT_TOKEN = re.compile(r"(?<![A-Za-z0-9])[0-9Oo]+(?:[.,][0-9Oo]+)*(?![A-Za-z0-9])")
+_OCR_ZERO = str.maketrans({"O": "0", "o": "0"})
 
 
 class IngestEndReason(StrEnum):
@@ -223,7 +228,7 @@ def parse_wallet(
     if token is None:
         return None
 
-    numbers = _NUMBER.findall(normalized[token.start() :])
+    numbers = _NUMBER.findall(_normalize_amount_letters(normalized[token.start() :]))
     if len(numbers) != WALLET_NUMBER_COUNT:
         return None
 
@@ -298,7 +303,7 @@ def _labeled_amount(
         return None
     start = match.end()
     end = other.start() if other is not None and other.start() > start else len(text)
-    number = _NUMBER.search(text[start:end])
+    number = _NUMBER.search(_normalize_amount_letters(text[start:end]))
     if number is None:
         return None
     try:
@@ -310,6 +315,23 @@ def _labeled_amount(
     if maximum is not None and value > maximum:
         return None
     return value
+
+
+def _normalize_amount_letters(text: str) -> str:
+    """Turn OCR ``O``/``o`` glyphs into ``0`` inside a label-bounded numeric token.
+
+    Only a token that already contains a real digit is rewritten, and the token must stand
+    alone (not touch other letters or digits), so ``6OO`` becomes ``600`` while labels such as
+    ``Reward`` and a bare ``OO`` are left unchanged and later rejected by the number parser.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if not any(character.isdigit() for character in token):
+            return token
+        return token.translate(_OCR_ZERO)
+
+    return _AMOUNT_TOKEN.sub(_replace, text)
 
 
 def infer_end_reason(

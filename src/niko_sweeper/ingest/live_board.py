@@ -90,6 +90,16 @@ DIM_GREEN_MIN_VALUE: Final = 45
 BLUE_MIN_VALUE: Final = 170
 BLUE_MIN_RED_EXCESS: Final = 100
 BLUE_MIN_GREEN_EXCESS: Final = 80
+# The most recently opened cell keeps a blue/purple highlight fill, observed as (62, 69, 142)
+# on the 2026-12 UI. It is much darker than the saturated blue border (88, 101, 242), so it needs
+# its own range; without it the highlighted cell contributes no component and the whole board
+# fails the complete 4x7 requirement.
+HIGHLIGHT_MIN_BLUE: Final = 115
+HIGHLIGHT_MAX_BLUE: Final = 185
+HIGHLIGHT_MAX_RED: Final = 115
+HIGHLIGHT_MAX_GREEN: Final = 115
+HIGHLIGHT_MIN_BLUE_OVER_RED: Final = 45
+HIGHLIGHT_MIN_BLUE_OVER_GREEN: Final = 45
 PURPLE_MIN_RED: Final = 80
 PURPLE_MIN_BLUE: Final = 120
 PURPLE_MIN_BLUE_OVER_GREEN: Final = 30
@@ -109,11 +119,15 @@ GOLD_MIN_GREEN: Final = 80
 GOLD_MAX_BLUE: Final = 160
 GOLD_MIN_RED_OVER_BLUE: Final = 15
 GOLD_MIN_GREEN_OVER_BLUE: Final = 5
+# The live diamond glyph is a translucent light-blue/white icon, not the saturated cyan used by
+# the synthetic fixtures. Over the highlight fill it appears around (89, 119, 143)..(112, 130,
+# 144), so red is allowed up to 125 and the channel excesses are lower. Gold bags stay excluded by
+# the blue floor.
 CYAN_MIN_GREEN: Final = 90
 CYAN_MIN_BLUE: Final = 110
-CYAN_MIN_BLUE_OVER_RED: Final = 40
-CYAN_MIN_GREEN_OVER_RED: Final = 30
-CYAN_MAX_RED: Final = 90
+CYAN_MIN_BLUE_OVER_RED: Final = 25
+CYAN_MIN_GREEN_OVER_RED: Final = 10
+CYAN_MAX_RED: Final = 125
 
 DIGIT_MIN_PIXELS: Final = 8
 DIAMOND_MIN_CYAN_PIXELS: Final = 8
@@ -416,7 +430,19 @@ def _blue_mask(rgb: np.ndarray) -> np.ndarray:
         & ((blue - red) > BLUE_MIN_RED_EXCESS)
         & ((blue - green) > BLUE_MIN_GREEN_EXCESS)
     )
-    return blue_fill
+    # A just-opened cell is highlighted with a blue/purple fill instead of green. Treat it as an
+    # opened fill so it still contributes one cell component. The range excludes the brighter
+    # blue border and the dark neutral/background, so it cannot invent a cell on its own.
+    highlight_fill: np.ndarray = (
+        (blue >= HIGHLIGHT_MIN_BLUE)
+        & (blue <= HIGHLIGHT_MAX_BLUE)
+        & (red <= HIGHLIGHT_MAX_RED)
+        & (green <= HIGHLIGHT_MAX_GREEN)
+        & ((blue - red) >= HIGHLIGHT_MIN_BLUE_OVER_RED)
+        & ((blue - green) >= HIGHLIGHT_MIN_BLUE_OVER_GREEN)
+    )
+    combined: np.ndarray = blue_fill | highlight_fill
+    return combined
 
 
 def _candidate_components(labels: np.ndarray, label_count: int) -> list[_CellComponent]:
