@@ -441,6 +441,10 @@ Sub-stages:
   1.25x scales, selects the lowest board, ignores its own painted board, OCRs Bet/Current Reward,
   auto-solves off the UI thread with backpressure, and positions right/left/clamped. Exit
   restores the main window.
+- **6H — Live strategy selector.** Add a Solver dropdown for H8-aware 200/1,000 and H8 EV
+  200/1,000, make the selected strategy drive manual solve, auto-solve, and the overlay, and
+  show it in the overlay. H8 EV is the one-step `H6EVAction` value, not a POMDP; the default
+  stays H8-aware 200 - implemented.
 
 **Status:** 6A/6B implemented: PySide6 shell, navigation, themes, AppContext/DB wiring, Import
 with preview/background ingest/job history, Review queue with source frame and editable board +
@@ -461,7 +465,11 @@ target is model-derived, not a guarantee, and the session log is manual. 6G impl
 isolated `ui/live_scan.py` (Qt-free selection/geometry) and `ui/live_overlay.py` (frameless
 always-on-top overlay plus one background scan worker) reuse the live-board detector and
 `analyze_live_board`; multi-board and 1.25x detection were added without changing the
-single-board API, and the Bet/Current Reward OCR parser is conservative.
+single-board API, and the Bet/Current Reward OCR parser is conservative. 6H implemented: a
+typed `LiveStrategy` selector (default H8-aware 200) drives manual solve, auto-solve, and the
+overlay; H8 EV uses the one-step `H6EVAction` formula and the all-8 reward config, with a
+highest-survival fallback when bet or current reward is missing; the overlay shows the selected
+strategy and applies it on entry.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

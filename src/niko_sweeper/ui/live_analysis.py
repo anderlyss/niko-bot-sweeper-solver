@@ -19,6 +19,7 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from enum import StrEnum
 from time import perf_counter
 from typing import Final, Literal, Protocol, TypeGuard
 
@@ -27,7 +28,6 @@ from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.belief import (
     DEFAULT_H8_EDGE_LAMBDA,
-    DEFAULT_MCMC_SAMPLES,
     DEFAULT_PROBABILITY_PRIOR_STRENGTH,
     H8MCMCSampler,
     MineSample,
@@ -51,6 +51,62 @@ DEFAULT_LIVE_MCMC_THINNING: Final = 5
 DEFAULT_LIVE_MCMC_CHAINS: Final = 4
 DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA: Final = DEFAULT_H8_EDGE_LAMBDA
 _MAJORITY_PROBABILITY = 0.5
+
+
+class LiveStrategy(StrEnum):
+    """One of the four tested live click/cash-out strategies.
+
+    The ``H8_AWARE_*`` variants click the hidden cell with the lowest smoothed H8 mine
+    probability. The ``H8_EV_*`` variants evaluate every hidden click with the same one-step
+    value as :class:`~niko_sweeper.simulator.strategy.H6EVAction`::
+
+        survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus
+
+    and choose the highest, using the all-8 fitted reward model. ``H8 EV`` is still one-step
+    lookahead, not a POMDP and not a guarantee. The particle count is the post-thinning sample
+    budget handed to the H8 sampler.
+    """
+
+    H8_AWARE_200 = "h8_aware_200"
+    H8_AWARE_1000 = "h8_aware_1000"
+    H8_EV_200 = "h8_ev_200"
+    H8_EV_1000 = "h8_ev_1000"
+
+    @property
+    def label(self) -> str:
+        """Return the human-readable dropdown label."""
+        return _STRATEGY_LABELS[self]
+
+    @property
+    def sample_count(self) -> int:
+        """Return the particle budget for this strategy."""
+        return _STRATEGY_SAMPLE_COUNTS[self]
+
+    @property
+    def uses_ev(self) -> bool:
+        """Return whether this strategy chooses the click by one-step expected value."""
+        return self in (LiveStrategy.H8_EV_200, LiveStrategy.H8_EV_1000)
+
+
+_STRATEGY_LABELS: Final[dict[LiveStrategy, str]] = {
+    LiveStrategy.H8_AWARE_200: "H8-aware (200 particles)",
+    LiveStrategy.H8_AWARE_1000: "H8-aware (1,000 particles)",
+    LiveStrategy.H8_EV_200: "H8 EV (200 particles)",
+    LiveStrategy.H8_EV_1000: "H8 EV (1,000 particles)",
+}
+_STRATEGY_SAMPLE_COUNTS: Final[dict[LiveStrategy, int]] = {
+    LiveStrategy.H8_AWARE_200: 200,
+    LiveStrategy.H8_AWARE_1000: 1000,
+    LiveStrategy.H8_EV_200: 200,
+    LiveStrategy.H8_EV_1000: 1000,
+}
+DEFAULT_LIVE_STRATEGY: Final = LiveStrategy.H8_AWARE_200
+LIVE_STRATEGIES: Final[tuple[LiveStrategy, ...]] = (
+    LiveStrategy.H8_AWARE_200,
+    LiveStrategy.H8_AWARE_1000,
+    LiveStrategy.H8_EV_200,
+    LiveStrategy.H8_EV_1000,
+)
 
 AnalysisMethod = Literal["h8_mcmc", "exact_fallback"]
 
@@ -90,7 +146,8 @@ class LiveAnalysis:
     orientation only; the full probabilities are authoritative.
 
     ``method`` is ``"h8_mcmc"`` when the MCMC sampler produced particles and
-    ``"exact_fallback"`` when the exact visible-number solver was used instead.
+    ``"exact_fallback"`` when the exact visible-number solver was used instead. ``strategy`` is
+    the live strategy that produced the click and the cash-out hint.
     """
 
     probabilities: dict[CellCoord, float]
@@ -103,6 +160,7 @@ class LiveAnalysis:
     sample_count: int
     perfect_probability: float = 0.0
     cashout: CashOutHint | None = None
+    strategy: LiveStrategy = DEFAULT_LIVE_STRATEGY
 
     @property
     def hidden_count(self) -> int:
@@ -118,18 +176,75 @@ def _hidden_coords(board: Board) -> tuple[CellCoord, ...]:
     return tuple(cell.coord for cell in board.cells if cell.state is CellState.HIDDEN)
 
 
-def _perfect_clear_probability(
+def _perfect_clear_counts(
     samples: Sequence[MineSample],
     hidden: tuple[CellCoord, ...],
-    best: CellCoord,
-) -> float:
+) -> dict[CellCoord, int]:
+    """Count the particles where each cell is the only remaining hidden safe cell."""
+    counts = dict.fromkeys(hidden, 0)
     if not samples:
-        return 0.0
+        return counts
     hidden_set = frozenset(hidden)
-    perfect_clears = sum(
-        best not in sample.mines and len(hidden_set - sample.mines) == 1 for sample in samples
-    )
-    return perfect_clears / len(samples)
+    for sample in samples:
+        safe = hidden_set - sample.mines
+        if len(safe) == 1:
+            counts[next(iter(safe))] += 1
+    return counts
+
+
+def _select_click(  # noqa: PLR0913 - explicit analysis inputs
+    strategy: LiveStrategy,
+    probabilities: dict[CellCoord, float],
+    hidden: tuple[CellCoord, ...],
+    samples: Sequence[MineSample],
+    *,
+    bet: Decimal | None,
+    current_reward: Decimal | None,
+    reward_config: RewardPayoutConfig,
+    fallback: tuple[CellCoord, float] | None = None,
+) -> tuple[CellCoord, float, float]:
+    """Return the recommended click with its survival and perfect-clear probabilities.
+
+    H8-aware strategies pick the lowest smoothed mine probability. H8 EV strategies compare
+    every click with the one-step H6EVAction value. When the money inputs are missing, EV cannot
+    price the click, so it falls back to the highest survival (lowest mine probability) without
+    inventing an amount. With no particles, the perfect-clear chance is zero. ``fallback`` lets
+    the exact solver supply its own best click when particles are unavailable.
+    """
+    if fallback is not None:
+        aware_click, aware_survival = fallback
+    else:
+        aware_click = min(hidden, key=lambda coord: (probabilities[coord], coord.index))
+        aware_survival = 1.0 - probabilities[aware_click]
+    perfect_counts = _perfect_clear_counts(samples, hidden)
+    sample_total = len(samples)
+
+    def perfect_probability(coord: CellCoord) -> float:
+        return 0.0 if sample_total == 0 else perfect_counts[coord] / sample_total
+
+    def survival(coord: CellCoord) -> float:
+        return 1.0 - probabilities[coord]
+
+    if not strategy.uses_ev:
+        return aware_click, aware_survival, perfect_probability(aware_click)
+    if not _is_positive_money(bet) or not _is_positive_money(current_reward):
+        return aware_click, aware_survival, perfect_probability(aware_click)
+
+    mean_reward = reward_config.to_reward_model(bet).mean_safe_reward
+    perfect_bonus = reward_config.perfect_clear_bonus(bet)
+    best_click = hidden[0]
+    best_key: tuple[Decimal, int, float, int] | None = None
+    for coord in hidden:
+        probability = probabilities[coord]
+        value = (
+            Decimal(str(max(0.0, min(1.0, survival(coord))))) * (current_reward + mean_reward)
+            + Decimal(str(perfect_probability(coord))) * perfect_bonus
+        )
+        key = (value, perfect_counts[coord], -probability, -coord.index)
+        if best_key is None or key > best_key:
+            best_key = key
+            best_click = coord
+    return best_click, survival(best_click), perfect_probability(best_click)
 
 
 def cash_out_hint(
@@ -182,7 +297,8 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
     bet: Decimal | None = None,
     current_reward: Decimal | None = None,
     mine_prior: tuple[float, float] = DEFAULT_LIVE_MINE_PRIOR,
-    sample_count: int = DEFAULT_MCMC_SAMPLES,
+    strategy: LiveStrategy = DEFAULT_LIVE_STRATEGY,
+    sample_count: int | None = None,
     burn_in: int = DEFAULT_LIVE_MCMC_BURN_IN,
     thinning: int = DEFAULT_LIVE_MCMC_THINNING,
     chains: int = DEFAULT_LIVE_MCMC_CHAINS,
@@ -200,7 +316,10 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         current_reward: Optional positive accumulated reward used only for the cash-out hint.
         mine_prior: ``P(8)`` and ``P(9)`` for the exact fallback; defaults to the current live
             rule, which is exactly 8 mines. The H8 sampler itself always uses eight mines.
-        sample_count: Post-thinning MCMC samples requested.
+        strategy: Live click/cash-out strategy. Its particle budget is used unless
+            ``sample_count`` is supplied explicitly.
+        sample_count: Optional post-thinning MCMC sample override for tests and callers that
+            need a fixed budget; when ``None`` the strategy's particle count is used.
         burn_in: MCMC steps discarded per chain.
         thinning: Keep every k-th post-burn-in state.
         chains: Independent MCMC chains.
@@ -232,10 +351,11 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
             method="exact_fallback",
             elapsed_ms=(perf_counter() - started) * 1000.0,
             sample_count=0,
+            strategy=strategy,
         )
 
     active_sampler = sampler or H8MCMCSampler(
-        sample_count=sample_count,
+        sample_count=strategy.sample_count if sample_count is None else sample_count,
         burn_in=burn_in,
         thinning=thinning,
         chains=chains,
@@ -245,19 +365,16 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
     samples = active_sampler.sample(board)
 
     probabilities: dict[CellCoord, float]
-    best_click: CellCoord | None
-    best_survival: float | None
-    perfect_probability = 0.0
+    method: AnalysisMethod
+    sample_count_used: int
+    exact_fallback: tuple[CellCoord, float] | None = None
     if samples:
         probabilities = smoothed_mine_probabilities(
             samples,
             hidden,
             probability_prior_strength,
         )
-        best_click = min(hidden, key=lambda coord: (probabilities[coord], coord.index))
-        best_survival = 1.0 - probabilities[best_click]
-        perfect_probability = _perfect_clear_probability(samples, hidden, best_click)
-        method: AnalysisMethod = "h8_mcmc"
+        method = "h8_mcmc"
         sample_count_used = len(samples)
     else:
         result = solve(
@@ -268,10 +385,21 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
             )
         )
         probabilities = dict(result.probabilities)
-        best_click = result.best_click
-        best_survival = result.best_click_survival
         method = "exact_fallback"
         sample_count_used = 0
+        if result.best_click is not None and result.best_click_survival is not None:
+            exact_fallback = (result.best_click, result.best_click_survival)
+
+    best_click, best_survival, perfect_probability = _select_click(
+        strategy,
+        probabilities,
+        hidden,
+        samples,
+        bet=bet,
+        current_reward=current_reward,
+        reward_config=reward_config,
+        fallback=exact_fallback,
+    )
 
     safe_count = sum(
         1 for probability in probabilities.values() if probability < _MAJORITY_PROBABILITY
@@ -286,6 +414,7 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         elapsed_ms=(perf_counter() - started) * 1000.0,
         sample_count=sample_count_used,
         perfect_probability=perfect_probability,
+        strategy=strategy,
     )
     hint = cash_out_hint(
         bet=bet,
@@ -306,9 +435,12 @@ __all__ = [
     "DEFAULT_LIVE_REWARD_CONFIG",
     "DEFAULT_LIVE_SEED",
     "DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA",
+    "DEFAULT_LIVE_STRATEGY",
+    "LIVE_STRATEGIES",
     "AnalysisMethod",
     "CashOutHint",
     "LiveAnalysis",
+    "LiveStrategy",
     "analyze_live_board",
     "cash_out_hint",
 ]

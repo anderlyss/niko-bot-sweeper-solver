@@ -12,7 +12,14 @@ from pytestqt.qtbot import QtBot
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_STRATEGY,
+    LIVE_STRATEGIES,
+    LiveAnalysis,
+    LiveStrategy,
+)
 from niko_sweeper.ui.live_session import LIVE_SESSION_FILENAME, LiveSessionAction
+from niko_sweeper.ui.screens import solver as solver_module
 from niko_sweeper.ui.screens.session import SessionScreen
 from niko_sweeper.ui.screens.solver import AUTO_SOLVE_DELAY_MS, SolverScreen
 
@@ -613,3 +620,78 @@ def test_solve_does_not_change_the_result_table_height(
     screen.solve_current()
 
     assert screen.results_table.height() == before
+
+
+def _select_strategy(screen: SolverScreen, strategy: LiveStrategy) -> None:
+    index = screen.strategy_combo.findData(strategy)
+    assert index >= 0
+    screen.strategy_combo.setCurrentIndex(index)
+
+
+def test_strategy_dropdown_lists_four_labels_and_defaults_to_h8_aware_200(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+
+    labels = [
+        screen.strategy_combo.itemText(index) for index in range(screen.strategy_combo.count())
+    ]
+
+    assert labels == [strategy.label for strategy in LIVE_STRATEGIES]
+    assert screen.selected_strategy is DEFAULT_LIVE_STRATEGY
+
+
+def test_strategy_selection_drives_manual_solve(
+    app_context: AppContext,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    seen: list[LiveStrategy] = []
+
+    def fake_analyze(
+        _board: Board,
+        *,
+        bet: Decimal | None = None,
+        current_reward: Decimal | None = None,
+        strategy: LiveStrategy = DEFAULT_LIVE_STRATEGY,
+    ) -> LiveAnalysis:
+        seen.append(strategy)
+        return LiveAnalysis(
+            probabilities={},
+            best_click=None,
+            best_survival=None,
+            safe_count=0,
+            mine_count=0,
+            method="h8_mcmc",
+            elapsed_ms=1.0,
+            sample_count=strategy.sample_count,
+            strategy=strategy,
+        )
+
+    monkeypatch.setattr(solver_module, "analyze_live_board", fake_analyze)
+    screen.board_editor.set_board(_board_with_zeroes())
+    _select_strategy(screen, LiveStrategy.H8_EV_1000)
+
+    screen.solve_current()
+
+    assert seen == [LiveStrategy.H8_EV_1000]
+    assert screen.result is not None
+    assert screen.result.strategy is LiveStrategy.H8_EV_1000
+
+
+def test_live_button_emits_the_selected_strategy(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    screen = SolverScreen(app_context)
+    qtbot.addWidget(screen)
+    _select_strategy(screen, LiveStrategy.H8_EV_200)
+
+    with qtbot.waitSignal(screen.liveModeRequested) as blocker:
+        screen.live_button.click()
+
+    assert blocker.args == [LiveStrategy.H8_EV_200]

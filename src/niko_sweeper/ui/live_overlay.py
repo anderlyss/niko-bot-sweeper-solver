@@ -28,7 +28,12 @@ from PySide6.QtWidgets import (
 )
 
 from niko_sweeper.ingest.live_board import detect_live_boards
-from niko_sweeper.ui.live_analysis import LiveAnalysis, analyze_live_board
+from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_STRATEGY,
+    LiveAnalysis,
+    LiveStrategy,
+    analyze_live_board,
+)
 from niko_sweeper.ui.live_scan import (
     Analyzer,
     BetRewardReader,
@@ -99,7 +104,7 @@ class LiveScanSignals(QObject):
 class LiveScanWorker(QRunnable):
     """Run one capture-to-analysis scan in the Qt thread pool."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - explicit scan dependencies
         self,
         frame: CapturedScreen,
         overlay_rect: Rect,
@@ -107,6 +112,7 @@ class LiveScanWorker(QRunnable):
         detector: Detector,
         bet_reward_reader: BetRewardReader,
         analyzer: Analyzer,
+        strategy: LiveStrategy,
     ) -> None:
         super().__init__()
         self._frame = frame
@@ -114,6 +120,7 @@ class LiveScanWorker(QRunnable):
         self._detector = detector
         self._bet_reward_reader = bet_reward_reader
         self._analyzer = analyzer
+        self._strategy = strategy
         self.signals = LiveScanSignals()
         self.setAutoDelete(False)
 
@@ -129,6 +136,7 @@ class LiveScanWorker(QRunnable):
                 detector=self._detector,
                 bet_reward_reader=self._bet_reward_reader,
                 analyzer=self._analyzer,
+                strategy=self._strategy,
             )
         except Exception as exc:  # reported to the overlay; never silently swallowed
             self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -148,6 +156,7 @@ class LiveOverlay(QWidget):
         detector: Detector = detect_live_boards,
         bet_reward_reader: BetRewardReader = default_bet_reward_reader,
         analyzer: Analyzer = analyze_live_board,
+        strategy: LiveStrategy = DEFAULT_LIVE_STRATEGY,
         scan_interval_ms: int = SCAN_INTERVAL_MS,
         parent: QWidget | None = None,
     ) -> None:
@@ -161,6 +170,7 @@ class LiveOverlay(QWidget):
         self._detector = detector
         self._bet_reward_reader = bet_reward_reader
         self._analyzer = analyzer
+        self._strategy = strategy
         self._worker: LiveScanWorker | None = None
         self._analysis: LiveAnalysis | None = None
         self._stopped = True
@@ -183,6 +193,16 @@ class LiveOverlay(QWidget):
         """Return the analysis currently displayed, if any."""
         return self._analysis
 
+    @property
+    def strategy(self) -> LiveStrategy:
+        """Return the strategy used for the next scan."""
+        return self._strategy
+
+    def set_strategy(self, strategy: LiveStrategy) -> None:
+        """Select the strategy for subsequent scans and show it in the header."""
+        self._strategy = strategy
+        self.strategy_label.setText(strategy.label)
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
@@ -192,6 +212,9 @@ class LiveOverlay(QWidget):
         title = QLabel("Live solver")
         title.setObjectName("SectionTitle")
         header.addWidget(title)
+        self.strategy_label = QLabel(self._strategy.label)
+        self.strategy_label.setProperty("tone", "muted")
+        header.addWidget(self.strategy_label)
         header.addStretch(1)
         self.side_label = QLabel("")
         self.side_label.setProperty("tone", "muted")
@@ -299,6 +322,7 @@ class LiveOverlay(QWidget):
             detector=self._detector,
             bet_reward_reader=self._bet_reward_reader,
             analyzer=self._analyzer,
+            strategy=self._strategy,
         )
         worker.signals.finished.connect(self._on_scan_finished)
         worker.signals.failed.connect(self._on_scan_failed)

@@ -11,7 +11,12 @@ from niko_sweeper.domain.board import CellCoord, all_coords
 from niko_sweeper.domain.enums import RewardType
 from niko_sweeper.ingest.live_board import LiveBoardObservation, LiveCellObservation
 from niko_sweeper.ingest.ocr import BetRewardInfo
-from niko_sweeper.ui.live_analysis import CashOutHint, LiveAnalysis
+from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_STRATEGY,
+    CashOutHint,
+    LiveAnalysis,
+    LiveStrategy,
+)
 from niko_sweeper.ui.live_overlay import WINDOW_OPACITY, LiveOverlay
 from niko_sweeper.ui.live_scan import CapturedScreen
 
@@ -117,6 +122,8 @@ def test_overlay_is_transparent_frameless_and_on_top(qtbot: QtBot) -> None:
     assert overlay.board_editor.read_only is True
     assert overlay.board_editor.blank_zero is True
     assert overlay.board_editor.cell_aspect == pytest.approx(0.55)
+    assert overlay.strategy is DEFAULT_LIVE_STRATEGY
+    assert overlay.strategy_label.text() == DEFAULT_LIVE_STRATEGY.label
 
 
 def test_overlay_enters_searching_state_and_later_solves(qtbot: QtBot) -> None:
@@ -174,3 +181,31 @@ def test_overlay_reports_a_scan_failure_without_stale_board(qtbot: QtBot) -> Non
     )
     assert overlay.status_label.property("tone") == "error"
     assert overlay.board_editor.board() is None
+
+
+def test_overlay_scans_with_the_selected_strategy_and_updates_it(qtbot: QtBot) -> None:
+    seen: list[LiveStrategy | None] = []
+    boards = [_observation(opened_zero=True)]
+
+    def analyzer(_board, **kwargs):
+        seen.append(kwargs.get("strategy"))
+        return _analysis()
+
+    overlay = _make_overlay(boards=boards, analyzer=analyzer)
+    qtbot.addWidget(overlay)
+    overlay.set_strategy(LiveStrategy.H8_EV_1000)
+    overlay.show()
+    overlay.start_scanning()
+
+    qtbot.waitUntil(lambda: bool(seen), timeout=5_000)
+    assert seen[0] is LiveStrategy.H8_EV_1000
+    assert overlay.strategy_label.text() == LiveStrategy.H8_EV_1000.label
+
+    overlay.stop_scanning()
+    seen.clear()
+    overlay.set_strategy(LiveStrategy.H8_AWARE_1000)
+    overlay.start_scanning()
+
+    qtbot.waitUntil(lambda: bool(seen), timeout=5_000)
+    assert seen[0] is LiveStrategy.H8_AWARE_1000
+    overlay.stop_scanning()

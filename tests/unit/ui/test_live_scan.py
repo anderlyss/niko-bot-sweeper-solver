@@ -9,7 +9,7 @@ from niko_sweeper.domain.board import all_coords
 from niko_sweeper.ingest.live_board import LiveBoardObservation, LiveCellObservation
 from niko_sweeper.ingest.ocr import BetRewardInfo
 from niko_sweeper.solver import SolverError
-from niko_sweeper.ui.live_analysis import LiveAnalysis
+from niko_sweeper.ui.live_analysis import LiveAnalysis, LiveStrategy
 from niko_sweeper.ui.live_scan import (
     CapturedScreen,
     compute_overlay_position,
@@ -244,3 +244,22 @@ def test_captured_screen_rejects_non_rgb(bad_shape: tuple[int, ...]) -> None:
             screen_geometry=(0.0, 0.0, 10.0, 10.0),
             available_geometry=(0.0, 0.0, 10.0, 10.0),
         )
+
+
+def test_scan_forwards_the_strategy_to_the_analyzer() -> None:
+    seen: list[LiveStrategy | None] = []
+
+    def analyzer(_board: object, *, strategy: LiveStrategy | None = None, **_kwargs: object):
+        seen.append(strategy)
+        return _analysis()
+
+    scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image, _ignore: [_observation(10, 5)],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=analyzer,
+        strategy=LiveStrategy.H8_EV_200,
+    )
+
+    assert seen == [LiveStrategy.H8_EV_200]

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_analysis import DEFAULT_LIVE_STRATEGY, LiveStrategy
 from niko_sweeper.ui.live_overlay import LiveOverlay
 from niko_sweeper.ui.preferences import UserPreferences
 from niko_sweeper.ui.screens.analytics import AnalyticsScreen
@@ -164,15 +165,20 @@ class MainWindow(QMainWindow):
         """Return the lazily created live overlay, if live mode has been entered."""
         return self._live_overlay
 
-    def enter_live_mode(self) -> None:
+    def enter_live_mode(self, strategy: LiveStrategy | None = None) -> None:
         """Hide the main window and show the always-on-top live overlay.
 
-        The overlay is created once and reused. Hiding the main window keeps its state and makes
-        the room for the small overlay; it is not destroyed.
+        The overlay is created once and reused. Its strategy is refreshed on every entry, so a
+        selection made after a previous live session is applied. Hiding the main window keeps its
+        state and makes the room for the small overlay; it is not destroyed.
+
+        Args:
+            strategy: Live strategy for overlay scans; defaults to H8-aware 200.
         """
         if self._live_overlay is None:
             self._live_overlay = self._overlay_factory()
             self._live_overlay.exitRequested.connect(self.exit_live_mode)
+        self._live_overlay.set_strategy(strategy or DEFAULT_LIVE_STRATEGY)
         self.hide()
         self._live_overlay.show()
         self._live_overlay.start_scanning()

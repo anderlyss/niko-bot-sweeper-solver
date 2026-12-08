@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from niko_sweeper.ui.app_context import AppContext
+from niko_sweeper.ui.live_analysis import LiveStrategy
 from niko_sweeper.ui.live_overlay import LiveOverlay
 from niko_sweeper.ui.main_window import NAVIGATION, MainWindow
 from niko_sweeper.ui.screens.review import ReviewScreen
@@ -93,3 +94,36 @@ def test_live_mode_hides_and_restores_the_main_window(
     assert overlay.isVisible() is False
     assert solver.auto_solve_checkbox.isChecked() is True
     assert solver.board_editor.board() == board
+
+
+def test_live_mode_passes_and_updates_the_solver_strategy(
+    app_context: AppContext,
+    qtbot: QtBot,
+) -> None:
+    overlay = LiveOverlay(capture=lambda: None, scan_interval_ms=50)
+    qtbot.addWidget(overlay)
+    window = MainWindow(app_context, overlay_factory=lambda: overlay)
+    qtbot.addWidget(window)
+    window.show()
+
+    solver = window.screens["solver"]
+    assert isinstance(solver, SolverScreen)
+    index = solver.strategy_combo.findData(LiveStrategy.H8_EV_1000)
+    assert index >= 0
+    solver.strategy_combo.setCurrentIndex(index)
+
+    solver.live_button.click()
+
+    assert overlay.strategy is LiveStrategy.H8_EV_1000
+
+    overlay.exit_button.click()
+    assert window.isVisible() is True
+
+    index = solver.strategy_combo.findData(LiveStrategy.H8_AWARE_1000)
+    assert index >= 0
+    solver.strategy_combo.setCurrentIndex(index)
+    solver.live_button.click()
+
+    assert window.isVisible() is False
+    assert overlay.strategy is LiveStrategy.H8_AWARE_1000
+    overlay.exit_button.click()

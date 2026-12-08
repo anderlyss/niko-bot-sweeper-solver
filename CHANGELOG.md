@@ -4,6 +4,15 @@
 
 ### Added
 
+- A **Strategy** dropdown on the Solver with the four tested live variants: H8-aware 200
+  (default), H8-aware 1,000, H8 EV 200, and H8 EV 1,000. H8 EV chooses the click with the
+  highest one-step `survival * (current_reward + mean_safe_reward) +
+  perfect_probability * perfect_bonus` and recommends cash-out when the current reward is at
+  least that value. It uses the all-8 reward config and is one-step lookahead, not a POMDP.
+  Without a positive bet and current reward it falls back to the highest-survival click without
+  inventing money. The selected strategy drives manual solve, auto-solve, and the live overlay;
+  the overlay shows its name and applies the selection on entry.
+
 - **Live solver mode**: the Solver screen can hide the main window and open a compact frameless
   always-on-top overlay at 60% opacity. It captures the active screen, detects every 4×7 board at
   the reference and 1.25x UI scales, selects the lowest board, ignores its own painted board,
@@ -15,6 +24,9 @@
 
 ### Changed
 
+- `analyze_live_board` now takes a typed `LiveStrategy` whose particle count is the default
+  sample budget; an explicit `sample_count` still overrides it for tests and callers. The H8
+  sampler target itself is unchanged.
 - Live Solver now defaults to the H8-aware MCMC belief: `H8MCMCSampler` with 200 samples,
   burn-in 500, thinning 5, four chains, and soft mine-edge λ=0.48 (refit on the 2026-12-08
   sample; λ=0.45 is kept as `H8_LEGACY_EDGE_LAMBDA`). MCMC results are labelled

@@ -35,8 +35,11 @@ from niko_sweeper.ingest.live_board import LiveBoardObservation, detect_live_boa
 from niko_sweeper.solver import SolverError
 from niko_sweeper.ui.app_context import AppContext
 from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_STRATEGY,
+    LIVE_STRATEGIES,
     CashOutHint,
     LiveAnalysis,
+    LiveStrategy,
     analyze_live_board,
     cash_out_hint,
 )
@@ -211,10 +214,11 @@ class SolverScreen(QWidget):
     reported in labels instead of dialogs so the screen stays usable with a bad screenshot.
 
     Signals:
-        liveModeRequested: Emitted when the user asks for the always-on-top live overlay.
+        liveModeRequested: Emitted with the selected :class:`LiveStrategy` when the user asks
+            for the always-on-top live overlay.
     """
 
-    liveModeRequested = Signal()
+    liveModeRequested = Signal(object)
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -235,6 +239,24 @@ class SolverScreen(QWidget):
     def observation(self) -> LiveBoardObservation | None:
         """Return the most recent successful detection, if any."""
         return self._observation
+
+    @property
+    def selected_strategy(self) -> LiveStrategy:
+        """Return the live strategy currently selected in the dropdown."""
+        value = self.strategy_combo.currentData()
+        if isinstance(value, LiveStrategy):
+            return value
+        try:
+            return LiveStrategy(value)
+        except (TypeError, ValueError):
+            return DEFAULT_LIVE_STRATEGY
+
+    def _request_live_mode(self) -> None:
+        self.liveModeRequested.emit(self.selected_strategy)
+
+    def _on_strategy_changed(self, _index: int) -> None:
+        self._clear_result("Strategy changed. Solve again.")
+        self._schedule_auto_solve()
 
     @property
     def result(self) -> LiveAnalysis | None:
@@ -305,13 +327,25 @@ class SolverScreen(QWidget):
         self.clear_button = QPushButton("Clear")
         self.clear_button.clicked.connect(self.clear)
         toolbar.addWidget(self.clear_button)
+        toolbar.addWidget(QLabel("Strategy"))
+        self.strategy_combo = QComboBox()
+        for strategy in LIVE_STRATEGIES:
+            self.strategy_combo.addItem(strategy.label, strategy)
+        default_index = self.strategy_combo.findData(DEFAULT_LIVE_STRATEGY)
+        self.strategy_combo.setCurrentIndex(max(0, default_index))
+        self.strategy_combo.setToolTip(
+            "Click selection for manual solve and the live overlay. H8 EV compares the "
+            "one-step expected value of each click against cashing out; it is not a POMDP."
+        )
+        self.strategy_combo.currentIndexChanged.connect(self._on_strategy_changed)
+        toolbar.addWidget(self.strategy_combo)
         self.live_button = QPushButton("Enter live solver mode")
         self.live_button.setObjectName("PrimaryButton")
         self.live_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.live_button.setToolTip(
             "Hide this window and scan the screen with a small always-on-top overlay."
         )
-        self.live_button.clicked.connect(self.liveModeRequested.emit)
+        self.live_button.clicked.connect(self._request_live_mode)
         toolbar.addWidget(self.live_button)
         self.auto_solve_checkbox = QCheckBox("Auto-solve")
         self.auto_solve_checkbox.setToolTip(
@@ -709,6 +743,7 @@ class SolverScreen(QWidget):
                 board,
                 bet=bet,
                 current_reward=reward,
+                strategy=self.selected_strategy,
             )
         except (SolverError, ValueError) as exc:
             self._clear_result()

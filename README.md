@@ -35,6 +35,12 @@ H8-aware 200-particle belief and the all-8 payout; the legacy H6 belief remains 
 
 - **Live solver overlay mode**: hide the main window and use a compact 60%-opaque always-on-top
   panel that scans the screen, picks the lowest board, OCRs Bet/Current Reward, and auto-solves.
+- The live Solver has a **Strategy** dropdown: H8-aware 200 (default), H8-aware 1,000, H8 EV
+  200, and H8 EV 1,000. H8-aware clicks the lowest smoothed mine probability; H8 EV picks the
+  click with the highest one-step
+  `survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus` and
+  recommends cash-out when the current reward is at least that value. EV is one-step, not a
+  POMDP. The selection drives manual solve, auto-solve, and the overlay, which shows its name.
 - Added the H8-aware MCMC belief and a paired `niko h8-pilot` benchmark for the 2026-12-07
   all-8 era. On 2,000 synthetic H8 boards at `(3,3)` with the all-8 payout, H8-aware 200/1,000
   and H8 EV 200/1,000 all have positive means with CIs above zero; the simpler H8-aware 200
@@ -245,6 +251,19 @@ The H8-aware 200-particle policy is the simplest positive all-8 candidate: all f
 variants were positive with CIs above zero at `(3,3)`, and the 1,000-particle and EV variants
 were not significantly better. The 1,000-particle policy is about 2.35× slower.
 
+The live Solver now exposes all four as a **Strategy** dropdown. **H8-aware** clicks the lowest
+smoothed mine probability. **H8 EV** evaluates every hidden click with the same one-step value
+as `H6EVAction`:
+
+```
+survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus
+```
+
+and chooses the highest, recommending cash-out when the current reward is at least that value.
+It uses the all-8 reward config and is one-step lookahead, not a POMDP. Without a positive bet
+and current reward it falls back to the highest-survival click without inventing money. The
+default remains H8-aware 200; the selection also drives the live overlay.
+
 The legacy H6-aware v2/200 policy remains available for historical boards:
 
 - one H6 MCMC particle set per decision;
@@ -267,6 +286,10 @@ from the 2,000-game positive-cell follow-up.*
   boards and tests.
 - Exact-8 live rule; the exact visible-number fallback uses `mine_count=8`. MCMC results are
   labelled `H8 MCMC`, fallback results `Exact fallback`.
+- A **Strategy** dropdown selects H8-aware 200 (default), H8-aware 1,000, H8 EV 200, or H8 EV
+  1,000. H8 EV is one-step expected value (click vs cash-out), not a POMDP; without a positive
+  bet and current reward it falls back to the highest-survival click. The selected strategy
+  drives manual solve, auto-solve, and the overlay, which shows its name.
 - All-8 payout model (`NEW_ERA_ALL8_REWARD_CONFIG`) for probabilities and cash-out hints; the
   legacy 1.18 fit and all-9 new-era config remain available.
 - Safe/bomb percentages, best-click highlight, debounced auto-solve, and manual number correction.

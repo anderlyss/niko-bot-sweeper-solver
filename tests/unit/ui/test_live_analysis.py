@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
 
@@ -16,6 +17,7 @@ from niko_sweeper.simulator.types import (
     GeneratorConfig,
     GeneratorHypothesis,
 )
+from niko_sweeper.ui import live_analysis as live_analysis_module
 from niko_sweeper.ui.live_analysis import (
     DEFAULT_LIVE_MCMC_BURN_IN,
     DEFAULT_LIVE_MCMC_CHAINS,
@@ -24,6 +26,9 @@ from niko_sweeper.ui.live_analysis import (
     DEFAULT_LIVE_MINE_PRIOR,
     DEFAULT_LIVE_REWARD_CONFIG,
     DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA,
+    DEFAULT_LIVE_STRATEGY,
+    LIVE_STRATEGIES,
+    LiveStrategy,
     analyze_live_board,
     cash_out_hint,
 )
@@ -72,6 +77,53 @@ class _RecordingSampler:
     ) -> tuple[H8MCMCSample, ...]:
         self.boards.append(board)
         return ()
+
+
+@dataclass(frozen=True)
+class _FakeSample:
+    mines: frozenset[CellCoord]
+
+
+class _FixedSampler:
+    def __init__(self, samples: tuple[_FakeSample, ...]) -> None:
+        self._samples = samples
+
+    def sample(
+        self,
+        _board: Board,
+        _rng: random.Random | None = None,
+    ) -> tuple[_FakeSample, ...]:
+        return self._samples
+
+
+def _strategy_board() -> Board:
+    hidden = {(0, 0), (1, 0), (2, 0)}
+    cells = []
+    for coord in all_coords():
+        if (coord.col, coord.row) in hidden:
+            cells.append(Cell(coord=coord, state=CellState.HIDDEN))
+        else:
+            cells.append(
+                Cell(
+                    coord=coord,
+                    state=CellState.REVEALED,
+                    adjacent_mines=0,
+                    reward=RewardType.MONEY_BAG,
+                )
+            )
+    return Board(cells=tuple(cells))
+
+
+def _strategy_samples() -> tuple[_FakeSample, ...]:
+    a = CellCoord(col=0, row=0)
+    b = CellCoord(col=1, row=0)
+    c = CellCoord(col=2, row=0)
+    return (
+        _FakeSample(frozenset({b})),
+        _FakeSample(frozenset({b})),
+        _FakeSample(frozenset({c})),
+        _FakeSample(frozenset({a, c})),
+    )
 
 
 def test_live_rules_use_exactly_eight_mines() -> None:
@@ -302,3 +354,108 @@ def test_live_analysis_matches_simulated_h8_policy() -> None:
     assert live.best_click == simulated_click
     assert live.cashout is not None
     assert live.cashout.recommend_cash_out is simulated_cash
+
+
+def test_live_strategies_expose_labels_particles_and_default() -> None:
+    assert DEFAULT_LIVE_STRATEGY is LiveStrategy.H8_AWARE_200
+    assert LIVE_STRATEGIES == (
+        LiveStrategy.H8_AWARE_200,
+        LiveStrategy.H8_AWARE_1000,
+        LiveStrategy.H8_EV_200,
+        LiveStrategy.H8_EV_1000,
+    )
+    assert [strategy.label for strategy in LIVE_STRATEGIES] == [
+        "H8-aware (200 particles)",
+        "H8-aware (1,000 particles)",
+        "H8 EV (200 particles)",
+        "H8 EV (1,000 particles)",
+    ]
+    assert [strategy.sample_count for strategy in LIVE_STRATEGIES] == [200, 1000, 200, 1000]
+    assert [strategy.uses_ev for strategy in LIVE_STRATEGIES] == [False, False, True, True]
+
+
+def test_strategy_particle_count_reaches_the_default_sampler(monkeypatch) -> None:
+    seen: list[int] = []
+
+    class RecordingSampler:
+        def __init__(self, **kwargs: object) -> None:
+            seen.append(cast(int, kwargs["sample_count"]))
+
+        def sample(self, _board: Board, _rng: random.Random | None = None):
+            return ()
+
+    monkeypatch.setattr(live_analysis_module, "H8MCMCSampler", RecordingSampler)
+    board = _board_with_zeroes()
+
+    analyze_live_board(board, strategy=LiveStrategy.H8_EV_1000)
+    analyze_live_board(board, strategy=LiveStrategy.H8_AWARE_1000, sample_count=7)
+    analyze_live_board(board)
+
+    assert seen == [1000, 7, 200]
+
+
+def test_h8_ev_clicks_for_one_step_value_not_the_safest_cell() -> None:
+    board = _strategy_board()
+    sampler = cast(H8MCMCSampler, _FixedSampler(_strategy_samples()))
+    aware = analyze_live_board(
+        board,
+        sampler=sampler,
+        strategy=LiveStrategy.H8_AWARE_200,
+    )
+    ev = analyze_live_board(
+        board,
+        bet=Decimal("25000"),
+        current_reward=Decimal("1"),
+        sampler=sampler,
+        strategy=LiveStrategy.H8_EV_200,
+    )
+
+    assert aware.best_click == CellCoord(col=0, row=0)
+    assert ev.best_click == CellCoord(col=1, row=0)
+    assert aware.strategy is LiveStrategy.H8_AWARE_200
+    assert ev.strategy is LiveStrategy.H8_EV_200
+    assert ev.cashout is not None
+    assert ev.cashout.recommend_cash_out is False
+
+    rich = analyze_live_board(
+        board,
+        bet=Decimal("25000"),
+        current_reward=Decimal("1000000"),
+        sampler=sampler,
+        strategy=LiveStrategy.H8_EV_200,
+    )
+    assert rich.cashout is not None
+    assert rich.cashout.recommend_cash_out is True
+
+
+def test_h8_ev_without_current_reward_falls_back_to_highest_survival() -> None:
+    board = _strategy_board()
+    sampler = cast(H8MCMCSampler, _FixedSampler(_strategy_samples()))
+
+    ev = analyze_live_board(
+        board,
+        bet=Decimal("25000"),
+        current_reward=None,
+        sampler=sampler,
+        strategy=LiveStrategy.H8_EV_1000,
+    )
+
+    assert ev.best_click == CellCoord(col=0, row=0)
+    assert ev.strategy is LiveStrategy.H8_EV_1000
+    assert ev.cashout is None
+
+
+def test_h8_ev_without_a_bet_falls_back_to_highest_survival() -> None:
+    board = _strategy_board()
+    sampler = cast(H8MCMCSampler, _FixedSampler(_strategy_samples()))
+
+    ev = analyze_live_board(
+        board,
+        bet=None,
+        current_reward=Decimal("100"),
+        sampler=sampler,
+        strategy=LiveStrategy.H8_EV_200,
+    )
+
+    assert ev.best_click == CellCoord(col=0, row=0)
+    assert ev.cashout is None

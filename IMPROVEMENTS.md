@@ -323,6 +323,13 @@ prioritized by the user later.
   board get ignored by the self-detection guard until the window is moved.
 - **Live overlay board is render-only.** It does not offer the manual cell corrections of the
   Solver screen; an unreadable digit/reward must be fixed in the main Solver flow.
+- **Live strategy choice is session-only.** The Solver applies the selected H8-aware/EV strategy
+  to manual solve, auto-solve, and the overlay, but the choice is not persisted in preferences
+  and resets to H8-aware 200 on restart. The overlay only applies it at enter time because the
+  main window is hidden while live mode is active.
+- **H8 EV is one-step, not a POMDP.** It reuses the `H6EVAction` one-step formula and the all-8
+  reward fit; it does not plan over future clicks and can behave like the H8-aware click on
+  ordinary all-8 particles. Use it as a comparison, not a proven improvement.
 - **Original live detector scoring is heuristic.** Multi-board/scale detection groups
   cell-sized components into 4×7 bands; components inside the caller's overlay rectangle are
   dropped before grouping, but unusual skins, heavy overlap, or partial boards are still

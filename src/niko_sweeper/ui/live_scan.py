@@ -16,7 +16,7 @@ import numpy as np
 from niko_sweeper.ingest.live_board import LiveBoardObservation, detect_live_boards
 from niko_sweeper.ingest.ocr import BetRewardInfo, ocr_bet_reward
 from niko_sweeper.solver import SolverError
-from niko_sweeper.ui.live_analysis import LiveAnalysis, analyze_live_board
+from niko_sweeper.ui.live_analysis import LiveAnalysis, LiveStrategy, analyze_live_board
 
 Rect = tuple[float, float, float, float]
 """``(left, top, right, bottom)`` in logical or image-pixel coordinates."""
@@ -212,19 +212,21 @@ def default_bet_reward_reader(
     return ocr_bet_reward(image, observation.bounds, observation.scale)
 
 
-def scan_captured_frame(
+def scan_captured_frame(  # noqa: PLR0913 - explicit scan dependencies
     frame: CapturedScreen,
     overlay_rect: Rect,
     *,
     detector: Detector = detect_live_boards,
     bet_reward_reader: BetRewardReader = default_bet_reward_reader,
     analyzer: Analyzer = analyze_live_board,
+    strategy: LiveStrategy | None = None,
 ) -> LiveScanResult:
     """Detect, select, OCR, and solve one captured frame.
 
     This runs on a worker thread. Exceptions from detection or OCR propagate so the worker can
     report them as a scan failure; solver rejections are converted into a warning next to a
-    rendered board instead of a crash.
+    rendered board instead of a crash. When ``strategy`` is supplied it is forwarded to the
+    analyzer; leaving it ``None`` keeps the analyzer's own default.
     """
     ignore_rect = frame.global_rect_to_image(overlay_rect)
     boards = tuple(detector(frame.image, ignore_rect))
@@ -248,11 +250,19 @@ def scan_captured_frame(
     analysis: LiveAnalysis | None
     warning: str | None = None
     try:
-        analysis = analyzer(
-            board,
-            bet=None if bet is None else Decimal(bet),
-            current_reward=None if reward is None else Decimal(reward),
-        )
+        if strategy is None:
+            analysis = analyzer(
+                board,
+                bet=None if bet is None else Decimal(bet),
+                current_reward=None if reward is None else Decimal(reward),
+            )
+        else:
+            analysis = analyzer(
+                board,
+                bet=None if bet is None else Decimal(bet),
+                current_reward=None if reward is None else Decimal(reward),
+                strategy=strategy,
+            )
     except (SolverError, ValueError) as exc:
         analysis = None
         warning = f"Could not solve the detected board: {exc}"

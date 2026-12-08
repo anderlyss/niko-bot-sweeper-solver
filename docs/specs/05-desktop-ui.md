@@ -19,7 +19,9 @@ always-on-top overlay at 60% opacity that captures the active screen, detects ev
 at the reference and 1.25x UI scales, selects the lowest board, reads Bet/Current Reward with a
 conservative label parser, auto-solves in a single background worker with backpressure, and
 positions itself beside the board (right, then left, clamped). The main window is hidden, not
-destroyed, and restored on exit. Packaging is stage 7.
+destroyed, and restored on exit. 6H implemented: the Solver has a live strategy selector
+(H8-aware 200/1,000 and H8 EV 200/1,000) that drives manual solve, auto-solve, and the overlay,
+which shows the selected strategy and applies it on entry. Packaging is stage 7.
 
 ## Goals
 
@@ -62,6 +64,17 @@ and read analytics without touching a terminal. English UI. No network.
      3.9229, zero nine-mine bonus); the legacy 1.18 fit and all-9 new-era config remain
      available. If the sampler cannot seed a chain, fall back to the exact visible-number solver
      with `mine_count=8` and label the method `Exact fallback`. The method label is `H8 MCMC`.
+   - A compact **Strategy** dropdown selects one of four tested live variants: **H8-aware
+     (200 particles)** (the default), **H8-aware (1,000 particles)**, **H8 EV (200 particles)**,
+     and **H8 EV (1,000 particles)**. The particle count comes from the strategy unless a test
+     passes an explicit `sample_count` override. H8-aware clicks the hidden cell with the
+     lowest smoothed mine probability. H8 EV chooses the click with the highest one-step value
+     `survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus`
+     (the same formula as `H6EVAction`, using the all-8 reward config), and recommends cash-out
+     when the current reward is at least that value. EV is one-step lookahead, **not a POMDP**;
+     without a positive bet and current reward it falls back to the highest-survival click
+     without inventing money. The selection drives manual solve, auto-solve, and the live
+     overlay, which displays the strategy name and applies it on entry.
    - Paint compact `S xx%` (safe) and `B xx%` (bomb) lines on hidden cells and ring the best
      click. Percentages are approximate posterior estimates, not guarantees.
    - Sort the hidden-cell table by H8 mine probability and report the best survival, likely-safe
@@ -95,8 +108,9 @@ and read analytics without touching a terminal. English UI. No network.
       position rather than jumping. Detection, OCR, and solving run in one background worker at a
       time; ticks during a scan are dropped (backpressure) so the UI never freezes. The overlay
       paints opened/hidden cells, numbers (zero as no digit), bag/diamond glyphs, `S`/`B`
-      probabilities, the best-click ring, Bet and Current Reward (a dash when unreadable), method,
-      survival, safe/mine counts, and the cash-out hint. It positions to the right of the board
+      probabilities, the best-click ring, Bet and Current Reward (a dash when unreadable), the
+      selected strategy name, method, survival, safe/mine counts, and the cash-out hint. It
+      positions to the right of the board
       with a small gap, falls back to the left when the right edge would overflow, centres
       vertically, and clamps to the available screen geometry. **Exit live solver mode** closes
       the overlay and restores the main window.
