@@ -1045,6 +1045,150 @@ def h8_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     console.print(f"Report: {out / 'report.md'}")
 
 
+@app.command("first-click-h8-tournament")
+def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the interface
+    games: Annotated[
+        int,
+        typer.Option("--games", min=1, help="Screening games per cell per strategy."),
+    ] = 300,
+    finalist_games: Annotated[
+        int,
+        typer.Option("--finalist-games", min=1, help="Finalist games per cell per strategy."),
+    ] = 2_000,
+    finalists: Annotated[
+        int,
+        typer.Option("--finalists", min=1, max=28, help="Cells advanced to the full budget."),
+    ] = 6,
+    variants: Annotated[
+        str,
+        typer.Option("--variants", help="Exactly two comma-separated strategies."),
+    ] = "h8_aware_200,h8_ev_200",
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", min=1, help="Worker processes; default: all CPU cores."),
+    ] = None,
+    shards: Annotated[
+        int | None,
+        typer.Option("--shards", min=1, help="Shards per cell; default: worker count."),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_208,
+    bet: Annotated[
+        Decimal,
+        typer.Option("--bet", help="Fixed bet; default: 30000."),
+    ] = Decimal("30000"),
+    burn_in: Annotated[
+        int,
+        typer.Option("--burn-in", min=0, help="MCMC burn-in per chain."),
+    ] = 500,
+    thinning: Annotated[
+        int,
+        typer.Option("--thinning", min=1, help="Keep every k-th post-burn-in state."),
+    ] = 5,
+    chains: Annotated[
+        int,
+        typer.Option("--chains", min=1, help="Independent MCMC chains."),
+    ] = 4,
+    games_per_hour: Annotated[
+        int, typer.Option("--games-per-hour", min=1, help="Games played per hour.")
+    ] = 20,
+    soft_mine_edge_lambda: Annotated[
+        float,
+        typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
+    ] = 0.48,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Directory for results.json and report.md."),
+    ] = Path("data/reports/first_click_h8_2026-12-08"),
+) -> None:
+    """Tournament comparing all 28 first-click cells under the H8 generator."""
+    from niko_sweeper.analytics.first_click_h8 import (  # noqa: PLC0415
+        FirstClickH8Config,
+        default_workers,
+        result_to_dict,
+        result_to_markdown,
+        run_first_click_h8_tournament,
+    )
+    from niko_sweeper.analytics.new_era import (  # noqa: PLC0415
+        NEW_ERA_ALL8_REWARD_CONFIG,
+    )
+    from niko_sweeper.simulator.types import (  # noqa: PLC0415
+        GeneratorConfig,
+        GeneratorHypothesis,
+    )
+
+    parsed_variants = tuple(part.strip() for part in variants.split(",") if part.strip())
+    generator = GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H8,
+        mine_prior=(1.0, 0.0),
+        soft_mine_edge_lambda=soft_mine_edge_lambda,
+    )
+    resolved_workers = workers if workers is not None else default_workers()
+    resolved_shards = shards if shards is not None else resolved_workers
+    try:
+        config = FirstClickH8Config(
+            screening_games_per_cell=games,
+            finalist_games_per_cell=finalist_games,
+            finalist_count=finalists,
+            strategies=parsed_variants,
+            seed=seed,
+            workers=resolved_workers,
+            shards_per_cell=resolved_shards,
+            mcmc_burn_in=burn_in,
+            thinning=thinning,
+            chains=chains,
+            games_per_hour=games_per_hour,
+            soft_mine_edge_lambda=soft_mine_edge_lambda,
+        )
+        last_reported = {"screening": 0, "finalist": 0}
+
+        def progress(phase: str, completed: int, total: int) -> None:
+            interval = max(1, total // 8)
+            if completed == total or completed - last_reported[phase] >= interval:
+                last_reported[phase] = completed
+                console.print(f"Progress {phase} {completed}/{total} shards")
+
+        result = run_first_click_h8_tournament(
+            generator,
+            NEW_ERA_ALL8_REWARD_CONFIG,
+            bet,
+            config,
+            progress=progress,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        _fail(str(exc))
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(
+        json.dumps(result_to_dict(result), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(result_to_markdown(result), encoding="utf-8")
+
+    console.print(
+        f"H8 first-click tournament: {games} screening games/cell and "
+        f"{finalist_games} finalist games/cell; bet {bet}; lambda_edges="
+        f"{soft_mine_edge_lambda}; {resolved_workers} workers; "
+        f"{result.total_elapsed_s:.1f} s."
+    )
+    table = Table(title="Selected finalists")
+    table.add_column("Rank")
+    table.add_column("Cell")
+    table.add_column("Kind")
+    table.add_column("Rank mean", justify="right")
+    table.add_column("Worst mean", justify="right")
+    for rank, cell in enumerate(result.finalists, start=1):
+        table.add_row(
+            str(rank),
+            cell.name,
+            cell.kind,
+            f"{cell.ranking_mean:,.2f}",
+            f"{cell.worst_strategy_mean:,.2f}",
+        )
+    console.print(table)
+    console.print(f"Results: {out / 'results.json'}")
+    console.print(f"Report: {out / 'report.md'}")
+
+
 @app.command()
 def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public interface
     jsonl: JsonlOption = None,
