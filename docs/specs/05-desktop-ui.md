@@ -156,7 +156,7 @@ and read analytics without touching a terminal. English UI. No network.
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
      `preferences.games_per_hour`, and the delta versus the H8-aware 200-particle all-8 target
-     (`+4,423.21/game` at first click `(3,3)`, 25,000 bet, and 20 games/hour; model-derived and
+     (`+6,375.37/game` at first click `(3,3)`, 30,000 bet, and 20 games/hour; model-derived and
      in-sample).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call

@@ -29,11 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
-# H8-aware 200-particle benchmark on 2,000 paired all-8 boards at first click (3,3), bet 25,000,
-# 20 games/hour (data/reports/strategy_h8_2026-12-08/results.json). Model-derived and in-sample;
-# the Session screen labels it as such. Refit with the current edge lambda 0.48; the historical
-# lambda-0.45 value (+4,704.31) remains in data/reports/strategy_h8_2026-12-07/.
-TARGET_MEAN_NET = Decimal("4423.2070112731222200")
+# H8-aware 200-particle benchmark on 2,000 finalist games per cell at first click (3,3), bet
+# 30,000, 20 games/hour (data/reports/first_click_h8_2026-12-08/results.json). Model-derived and
+# in-sample; the Session screen labels it as such. Uses the current edge lambda 0.48.
+TARGET_MEAN_NET = Decimal("6375.3740156525633160")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")
 BET_MAX = Decimal("30000")

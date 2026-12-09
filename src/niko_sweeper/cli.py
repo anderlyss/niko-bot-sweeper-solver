@@ -902,8 +902,8 @@ def h8_pilot(  # noqa: PLR0913, PLR0915, PLR0917 - CLI options are the public in
     seed: Annotated[int, typer.Option("--seed", help="Base random seed.")] = 20_261_207,
     bet: Annotated[
         Decimal,
-        typer.Option("--bet", help="Fixed bet; default: 25000."),
-    ] = Decimal("25000"),
+        typer.Option("--bet", help="Fixed bet; default: 30000."),
+    ] = Decimal("30000"),
     first_click: Annotated[
         str,
         typer.Option("--first-click", help="First click as COL,ROW; default: 3,3."),

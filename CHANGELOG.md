@@ -1,35 +1,13 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- The live overlay now reuses the previous H8 analysis for an identical visible board, Bet,
-  Current Reward, and strategy instead of re-running the MCMC solve on every idle scan. The
-  single-entry, thread-safe cache keeps capture, detection, and OCR live (the board, amounts,
-  and position still refresh), marks reused results `(cached)` in the status, distinguishes
-  unreadable (`None`) amounts from numeric ones, and is cleared on enter/exit and strategy
-  changes.
-
-- The live overlay has an **Auto-position** checkbox, checked by default. While checked it keeps
-  snapping beside the detected board and stays attached; unchecking it stops automatic
-  repositioning so the frameless window can be dragged by its header or background. Scanning,
-  solving, strategy display, and the self-detection ignore rectangle keep working while the
-  overlay is moved manually, and re-checking resumes auto-placement on the next detected board.
-
-### Fixed
-
-- Live overlay mode no longer retains one full-screen scan frame per tick. With
-  `QRunnable.setAutoDelete(False)`, PySide keeps the worker wrapper and its `CapturedScreen`
-  image alive, so a 1920×1080 capture leaked about 5.9 MiB per scan (~5 MiB/s at the 1.2 s
-  interval). `LiveScanWorker.dispose()` now explicitly deletes the runnable after the final
-  signal is delivered, releasing the frame and signals. The overlay, strategies, self-exclusion,
-  and scanning behavior are unchanged.
-
 ## 0.3.0 — 2026-12-08
 
 ### Added
 
+- **H8 first-click tournament at a 30,000 bet.** All 28 individual cells were screened with
+  300 games per cell for H8-aware 200 and H8 EV 200; the six finalists were re-run with 2,000
+  games per cell per strategy. `(3,3)` won both finalist tables: H8-aware 200 +6,375.37/game and
+  H8 EV 200 +6,908.82/game. The Session target now uses the 30,000 H8-aware 200 result.
 - A **Strategy** dropdown on the Solver with the four tested live variants: H8-aware 200
   (default), H8-aware 1,000, H8 EV 200, and H8 EV 1,000. H8 EV chooses the click with the
   highest one-step `survival * (current_reward + mean_safe_reward) +
@@ -38,37 +16,43 @@
   Without a positive bet and current reward it falls back to the highest-survival click without
   inventing money. The selected strategy drives manual solve, auto-solve, and the live overlay;
   the overlay shows its name and applies the selection on entry.
-
 - **Live solver mode**: the Solver screen can hide the main window and open a compact frameless
-  always-on-top overlay at 60% opacity. It captures the active screen, detects every 4×7 board at
-  the reference and 1.25x UI scales, selects the lowest board, ignores its own painted board,
+  always-on-top overlay at 60% opacity. It captures the active screen, detects every 4x7 board
+  at the reference and 1.25x UI scales, selects the lowest board, ignores its own painted board,
   conservatively OCRs the Bet/Current Reward text, and auto-solves in one background worker with
   backpressure. The overlay positions right, falls back left, and clamps to the screen; a
-  "Searching for board…" state clears stale board/probabilities/amounts. Exiting restores the
-  main window. `ingest.live_board` gained multi-board and scale-aware detection while keeping the
-  single-board API.
+  "Searching for board..." state clears stale board/probabilities/amounts. Exiting restores the
+  main window.
+- An **Auto-position** checkbox, checked by default. Unchecking it stops snapping so the
+  frameless overlay can be dragged by its header or background while scanning/solving continues;
+  re-checking resumes auto-placement on the next detected board.
+- A single-entry **live analysis cache**. Identical visible board, Bet, Current Reward, and
+  strategy reuse the previous H8 solve; capture/detection/OCR still refresh the board, amounts,
+  and position, and the status marks the reused result `(cached)`.
 
 ### Changed
 
+- The current benchmarks and examples use a **30,000 bet** instead of the historical 25,000.
+  `niko h8-pilot` and `niko first-click-h8-tournament` default to 30,000; historical 25k
+  artifacts remain local provenance.
 - `analyze_live_board` now takes a typed `LiveStrategy` whose particle count is the default
   sample budget; an explicit `sample_count` still overrides it for tests and callers. The H8
   sampler target itself is unchanged.
-- Live Solver now defaults to the H8-aware MCMC belief: `H8MCMCSampler` with 200 samples,
-  burn-in 500, thinning 5, four chains, and soft mine-edge λ=0.48 (refit on the 2026-12-08
-  sample; λ=0.45 is kept as `H8_LEGACY_EDGE_LAMBDA`). MCMC results are labelled
-  `H8 MCMC`; the exact visible-number fallback remains at `mine_count=8` and is labelled
-  `Exact fallback`. The legacy H6 sampler and old payout configs stay available for historical
-  boards and tests.
-- Live Solver now uses the all-8 payout model (`NEW_ERA_ALL8_REWARD_CONFIG`, diamond multiplier
-  3.9229, zero nine-mine bonus) for probabilities and cash-out hints. The legacy 1.18 fit and
-  all-9 new-era config remain available.
-- Live Solver assumes exactly 8 mines per round, matching the 2026-12-07 game change.
-  Historical recordings and stored games still support both 8 and 9.
-- Session target is now the H8-aware 200-particle all-8 benchmark at λ=0.48: `+4,423.21/game`
-  at first click `(3,3)` (95% CI +3,528.01…+5,379.10), 25,000 bet, 20 games/hour. The historical
-  λ=0.45 target `+4,704.31/game` and the previous all-9 `−1,919/game` target are retired.
-- Solver and Session copy now describe the current rules: 8 mines, 3 is possible again, no
-  flood fill, H2 three-cell clear set, and historical 9-mine recordings.
+- Live board recognition now supports the current dark skin, the 1.25x UI, highlighted
+  diamond cells, diamond digits 0/1/2/3, OCR `O`→`0` amounts, and multi-board detection while
+  retaining the legacy light skin and single-board API.
+
+### Fixed
+
+- Live overlay mode no longer retains one full-screen scan frame per tick. With
+  `QRunnable.setAutoDelete(False)`, PySide kept the worker wrapper and its `CapturedScreen`
+  image alive, so a 1920x1080 capture leaked about 5.9 MiB per scan (~5 MiB/s at the 1.2 s
+  interval). `LiveScanWorker.dispose()` now explicitly deletes the runnable after the final
+  signal is delivered, releasing the frame and signals.
+- Live overlay detection no longer oscillates between a solution and "Searching for board..."
+  when hover/reveal animation colours or the overlay's own painted board transiently break the
+  cell grid; overlay components are excluded before grouping and hover/dim-green/reveal colours
+  are handled explicitly.
 
 ## 0.2.1 — 2026-12-07
 

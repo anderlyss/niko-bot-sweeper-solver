@@ -242,7 +242,7 @@ better under the same H6-aware policy; the Session benchmark is therefore the ed
 −3,200/game target, not the old corner-first −8,000 target.
 
 
-### First-click tournament (5.9)
+### First-click tournament (5.9, historical H6, 25,000 bet)
 
 Every first click is safe by rule, so a first-click tournament measures the H2 clear-set and
 continuation value, not click safety. The 28 positions reduce to eight orbits under horizontal
@@ -263,21 +263,23 @@ A plausible mechanism is information: a corner first click always reveals number
 orthogonal neighbours are cleared, while an edge click can reveal a 1 and identify a mine. The
 result is model- and policy-specific, not an optimality proof.
 
-### H8-aware 2026-12-07 strategy benchmark (5.15)
+### H8-aware 2026-12-07 strategy benchmark (5.15, historical 25,000 bet)
 
 `niko h8-pilot` compares four policies on the same paired boards: H8-aware greedy/cash-out with
 200 and 1,000 particles, and H8 EV action with 200 and 1,000 particles. It generates each board
 once with H8 (`mine_prior=(1.0, 0.0)`, `soft_mine_edge_lambda=0.48`) at first click `(3,3)`,
 replays every policy on that board, and shards the 2,000 boards across all CPU cores. The payout
-model is `NEW_ERA_ALL8_REWARD_CONFIG`; bet 25,000; 20 games/hour. The H8-aware variants reuse
+model is `NEW_ERA_ALL8_REWARD_CONFIG`; historical bet 25,000; 20 games/hour. The H8-aware variants reuse
 `H6AwareGreedy`/`H6EVCashOut`/`H6EVAction` with the `H8MCMCSampler`; the legacy H6 classes
 remain available for historical boards. The benchmark sampler uses 200/1,000 samples, burn-in
 500, thinning 5, and four chains; the live default is now H8-aware 200 with the same burn-in,
 thinning, and chains.
 
-> **Target note (2026-12-08).** The table below is the historical `λ_edges=0.45` benchmark. The
-> live default moved to `λ_edges=0.48`, so the live variant was re-run and now sets the Session
-> target to `+4,423.21/game` (see the next subsection). The old table is kept for history.
+> **Target note (2026-12-08).** The table below is the historical `λ_edges=0.45` benchmark at
+> 25,000 bet. The live default moved to `λ_edges=0.48`; the λ=0.48 live-variant rerun in the
+> next subsection is also historical at 25,000. The current Session target comes from the
+> 2026-12-08 all-28 first-click tournament at 30,000 (see "Current H8 first-click target"
+> below).
 
 Reproduce:
 
@@ -304,10 +306,11 @@ and the all-8 payout; the legacy H6 belief remains injectable for historical boa
 the paired-round dump are written to
 `data/reports/strategy_h8_2026-12-07/results.json` and `report.md` (git-ignored).
 
-### H8 λ=0.48 live-target rerun (5.17)
+### H8 λ=0.48 live-target rerun (5.17, historical 25,000 bet)
 
 Because the live default moved to `λ_edges=0.48`, the live variant was re-run alone on 2,000 fresh
-H8 boards with the same bet, first click, payout, and rate (seed 20,261,207; 16 workers; 140.1 s):
+H8 boards with the historical 25,000 bet, first click, payout, and rate (seed 20,261,207; 16
+workers; 140.1 s):
 
 ```bash
 uv run niko h8-pilot --boards 2000 --variants h8_aware_200 --first-click 3,3 \
@@ -319,10 +322,35 @@ uv run niko h8-pilot --boards 2000 --variants h8_aware_200 --first-click 3,3 \
 |---|---:|---:|---:|---:|---:|---:|---:|
 | H8-aware | 200 | **+4,423.21** | +3,528.01…+5,379.10 | +88,464.14 | 0.279 | 0.436 | 0.285 |
 
-The 95% CI is entirely above zero. This result sets `TARGET_MEAN_NET = 4,423.2070112731222200`;
-the λ=0.45 table above remains the historical benchmark and its `+4,704.31` target is retired.
-As before, this is model-derived and in-sample, not a live profitability proof. The refit only
-re-ran the live variant, so the 1,000-particle and EV comparisons are not available at λ=0.48.
+The 95% CI is entirely above zero. This 25,000-bet rerun is historical provenance: its
+`+4,423.21/game` value was the target before the 30,000 first-click tournament and is no longer
+the current `TARGET_MEAN_NET`. The λ=0.45 table above remains the historical benchmark and its
+`+4,704.31` value is also retired. As before, this is model-derived and in-sample, not a live
+profitability proof. The refit only re-ran the live variant, so the 1,000-particle and EV
+comparisons are not available at λ=0.48.
+
+### Current H8 first-click target (30,000)
+
+The current Session target comes from the 2026-12-08 `first-click-h8-tournament`, which screened
+all 28 cells with 300 games per cell per strategy (`h8_aware_200`, `h8_ev_200`) and re-ran the
+top six finalists at 2,000 games per cell per strategy. It uses H8 with
+`soft_mine_edge_lambda=0.48`, the all-8 payout, a 30,000 bet, and 20 games/hour. The best
+finalist cell was `(3,3)` for both strategies; the H8-aware 200 result sets
+`TARGET_MEAN_NET = 6,375.3740156525633160`:
+
+| Policy | Cell | Mean net/game | 95% CI | Net/hour |
+|---|---:|---:|---:|---:|
+| H8-aware 200 | (3,3) | **+6,375.37** | +5,308.80…+7,556.13 | +127,507.48 |
+| H8 EV 200 | (3,3) | +6,908.82 | +5,901.19…+8,041.21 | +138,176.44 |
+
+This is model-derived and in-sample, not a live profitability proof; the screening leader
+`(2,4)` did not win the finalist round and the finalist intervals overlap. Reproduce with:
+
+```bash
+uv run niko first-click-h8-tournament --games 300 --finalist-games 2000 --finalists 6 \
+  --variants h8_aware_200,h8_ev_200 --bet 30000 --seed 20261208 \
+  --soft-mine-edge-lambda 0.48 --out data/reports/first_click_h8_2026-12-08
+```
 
 ## Reward and payout model for simulation
 

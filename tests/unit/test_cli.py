@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from typer.main import get_command
 from typer.testing import CliRunner
 
 from niko_sweeper import __version__
@@ -153,6 +154,14 @@ def test_version_command_is_preserved() -> None:
 
     assert result.exit_code == 0
     assert result.output.strip() == __version__
+
+
+def test_h8_pilot_default_bet_is_the_current_30k() -> None:
+    command = get_command(app)
+    h8_pilot = command.commands["h8-pilot"]
+    bet = next(parameter for parameter in h8_pilot.params if parameter.name == "bet")
+
+    assert str(bet.default) == "30000"
 
 
 def test_analyze_jsonl_dataset(tmp_path: Path) -> None:
