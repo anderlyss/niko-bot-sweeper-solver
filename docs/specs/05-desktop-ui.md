@@ -24,7 +24,10 @@ frameless overlay can be dragged by its header or background while scans continu
 re-checking resumes auto-placement on the next detected board. The main window is hidden, not
 destroyed, and restored on exit. 6H implemented: the Solver has a live strategy selector
 (H8-aware 200/1,000 and H8 EV 200/1,000) that drives manual solve, auto-solve, and the overlay,
-which shows the selected strategy and applies it on entry. Packaging is stage 7.
+which shows the selected strategy and applies it on entry. Live QoL implemented: the overlay
+reuses the previous H8 analysis when the visible board, Bet, Current Reward, and strategy are
+identical, skips only the solve (capture/detection/OCR still run), marks the status `(cached)`,
+and clears the cache on enter/exit and strategy changes. Packaging is stage 7.
 
 ## Goals
 
@@ -109,7 +112,12 @@ and read analytics without touching a terminal. English UI. No network.
       shows a "Searching for board…"
       placeholder with no stale board, probabilities, amounts, or hint; it keeps the last window
       position rather than jumping. Detection, OCR, and solving run in one background worker at a
-      time; ticks during a scan are dropped (backpressure) so the UI never freezes. The overlay
+      time; ticks during a scan are dropped (backpressure) so the UI never freezes. A
+      single-entry, thread-safe analysis cache reuses the previous solve only when the full
+      visible board (cell state, number, reward), Bet, Current Reward, and strategy all match;
+      capture, detection, and OCR always run, so the board, amounts, and position still refresh.
+      Unreadable (`None`) OCR amounts never match a numeric key, and the status shows `(cached)`
+      without changing the recommendation. The overlay
       paints opened/hidden cells, numbers (zero as no digit), bag/diamond glyphs, `S`/`B`
       probabilities, the best-click ring, Bet and Current Reward (a dash when unreadable), the
       selected strategy name, method, survival, safe/mine counts, and the cash-out hint. It
@@ -216,9 +224,12 @@ Apply these design principles proportionally (the original prompt notes are loca
   inject a fake capture, detector, OCR reader, and analyzer so no real screenshot is taken; they
   cover searching/no-board, auto-solve rendering, scan failure, the default-on Auto-position
   checkbox, manual dragging that survives later scans, snapping after re-checking, controls
-  still responding, and entering/exiting live mode restoring the hidden main window and its
-  auto-solve state.
+  still responding, entering/exiting live mode restoring the hidden main window and its
+  auto-solve state, the `(cached)` status marker, and cache clearing on enter/exit and strategy
+  changes.
 - Pure tests cover lowest-board selection, ignoring the overlay footprint, right/left/clamped
-  placement, DPI pixel mapping, multi-board and 1.25x detection, and Bet/Reward text variants.
+  placement, DPI pixel mapping, multi-board and 1.25x detection, Bet/Reward text variants, and
+  the analysis cache key (board state/number/reward, Bet, Current Reward, strategy, with `None`
+  distinct from numeric) plus hit/miss/clear behavior.
 - Service-level tests cover behavior; do not test Qt internals.
 - Manual E2E checklist in stage 6: import → review → games → solver → analytics → export.

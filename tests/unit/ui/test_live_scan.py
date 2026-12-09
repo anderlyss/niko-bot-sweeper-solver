@@ -5,11 +5,12 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
-from niko_sweeper.domain.board import all_coords
+from niko_sweeper.domain.board import CellCoord, all_coords
+from niko_sweeper.domain.enums import RewardType
 from niko_sweeper.ingest.live_board import LiveBoardObservation, LiveCellObservation
 from niko_sweeper.ingest.ocr import BetRewardInfo
 from niko_sweeper.solver import SolverError
-from niko_sweeper.ui.live_analysis import LiveAnalysis, LiveStrategy
+from niko_sweeper.ui.live_analysis import LiveAnalysis, LiveAnalysisCache, LiveStrategy
 from niko_sweeper.ui.live_scan import (
     CapturedScreen,
     compute_overlay_position,
@@ -42,6 +43,43 @@ def _observation(
         cells=cells,
         bounds=(left, top, left + 264, top + 272),
         warnings=warnings,
+        confidence=1.0,
+    )
+
+
+def _observation_with_cell(
+    *,
+    coord: CellCoord | None = None,
+    adjacent_mines: int = 0,
+    reward: RewardType = RewardType.MONEY_BAG,
+) -> LiveBoardObservation:
+    coord = CellCoord(col=0, row=0) if coord is None else coord
+    cells = []
+    for cell_coord in all_coords():
+        if cell_coord == coord:
+            cells.append(
+                LiveCellObservation(
+                    coord=cell_coord,
+                    opened=True,
+                    adjacent_mines=adjacent_mines,
+                    reward=reward,
+                    confidence=1.0,
+                )
+            )
+        else:
+            cells.append(
+                LiveCellObservation(
+                    coord=cell_coord,
+                    opened=False,
+                    adjacent_mines=None,
+                    reward=None,
+                    confidence=1.0,
+                )
+            )
+    return LiveBoardObservation(
+        cells=tuple(cells),
+        bounds=(10, 5, 274, 277),
+        warnings=(),
         confidence=1.0,
     )
 
@@ -263,3 +301,183 @@ def test_scan_forwards_the_strategy_to_the_analyzer() -> None:
     )
 
     assert seen == [LiveStrategy.H8_EV_200]
+
+
+def _bet_reward(bet: int = 100, reward: int = 47) -> BetRewardInfo:
+    return BetRewardInfo(
+        bet=bet,
+        reward=reward,
+        raw_text=f"Bet: {bet} | Current Reward: {reward}",
+        confidence=0.9,
+    )
+
+
+def test_scan_reuses_analysis_for_an_identical_board_and_amounts() -> None:
+    cache = LiveAnalysisCache()
+    calls: list[object] = []
+
+    def analyzer(board: object, **_kwargs: object) -> LiveAnalysis:
+        calls.append(board)
+        return _analysis()
+
+    observation = _observation(10, 5)
+
+    def scan():
+        return scan_captured_frame(
+            _frame(),
+            (0.0, 0.0, 0.0, 0.0),
+            detector=lambda _image, _ignore: [observation],
+            bet_reward_reader=lambda _image, _observation: _bet_reward(),
+            analyzer=analyzer,
+            cache=cache,
+        )
+
+    first = scan()
+    second = scan()
+
+    assert len(calls) == 1
+    assert first.cached is False
+    assert second.cached is True
+    assert second.analysis is first.analysis
+
+
+def test_scan_recomputes_for_each_changed_analysis_input() -> None:
+    cache = LiveAnalysisCache()
+    calls: list[object] = []
+
+    def analyzer(board: object, **_kwargs: object) -> LiveAnalysis:
+        calls.append(board)
+        return _analysis()
+
+    states = [
+        (_observation_with_cell(coord=CellCoord(col=0, row=0)), 100, 47, None),
+        (_observation_with_cell(coord=CellCoord(col=1, row=0)), 100, 47, None),
+        (
+            _observation_with_cell(coord=CellCoord(col=1, row=0), adjacent_mines=1),
+            100,
+            47,
+            None,
+        ),
+        (
+            _observation_with_cell(
+                coord=CellCoord(col=1, row=0),
+                adjacent_mines=1,
+                reward=RewardType.DIAMOND,
+            ),
+            100,
+            47,
+            None,
+        ),
+        (
+            _observation_with_cell(
+                coord=CellCoord(col=1, row=0),
+                adjacent_mines=1,
+                reward=RewardType.DIAMOND,
+            ),
+            101,
+            47,
+            None,
+        ),
+        (
+            _observation_with_cell(
+                coord=CellCoord(col=1, row=0),
+                adjacent_mines=1,
+                reward=RewardType.DIAMOND,
+            ),
+            100,
+            48,
+            None,
+        ),
+        (
+            _observation_with_cell(
+                coord=CellCoord(col=1, row=0),
+                adjacent_mines=1,
+                reward=RewardType.DIAMOND,
+            ),
+            100,
+            47,
+            LiveStrategy.H8_EV_200,
+        ),
+    ]
+
+    for index, (observation, bet, reward, strategy) in enumerate(states):
+        result = scan_captured_frame(
+            _frame(),
+            (0.0, 0.0, 0.0, 0.0),
+            detector=lambda _image, _ignore, observed=observation: [observed],
+            bet_reward_reader=lambda _image, _observation, bet=bet, reward=reward: _bet_reward(
+                bet, reward
+            ),
+            analyzer=analyzer,
+            strategy=strategy,
+            cache=cache,
+        )
+        assert result.cached is False
+        assert len(calls) == index + 1
+
+
+def test_scan_does_not_reuse_a_numeric_reward_analysis_for_unreadable_ocr() -> None:
+    cache = LiveAnalysisCache()
+    calls: list[object] = []
+
+    def analyzer(board: object, **_kwargs: object) -> LiveAnalysis:
+        calls.append(board)
+        return _analysis()
+
+    observation = _observation(10, 5)
+    readable = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image, _ignore: [observation],
+        bet_reward_reader=lambda _image, _observation: _bet_reward(),
+        analyzer=analyzer,
+        cache=cache,
+    )
+    unreadable = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image, _ignore: [observation],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=analyzer,
+        cache=cache,
+    )
+
+    assert readable.cached is False
+    assert unreadable.cached is False
+    assert unreadable.bet is None
+    assert unreadable.reward is None
+    assert len(calls) == 2
+
+
+def test_scan_does_not_show_stale_probabilities_after_a_board_change() -> None:
+    cache = LiveAnalysisCache()
+    calls: list[object] = []
+
+    def analyzer(board: object, **_kwargs: object) -> LiveAnalysis:
+        calls.append(board)
+        return _analysis()
+
+    first_observation = _observation_with_cell(coord=CellCoord(col=0, row=0))
+    second_observation = _observation_with_cell(coord=CellCoord(col=1, row=0))
+
+    first = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image, _ignore: [first_observation],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=analyzer,
+        cache=cache,
+    )
+    second = scan_captured_frame(
+        _frame(),
+        (0.0, 0.0, 0.0, 0.0),
+        detector=lambda _image, _ignore: [second_observation],
+        bet_reward_reader=lambda _image, _observation: None,
+        analyzer=analyzer,
+        cache=cache,
+    )
+
+    assert first.cached is False
+    assert second.cached is False
+    assert second.analysis is not first.analysis
+    assert len(calls) == 2

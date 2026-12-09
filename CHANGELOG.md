@@ -4,6 +4,13 @@
 
 ### Added
 
+- The live overlay now reuses the previous H8 analysis for an identical visible board, Bet,
+  Current Reward, and strategy instead of re-running the MCMC solve on every idle scan. The
+  single-entry, thread-safe cache keeps capture, detection, and OCR live (the board, amounts,
+  and position still refresh), marks reused results `(cached)` in the status, distinguishes
+  unreadable (`None`) amounts from numeric ones, and is cleared on enter/exit and strategy
+  changes.
+
 - The live overlay has an **Auto-position** checkbox, checked by default. While checked it keeps
   snapping beside the detected board and stays attached; unchecking it stops automatic
   repositioning so the frameless window can be dragged by its header or background. Scanning,

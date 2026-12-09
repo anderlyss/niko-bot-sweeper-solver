@@ -333,6 +333,12 @@ prioritized by the user later.
 - **H8 EV is one-step, not a POMDP.** It reuses the `H6EVAction` one-step formula and the all-8
   reward fit; it does not plan over future clicks and can behave like the H8-aware click on
   ordinary all-8 particles. Use it as a comparison, not a proven improvement.
+- **Live analysis cache is single-entry and session-only.** It holds only the most recent
+  board/money/strategy, so alternating between two boards recomputes on every switch; the entry
+  is in-memory and cleared on enter/exit and strategy change. Board bounds and per-cell confidence
+  are deliberately excluded (neither changes the H8 result), so a moved but otherwise identical
+  board reuses the solve. A multi-entry cache would need an eviction policy and was not worth the
+  state for the idle-repeat case.
 - **Live overlay worker deletion is low-level.** `LiveScanWorker.dispose()` calls
   `shiboken6.delete` because `QThreadPool` does not delete a runnable with auto-delete disabled
   and the C++-owned Python wrapper (plus its full-screen frame) would otherwise survive. If the

@@ -33,6 +33,7 @@ from niko_sweeper.ingest.live_board import detect_live_boards
 from niko_sweeper.ui.live_analysis import (
     DEFAULT_LIVE_STRATEGY,
     LiveAnalysis,
+    LiveAnalysisCache,
     LiveStrategy,
     analyze_live_board,
 )
@@ -115,6 +116,7 @@ class LiveScanWorker(QRunnable):
         bet_reward_reader: BetRewardReader,
         analyzer: Analyzer,
         strategy: LiveStrategy,
+        cache: LiveAnalysisCache,
     ) -> None:
         super().__init__()
         self._frame = frame
@@ -123,6 +125,7 @@ class LiveScanWorker(QRunnable):
         self._bet_reward_reader = bet_reward_reader
         self._analyzer = analyzer
         self._strategy = strategy
+        self._cache = cache
         self.signals = LiveScanSignals()
         self.setAutoDelete(False)
 
@@ -146,6 +149,7 @@ class LiveScanWorker(QRunnable):
                 bet_reward_reader=self._bet_reward_reader,
                 analyzer=self._analyzer,
                 strategy=self._strategy,
+                cache=self._cache,
             )
         except Exception as exc:  # reported to the overlay; never silently swallowed
             self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -180,6 +184,7 @@ class LiveOverlay(QWidget):
         self._bet_reward_reader = bet_reward_reader
         self._analyzer = analyzer
         self._strategy = strategy
+        self._cache = LiveAnalysisCache()
         self._worker: LiveScanWorker | None = None
         self._analysis: LiveAnalysis | None = None
         self._stopped = True
@@ -212,6 +217,9 @@ class LiveOverlay(QWidget):
     def set_strategy(self, strategy: LiveStrategy) -> None:
         """Select the strategy for subsequent scans and show it in the header."""
         self._strategy = strategy
+        # Keys already include the strategy; clearing keeps the cache scoped to one selection
+        # so switching never retains results from another.
+        self._cache.clear()
         self.strategy_label.setText(strategy.label)
 
     def _build_ui(self) -> None:
@@ -310,6 +318,7 @@ class LiveOverlay(QWidget):
     def start_scanning(self) -> None:
         """Show the searching state and begin periodic scans."""
         self._stopped = False
+        self._cache.clear()
         self._place_initially_if_needed()
         self._show_searching()
         if not self._timer.isActive():
@@ -320,6 +329,7 @@ class LiveOverlay(QWidget):
         """Stop periodic scans and discard in-flight results when they arrive."""
         self._stopped = True
         self._timer.stop()
+        self._cache.clear()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.stop_scanning()
@@ -387,6 +397,7 @@ class LiveOverlay(QWidget):
             bet_reward_reader=self._bet_reward_reader,
             analyzer=self._analyzer,
             strategy=self._strategy,
+            cache=self._cache,
         )
         worker.signals.finished.connect(self._on_scan_finished)
         worker.signals.failed.connect(self._on_scan_failed)
@@ -501,9 +512,10 @@ class LiveOverlay(QWidget):
             _set_tone(self.status_label, "Board detected, but it could not be analyzed.", "warning")
             return
         method = METHOD_LABELS.get(analysis.method, analysis.method)
+        cache_note = " (cached)" if result.cached else ""
         _set_tone(
             self.status_label,
-            f"Board solved with {method} in {analysis.elapsed_ms:.0f} ms. "
+            f"Board solved with {method} in {analysis.elapsed_ms:.0f} ms{cache_note}. "
             "Screen capture is local; probabilities are approximate.",
             "success",
         )

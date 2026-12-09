@@ -28,6 +28,9 @@ from niko_sweeper.ui.live_analysis import (
     DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA,
     DEFAULT_LIVE_STRATEGY,
     LIVE_STRATEGIES,
+    LiveAnalysis,
+    LiveAnalysisCache,
+    LiveAnalysisKey,
     LiveStrategy,
     analyze_live_board,
     cash_out_hint,
@@ -459,3 +462,86 @@ def test_h8_ev_without_a_bet_falls_back_to_highest_survival() -> None:
 
     assert ev.best_click == CellCoord(col=0, row=0)
     assert ev.cashout is None
+
+
+def _single_cell_board(
+    coord: CellCoord,
+    *,
+    adjacent_mines: int | None = 0,
+    reward: RewardType | None = RewardType.MONEY_BAG,
+) -> Board:
+    cells = [
+        Cell(coord=cell_coord, state=CellState.HIDDEN)
+        if cell_coord != coord
+        else Cell(
+            coord=cell_coord,
+            state=CellState.REVEALED,
+            adjacent_mines=adjacent_mines,
+            reward=reward,
+        )
+        for cell_coord in all_coords()
+    ]
+    return Board(cells=tuple(cells))
+
+
+def _cached_analysis() -> LiveAnalysis:
+    coord = CellCoord(col=0, row=0)
+    return LiveAnalysis(
+        probabilities={coord: 0.1},
+        best_click=coord,
+        best_survival=0.9,
+        safe_count=1,
+        mine_count=0,
+        method="h8_mcmc",
+        elapsed_ms=1.0,
+        sample_count=10,
+    )
+
+
+def _key(
+    board: Board,
+    *,
+    bet: Decimal | None = Decimal("100"),
+    current_reward: Decimal | None = Decimal("47"),
+    strategy: LiveStrategy = DEFAULT_LIVE_STRATEGY,
+) -> LiveAnalysisKey:
+    return LiveAnalysisKey.from_board(
+        board,
+        bet=bet,
+        current_reward=current_reward,
+        strategy=strategy,
+    )
+
+
+def test_live_analysis_key_distinguishes_every_analysis_input() -> None:
+    base_board = _single_cell_board(CellCoord(col=0, row=0))
+    base = _key(base_board)
+
+    assert _key(base_board) == base
+    assert _key(_single_cell_board(CellCoord(col=1, row=0))) != base
+    assert _key(_single_cell_board(CellCoord(col=0, row=0), adjacent_mines=1)) != base
+    assert (
+        _key(
+            _single_cell_board(CellCoord(col=0, row=0), reward=RewardType.DIAMOND),
+        )
+        != base
+    )
+    assert _key(base_board, bet=Decimal("101")) != base
+    assert _key(base_board, bet=None) != base
+    assert _key(base_board, current_reward=Decimal("48")) != base
+    assert _key(base_board, current_reward=None) != base
+    assert _key(base_board, strategy=LiveStrategy.H8_EV_200) != base
+
+
+def test_live_analysis_cache_hits_the_same_key_and_clears() -> None:
+    cache = LiveAnalysisCache()
+    key = _key(_single_cell_board(CellCoord(col=0, row=0)))
+    analysis = _cached_analysis()
+
+    assert cache.get(key) is None
+    cache.store(key, analysis)
+    assert cache.get(key) is analysis
+    assert cache.get(_key(_single_cell_board(CellCoord(col=1, row=0)))) is None
+
+    cache.clear()
+    assert cache.get(key) is None

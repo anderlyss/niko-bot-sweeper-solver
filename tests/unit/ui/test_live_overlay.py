@@ -16,10 +16,11 @@ from niko_sweeper.ui.live_analysis import (
     DEFAULT_LIVE_STRATEGY,
     CashOutHint,
     LiveAnalysis,
+    LiveAnalysisKey,
     LiveStrategy,
 )
 from niko_sweeper.ui.live_overlay import WINDOW_OPACITY, LiveOverlay
-from niko_sweeper.ui.live_scan import CapturedScreen
+from niko_sweeper.ui.live_scan import CapturedScreen, LiveScanResult
 
 pytestmark = pytest.mark.ui
 
@@ -105,10 +106,11 @@ def _make_overlay(
     *,
     boards: list[LiveBoardObservation],
     analyzer,
+    detector=None,
 ) -> LiveOverlay:
     return LiveOverlay(
         capture=_frame,
-        detector=lambda _image, _ignore: list(boards),
+        detector=detector if detector is not None else (lambda _image, _ignore: list(boards)),
         bet_reward_reader=_bet_reward,
         analyzer=analyzer,
         scan_interval_ms=50,
@@ -138,11 +140,15 @@ def test_unchecking_auto_position_keeps_manual_drag_across_scans(qtbot: QtBot) -
     boards = [_observation(opened_zero=True)]
     scans: list[None] = []
 
-    def analyzer(_board, **_kwargs):
+    def detector(_image, _ignore):
         scans.append(None)
-        return _analysis()
+        return list(boards)
 
-    overlay = _make_overlay(boards=boards, analyzer=analyzer)
+    overlay = _make_overlay(
+        boards=boards,
+        analyzer=lambda _board, **_kwargs: _analysis(),
+        detector=detector,
+    )
     qtbot.addWidget(overlay)
     overlay.show()
     overlay.start_scanning()
@@ -171,11 +177,15 @@ def test_rechecking_auto_position_snaps_to_the_next_board(qtbot: QtBot) -> None:
     boards = [_observation(opened_zero=True)]
     scans: list[None] = []
 
-    def analyzer(_board, **_kwargs):
+    def detector(_image, _ignore):
         scans.append(None)
-        return _analysis()
+        return list(boards)
 
-    overlay = _make_overlay(boards=boards, analyzer=analyzer)
+    overlay = _make_overlay(
+        boards=boards,
+        analyzer=lambda _board, **_kwargs: _analysis(),
+        detector=detector,
+    )
     qtbot.addWidget(overlay)
     overlay.show()
     overlay.start_scanning()
@@ -347,3 +357,50 @@ def test_repeated_scan_cycles_do_not_retain_workers(qtbot: QtBot) -> None:
         lambda: all(ref() is None for ref in refs),
         timeout=5_000,
     )
+
+
+def test_overlay_cache_is_cleared_on_strategy_change_and_enter_exit(qtbot: QtBot) -> None:
+    overlay = _make_overlay(boards=[], analyzer=lambda _board, **_kwargs: _analysis())
+    qtbot.addWidget(overlay)
+    key = LiveAnalysisKey.from_board(
+        _observation(opened_zero=True).to_board(),
+        bet=Decimal(100),
+        current_reward=Decimal(47),
+        strategy=DEFAULT_LIVE_STRATEGY,
+    )
+    sentinel = _analysis()
+
+    overlay.set_strategy(LiveStrategy.H8_EV_200)
+    overlay._cache.store(key, sentinel)
+    overlay.set_strategy(LiveStrategy.H8_AWARE_200)
+    assert overlay._cache.get(key) is None
+
+    overlay._cache.store(key, sentinel)
+    overlay.start_scanning()
+    assert overlay._cache.get(key) is None
+    overlay._cache.store(key, sentinel)
+    overlay.stop_scanning()
+    assert overlay._cache.get(key) is None
+
+
+def test_overlay_status_marks_a_cached_analysis(qtbot: QtBot) -> None:
+    overlay = _make_overlay(boards=[], analyzer=lambda _board, **_kwargs: _analysis())
+    qtbot.addWidget(overlay)
+    overlay.show()
+    observation = _observation(opened_zero=True)
+
+    overlay._apply_result(
+        LiveScanResult(
+            observation=observation,
+            analysis=_analysis(),
+            bet=100,
+            reward=47,
+            board_rect=(10.0, 10.0, 274.0, 282.0),
+            available_geometry=(0.0, 0.0, float(SCREEN_WIDTH), float(SCREEN_HEIGHT)),
+            warning=None,
+            cached=True,
+        )
+    )
+
+    assert "(cached)" in overlay.status_label.text()
+    assert overlay.analysis is not None

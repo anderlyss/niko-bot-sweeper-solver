@@ -16,7 +16,14 @@ import numpy as np
 from niko_sweeper.ingest.live_board import LiveBoardObservation, detect_live_boards
 from niko_sweeper.ingest.ocr import BetRewardInfo, ocr_bet_reward
 from niko_sweeper.solver import SolverError
-from niko_sweeper.ui.live_analysis import LiveAnalysis, LiveStrategy, analyze_live_board
+from niko_sweeper.ui.live_analysis import (
+    DEFAULT_LIVE_STRATEGY,
+    LiveAnalysis,
+    LiveAnalysisCache,
+    LiveAnalysisKey,
+    LiveStrategy,
+    analyze_live_board,
+)
 
 Rect = tuple[float, float, float, float]
 """``(left, top, right, bottom)`` in logical or image-pixel coordinates."""
@@ -92,7 +99,8 @@ class LiveScanResult:
     ``observation`` and ``analysis`` are ``None`` when no board was found or when the board
     could not be solved. ``bet`` and ``reward`` are raw integers as read from the game, or ``None``
     when OCR could not prove them. ``board_rect`` is the board's logical global rectangle and is
-    used to reposition the overlay.
+    used to reposition the overlay. ``cached`` marks an analysis reused from an identical previous
+    scan; the observation, amounts, and position are still fresh.
     """
 
     observation: LiveBoardObservation | None
@@ -102,6 +110,7 @@ class LiveScanResult:
     board_rect: Rect | None
     available_geometry: Rect
     warning: str | None
+    cached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,13 +229,16 @@ def scan_captured_frame(  # noqa: PLR0913 - explicit scan dependencies
     bet_reward_reader: BetRewardReader = default_bet_reward_reader,
     analyzer: Analyzer = analyze_live_board,
     strategy: LiveStrategy | None = None,
+    cache: LiveAnalysisCache | None = None,
 ) -> LiveScanResult:
     """Detect, select, OCR, and solve one captured frame.
 
     This runs on a worker thread. Exceptions from detection or OCR propagate so the worker can
     report them as a scan failure; solver rejections are converted into a warning next to a
     rendered board instead of a crash. When ``strategy`` is supplied it is forwarded to the
-    analyzer; leaving it ``None`` keeps the analyzer's own default.
+    analyzer; leaving it ``None`` keeps the analyzer's own default. When ``cache`` is supplied,
+    the solve is skipped only for an identical visible board, bet, current reward, and strategy;
+    capture, detection, and OCR always run.
     """
     ignore_rect = frame.global_rect_to_image(overlay_rect)
     boards = tuple(detector(frame.image, ignore_rect))
@@ -246,26 +258,45 @@ def scan_captured_frame(  # noqa: PLR0913 - explicit scan dependencies
     info = bet_reward_reader(frame.image, observation)
     bet = info.bet if info is not None else None
     reward = info.reward if info is not None else None
+    bet_amount = None if bet is None else Decimal(bet)
+    reward_amount = None if reward is None else Decimal(reward)
 
-    analysis: LiveAnalysis | None
+    effective_strategy = strategy if strategy is not None else DEFAULT_LIVE_STRATEGY
+    cache_key = (
+        None
+        if cache is None
+        else LiveAnalysisKey.from_board(
+            board,
+            bet=bet_amount,
+            current_reward=reward_amount,
+            strategy=effective_strategy,
+        )
+    )
+    analysis: LiveAnalysis | None = None
+    cached = False
+    if cache is not None and cache_key is not None:
+        cached_analysis = cache.get(cache_key)
+        if cached_analysis is not None:
+            analysis = cached_analysis
+            cached = True
+
     warning: str | None = None
-    try:
-        if strategy is None:
-            analysis = analyzer(
-                board,
-                bet=None if bet is None else Decimal(bet),
-                current_reward=None if reward is None else Decimal(reward),
-            )
-        else:
-            analysis = analyzer(
-                board,
-                bet=None if bet is None else Decimal(bet),
-                current_reward=None if reward is None else Decimal(reward),
-                strategy=strategy,
-            )
-    except (SolverError, ValueError) as exc:
-        analysis = None
-        warning = f"Could not solve the detected board: {exc}"
+    if not cached:
+        try:
+            if strategy is None:
+                analysis = analyzer(board, bet=bet_amount, current_reward=reward_amount)
+            else:
+                analysis = analyzer(
+                    board,
+                    bet=bet_amount,
+                    current_reward=reward_amount,
+                    strategy=strategy,
+                )
+        except (SolverError, ValueError) as exc:
+            analysis = None
+            warning = f"Could not solve the detected board: {exc}"
+        if analysis is not None and cache is not None and cache_key is not None:
+            cache.store(cache_key, analysis)
 
     if warning is None:
         # "non-zero number" is an informational note for the manual solver; it is not an
@@ -284,6 +315,7 @@ def scan_captured_frame(  # noqa: PLR0913 - explicit scan dependencies
         board_rect=frame.image_rect_to_global(_bounds_to_rect(observation.bounds)),
         available_geometry=frame.available_geometry,
         warning=warning,
+        cached=cached,
     )
 
 

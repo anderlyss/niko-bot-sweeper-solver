@@ -471,7 +471,11 @@ checkbox lets the user drag the overlay freely when unchecked. 6H implemented: a
 typed `LiveStrategy` selector (default H8-aware 200) drives manual solve, auto-solve, and the
 overlay; H8 EV uses the one-step `H6EVAction` formula and the all-8 reward config, with a
 highest-survival fallback when bet or current reward is missing; the overlay shows the selected
-strategy and applies it on entry.
+strategy and applies it on entry. Live QoL implemented: a single-entry, thread-safe
+`LiveAnalysisCache` in `ui/live_analysis.py` reuses the H8 result only when the full visible
+board (state, number, reward), Bet, Current Reward, and strategy match; capture/detection/OCR
+still run every scan, unreadable `None` amounts cannot hit a numeric entry, and the cache is
+cleared on enter/exit and strategy changes. The status appends `(cached)` to reused results.
 
 **Acceptance:** full workflow possible in the app; headless Qt smoke tests; manual E2E checklist
 passes.

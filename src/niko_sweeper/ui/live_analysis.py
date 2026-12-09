@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
+from threading import Lock
 from time import perf_counter
 from typing import Final, Literal, Protocol, TypeGuard
 
@@ -166,6 +167,82 @@ class LiveAnalysis:
     def hidden_count(self) -> int:
         """Return the number of hidden cells that received a probability."""
         return len(self.probabilities)
+
+
+# A visible cell's analysis inputs: coordinate, visibility, number, and reward. Confidence is
+# deliberately excluded because it does not affect the solve but changes on every capture.
+_CellFingerprint = tuple[int, int, str, int | None, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class LiveAnalysisKey:
+    """Complete identity of one live analysis result.
+
+    The key holds every visible input that changes the H8 result: the row-major cell states,
+    numbers, and rewards plus the bet, current reward, and strategy. ``None`` money is distinct
+    from a numeric amount, so unreadable OCR can never reuse a priced analysis.
+    """
+
+    cells: tuple[_CellFingerprint, ...]
+    bet: Decimal | None
+    current_reward: Decimal | None
+    strategy: LiveStrategy
+
+    @classmethod
+    def from_board(
+        cls,
+        board: Board,
+        *,
+        bet: Decimal | None,
+        current_reward: Decimal | None,
+        strategy: LiveStrategy,
+    ) -> LiveAnalysisKey:
+        """Build the key for ``board`` and the supplied money/strategy inputs."""
+        cells = tuple(
+            (
+                cell.coord.col,
+                cell.coord.row,
+                cell.state.value,
+                cell.adjacent_mines,
+                None if cell.reward is None else cell.reward.value,
+            )
+            for cell in board.cells
+        )
+        return cls(cells=cells, bet=bet, current_reward=current_reward, strategy=strategy)
+
+
+class LiveAnalysisCache:
+    """Thread-safe single-entry cache for the expensive H8 solve.
+
+    The live overlay runs one scan worker at a time, but enter/exit and strategy changes clear
+    the cache from the UI thread while a worker may be finishing. A lock keeps those accesses
+    safe. Only the latest key/result is kept: a changed board or amount always overwrites the
+    entry, so no earlier board can be shown for the current observation.
+    """
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._key: LiveAnalysisKey | None = None
+        self._analysis: LiveAnalysis | None = None
+
+    def get(self, key: LiveAnalysisKey) -> LiveAnalysis | None:
+        """Return the cached analysis for ``key``, or ``None`` on a miss."""
+        with self._lock:
+            if key == self._key:
+                return self._analysis
+            return None
+
+    def store(self, key: LiveAnalysisKey, analysis: LiveAnalysis) -> None:
+        """Replace the cached entry with ``analysis`` for ``key``."""
+        with self._lock:
+            self._key = key
+            self._analysis = analysis
+
+    def clear(self) -> None:
+        """Drop the cached entry, forcing the next analysis to recompute."""
+        with self._lock:
+            self._key = None
+            self._analysis = None
 
 
 def _is_positive_money(value: Decimal | None) -> TypeGuard[Decimal]:
@@ -440,6 +517,8 @@ __all__ = [
     "AnalysisMethod",
     "CashOutHint",
     "LiveAnalysis",
+    "LiveAnalysisCache",
+    "LiveAnalysisKey",
     "LiveStrategy",
     "analyze_live_board",
     "cash_out_hint",
