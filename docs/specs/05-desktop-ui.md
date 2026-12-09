@@ -18,7 +18,10 @@ for manual logging and clearing. 6G implemented: an isolated `ui/live_overlay.py
 always-on-top overlay at 60% opacity that captures the active screen, detects every live board
 at the reference and 1.25x UI scales, selects the lowest board, reads Bet/Current Reward with a
 conservative label parser, auto-solves in a single background worker with backpressure, and
-positions itself beside the board (right, then left, clamped). The main window is hidden, not
+positions itself beside the board (right, then left, clamped). An **Auto-position** checkbox,
+checked by default, controls that board-relative placement; unchecking it stops snapping so the
+frameless overlay can be dragged by its header or background while scans continue, and
+re-checking resumes auto-placement on the next detected board. The main window is hidden, not
 destroyed, and restored on exit. 6H implemented: the Solver has a live strategy selector
 (H8-aware 200/1,000 and H8 EV 200/1,000) that drives manual solve, auto-solve, and the overlay,
 which shows the selected strategy and applies it on entry. Packaging is stage 7.
@@ -112,8 +115,14 @@ and read analytics without touching a terminal. English UI. No network.
       selected strategy name, method, survival, safe/mine counts, and the cash-out hint. It
       positions to the right of the board
       with a small gap, falls back to the left when the right edge would overflow, centres
-      vertically, and clamps to the available screen geometry. **Exit live solver mode** closes
-      the overlay and restores the main window.
+      vertically, and clamps to the available screen geometry. An **Auto-position** checkbox
+      (default checked) keeps the overlay attached to the board; unchecking it stops
+      repositioning so the user can drag the frameless window by its header or background while
+      scanning, solving, and display updates continue. Buttons, the checkbox, and the board keep
+      their own mouse handling, and re-checking the box resumes auto-placement on the next
+      detected board. A drag made while the box stays checked is temporary: the next detected
+      board repositions the window again. **Exit live solver mode** closes the overlay and
+      restores the main window.
     - Live Bet/Current Reward OCR is conservative and label-driven (`Bet: … | Current
       Reward: …`); it never guesses a missing or out-of-range amount. The scan text is read from
       the band below the board and capped to the board's horizontal span so the overlay's own
@@ -205,8 +214,10 @@ Apply these design principles proportionally (the original prompt notes are loca
   board widget renders, solver screen updates from a fixture request, Verify navigation and
   verification mark work, and the Session screen logs/loads/clears entries. Live-overlay tests
   inject a fake capture, detector, OCR reader, and analyzer so no real screenshot is taken; they
-  cover searching/no-board, auto-solve rendering, scan failure, and entering/exiting live mode
-  restoring the hidden main window and its auto-solve state.
+  cover searching/no-board, auto-solve rendering, scan failure, the default-on Auto-position
+  checkbox, manual dragging that survives later scans, snapping after re-checking, controls
+  still responding, and entering/exiting live mode restoring the hidden main window and its
+  auto-solve state.
 - Pure tests cover lowest-board selection, ignoring the overlay footprint, right/left/clamped
   placement, DPI pixel mapping, multi-board and 1.25x detection, and Bet/Reward text variants.
 - Service-level tests cover behavior; do not test Qt internals.

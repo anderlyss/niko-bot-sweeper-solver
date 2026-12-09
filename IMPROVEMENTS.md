@@ -323,6 +323,9 @@ prioritized by the user later.
   board get ignored by the self-detection guard until the window is moved.
 - **Live overlay board is render-only.** It does not offer the manual cell corrections of the
   Solver screen; an unreadable digit/reward must be fixed in the main Solver flow.
+- **Live overlay Auto-position is session-only.** The checkbox defaults to checked each time the
+  app starts, and the user's chosen manual placement is not persisted in preferences. Persist it
+  if users routinely prefer a fixed spot.
 - **Live strategy choice is session-only.** The Solver applies the selected H8-aware/EV strategy
   to manual solve, auto-solve, and the overlay, but the choice is not persisted in preferences
   and resets to H8-aware 200 on restart. The overlay only applies it at enter time because the

@@ -439,8 +439,9 @@ Sub-stages:
 - **6G — Live solver overlay.** Hide the main window and open a frameless always-on-top overlay
   at 60% opacity that captures the active screen, detects all live boards at the reference and
   1.25x scales, selects the lowest board, ignores its own painted board, OCRs Bet/Current Reward,
-  auto-solves off the UI thread with backpressure, and positions right/left/clamped. Exit
-  restores the main window.
+  auto-solves off the UI thread with backpressure, and positions right/left/clamped. An
+  **Auto-position** toggle (default on) can be unchecked to drag the overlay freely while scans
+  continue; re-checking snaps it back on the next board. Exit restores the main window.
 - **6H — Live strategy selector.** Add a Solver dropdown for H8-aware 200/1,000 and H8 EV
   200/1,000, make the selected strategy drive manual solve, auto-solve, and the overlay, and
   show it in the overlay. H8 EV is the one-step `H6EVAction` value, not a POMDP; the default
@@ -465,7 +466,8 @@ target is model-derived, not a guarantee, and the session log is manual. 6G impl
 isolated `ui/live_scan.py` (Qt-free selection/geometry) and `ui/live_overlay.py` (frameless
 always-on-top overlay plus one background scan worker) reuse the live-board detector and
 `analyze_live_board`; multi-board and 1.25x detection were added without changing the
-single-board API, and the Bet/Current Reward OCR parser is conservative. 6H implemented: a
+single-board API, the Bet/Current Reward OCR parser is conservative, and an Auto-position
+checkbox lets the user drag the overlay freely when unchecked. 6H implemented: a
 typed `LiveStrategy` selector (default H8-aware 200) drives manual solve, auto-solve, and the
 overlay; H8 EV uses the one-step `H6EVAction` formula and the all-8 reward config, with a
 highest-survival fallback when bet or current reward is missing; the overlay shows the selected

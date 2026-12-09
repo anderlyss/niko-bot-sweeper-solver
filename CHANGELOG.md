@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- The live overlay has an **Auto-position** checkbox, checked by default. While checked it keeps
+  snapping beside the detected board and stays attached; unchecking it stops automatic
+  repositioning so the frameless window can be dragged by its header or background. Scanning,
+  solving, strategy display, and the self-detection ignore rectangle keep working while the
+  overlay is moved manually, and re-checking resumes auto-placement on the next detected board.
+
 ### Fixed
 
 - Live overlay mode no longer retains one full-screen scan frame per tick. With

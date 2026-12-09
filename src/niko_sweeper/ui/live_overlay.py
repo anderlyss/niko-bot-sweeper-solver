@@ -17,9 +17,10 @@ from typing import Final
 
 import numpy as np
 import shiboken6
-from PySide6.QtCore import QObject, QRect, QRunnable, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QCursor, QGuiApplication, QImage, QScreen
+from PySide6.QtCore import QObject, QPoint, QRect, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QCloseEvent, QCursor, QGuiApplication, QImage, QMouseEvent, QScreen
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -183,6 +184,8 @@ class LiveOverlay(QWidget):
         self._analysis: LiveAnalysis | None = None
         self._stopped = True
         self._positioned = False
+        self._dragging = False
+        self._drag_offset = QPoint(0, 0)
 
         self.setObjectName("LiveOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -224,10 +227,8 @@ class LiveOverlay(QWidget):
         self.strategy_label.setProperty("tone", "muted")
         header.addWidget(self.strategy_label)
         header.addStretch(1)
-        self.side_label = QLabel("")
-        self.side_label.setProperty("tone", "muted")
-        header.addWidget(self.side_label)
         layout.addLayout(header)
+        layout.addLayout(self._build_placement_row())
 
         self.status_label = QLabel("Searching for board…")
         self.status_label.setProperty("tone", "muted")
@@ -266,6 +267,34 @@ class LiveOverlay(QWidget):
         self.exit_button.clicked.connect(self.exitRequested.emit)
         layout.addWidget(self.exit_button)
 
+        # Labels and bare background ignore mouse presses, so those presses bubble up to the
+        # overlay and start a window drag. Buttons, the checkbox, and the board editor accept
+        # their own presses, so they keep working normally. The hand cursor advertises the drag
+        # affordance only where it is safe.
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.board_editor.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def _build_placement_row(self) -> QHBoxLayout:
+        """Build the Auto-position checkbox row and its placement feedback label."""
+        self.auto_position_checkbox = QCheckBox("Auto-position")
+        self.auto_position_checkbox.setChecked(True)
+        self.auto_position_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.auto_position_checkbox.setToolTip(
+            "Keep the overlay beside the detected board. Uncheck to drag it anywhere."
+        )
+        self.auto_position_checkbox.toggled.connect(self._on_auto_position_toggled)
+        self.side_label = QLabel("")
+        self.side_label.setProperty("tone", "muted")
+        row = QHBoxLayout()
+        row.addWidget(self.auto_position_checkbox)
+        row.addStretch(1)
+        row.addWidget(self.side_label)
+        return row
+
+    def _on_auto_position_toggled(self, checked: bool) -> None:
+        """Switch between board-relative placement and free manual dragging."""
+        self.side_label.setText("auto" if checked else "manual")
+
     @staticmethod
     def _add_metric(grid: QGridLayout, row: int, column: int, caption: str) -> QLabel:
         label = QLabel(caption)
@@ -295,6 +324,33 @@ class LiveOverlay(QWidget):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.stop_scanning()
         super().closeEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Begin a manual window drag on a left press that reached the background or a label."""
+        if event.button() is Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        """Move the frameless window with the cursor while a manual drag is active."""
+        if self._dragging:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        """End the manual drag and restore the open-hand cursor."""
+        if self._dragging and event.button() is Qt.MouseButton.LeftButton:
+            self._dragging = False
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def _place_initially_if_needed(self) -> None:
         if self._positioned:
@@ -374,7 +430,10 @@ class LiveOverlay(QWidget):
         self._populate_metrics(result.analysis)
         self._populate_hint(result)
         self._update_status(result)
-        self._position_beside(result.board_rect, result.available_geometry)
+        # Automatic placement stays off while the user drags or has unchecked Auto-position, so
+        # scanning keeps running without fighting the user's chosen window position.
+        if self.auto_position_checkbox.isChecked() and not self._dragging:
+            self._position_beside(result.board_rect, result.available_geometry)
 
     def _populate_metrics(self, analysis: LiveAnalysis | None) -> None:
         if analysis is None:

@@ -298,8 +298,10 @@ from the 2,000-game positive-cell follow-up.*
   scales, always chooses the lowest visible board, ignores its own painted board, OCRs the
   unfinished-game `Bet: … | Current Reward: …` text, and auto-solves without a Solve button.
   The overlay sits to the right of the board, falls back to the left when there is no room, and
-  clamps to the screen. It shows a "Searching for board…" placeholder with no stale values when
-  no board is visible. **Exit live solver mode** restores the main window.
+  clamps to the screen. An **Auto-position** checkbox (on by default) keeps it attached to the
+  board; uncheck it to drag the overlay anywhere while scanning continues. It shows a
+  "Searching for board…" placeholder with no stale values when no board is visible. **Exit live
+  solver mode** restores the main window.
 - Cash-out hint is one-step and approximate; it is not a guaranteed EV. Live capture, OCR, and
   solving run on a background worker; the overlay drops a tick while a scan is still running.
 
