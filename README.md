@@ -66,6 +66,17 @@ current all-8 era.
 - Every non-mine cell carries a money bag or a diamond; diamonds are rarer and pay more.
 - Bets are bounded to `100..30,000`; all-in is impossible.
 
+## Observed 2026-12-08 sample
+
+The current-era recording contributes 53 games: 38 wins and 15 bombs, all with exactly 8
+mines. Bets range from 100 to 20,000, so the raw mean net of -306.64/game is driven by the
+mixed stakes and is not directly comparable to the 30,000-bet synthetic benchmark below.
+
+![Observed net distribution for 53 games](docs/images/observed_net_53.png)
+
+*Observed net per game (`payout - bet`) for the 53 current-era games. Red bars are net losses,
+green bars are net wins, and the dotted line is the raw sample mean.*
+
 ## Current generator: H8
 
 The current era is modelled by **H8**:
@@ -82,6 +93,12 @@ On the 2026-12-08 audit, H8 is selected (summary distance 0.221, posterior-predi
 p≈0.58) while H1-H7 are rejected. The finer refit on the combined 156 all-8 boards keeps H8
 and moves `lambda` from 0.45 to 0.48; the 0.48-0.50 region is flat. H8 is a one-parameter
 **statistical** model, not the confirmed original algorithm.
+
+![H8 generator audit summary distances](docs/images/h8_generator_fit.png)
+
+*H1-H8 summary distance on the 53-board 2026-12-08 audit (lower is better). H8 is selected
+with posterior-predictive p=0.575; H1-H7 are rejected at p<=0.005. The audit is a summary
+check, not an exact likelihood.*
 
 The legacy hardened version is modelled by **H5** (no safe cell with 3 or 4 adjacent mines, no
 four-in-a-row) and **H6** (H5 hard rules plus a soft three-run penalty `exp(-lambda * n3)`,
@@ -116,6 +133,12 @@ R² 0.9915 and RMSE 2261.11. Only 13 diamonds appear in the winning rows, so the
 multiplier is a small-sample estimate and conflicts with the developer's 1.167-1.20 statement.
 The all-safe-cell diamond rate is used because the simulator samples every safe cell; the
 opened-cell rate is biased by opening choices and is kept only as an audit.
+
+![All-8 payout fit, observed versus predicted](docs/images/payout_all8_fit.png)
+
+*Observed versus predicted payout for the 53 non-bomb wins in the 2026-12-07 all-8 sample.
+The dashed line is parity; R² is 0.99983 and RMSE is 321.32. Bombs are excluded because a bomb
+pays zero by rule. The fit is model-derived and has only 13 winning-row diamonds.*
 
 Legacy configs are retained: the hardened-era model uses the constrained 1.18 diamond
 multiplier, and the all-9 new-era config remains available. Live Solver defaults to all-8.
@@ -170,6 +193,12 @@ continuation value, not click safety. It ran at a **30,000 bet**, 20 games/hour,
 - finalists: the top six cells re-run at 2,000 games per cell per strategy, paired and sharded;
 - ranking: mean of the two strategies' screening means, then the better worst-strategy mean.
 
+![H8 first-click screening heatmaps](docs/images/h8_first_click_heatmaps.png)
+
+*Screening mean net per game for all 28 cells under H8-aware 200 (left) and H8 EV 200 (right),
+300 games per cell per strategy at a 30,000 bet. These are screening means only; the confidence
+intervals are wide and the finalist rerun below is the higher-budget result.*
+
 Selected six from screening:
 
 | Rank | Cell | Kind | Ranking mean | Worst-strategy mean |
@@ -191,6 +220,18 @@ Selected six from screening:
 | `(3,3)` | **6,375.37** (5,308.80 to 7,556.13) | **6,908.82** (5,901.19 to 8,041.21) |
 | `(3,1)` | 4,141.65 (3,121.25 to 5,116.44) | 4,137.12 (3,163.24 to 5,113.08) |
 | `(2,3)` | 4,764.44 (3,608.56 to 5,893.58) | 4,959.38 (3,824.91 to 6,141.29) |
+
+![H8 finalist comparison](docs/images/h8_finalists.png)
+
+*2,000-game finalists with 95% confidence intervals at a 30,000 bet. `(3,3)` (highlighted) is
+the best point estimate for both strategies, but the intervals overlap and this is an in-sample,
+model-derived result.*
+
+![Screening-to-finalist rank change](docs/images/h8_screening_vs_finalist.png)
+
+*Descriptive ranking shift from the 300-game screening to the 2,000-game finalist rerun, using
+the mean of both strategies. The screening leader `(2,4)` drops to third while `(3,3)` moves
+from fourth to first. No confidence intervals are shown in this rank view.*
 
 `(3,3)` wins the finalist round for both strategies (net/hour +127,507.48 for H8-aware 200 and
 +138,176.44 for H8 EV 200), but the screening leader `(2,4)` did not. The finalist confidence
