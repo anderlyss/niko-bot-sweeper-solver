@@ -184,6 +184,10 @@ prioritized by the user later.
 - **Final-board detector geometry is calibrated to one resolution/crop.** Cell origins, pitch,
   and color thresholds target the 1920x1080 sample with `left=360, right=1245, top=290,
   bottom=130`. Other resolutions/layouts need a versioned calibration profile.
+- **Debug overlays do not show the per-board X shift.** Final-board detection retries an
+  indented/forwarded board horizontally (`-8..32 px`) when reward icons are clipped, but
+  `annotate_detections` still draws boxes with the unshifted profile geometry. Production games
+  are unaffected; debug images for indented boards can be offset.
 - **Live detector is calibrated to two UI scales and two skins.** It finds 60x32 cells at 68x40
   pitch and 1.25x 75x40 cells, accepts both the old neutral hidden fill (68,69,76) and the darker
   2026-12 skin (hidden ~50,50,55 / 43,42,47 with a 36,36,41 gap, plus the brighter hover fill

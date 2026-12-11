@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final, Self
 
@@ -45,6 +45,13 @@ MAX_TOP_SHIFT_ROWS: Final = 6
 ROW_MATCH_TOLERANCE: Final = 3
 MIN_ROW_MATCHES: Final = 5
 REFINE_DELTAS: Final = (-2, -1, 0, 1, 2)
+# Forwarded/indented messages can move the whole board horizontally by about one-third of a
+# cell; the fixed crop still finds the rows because three of the four row strips land inside
+# cells, but the reward-icon half-cell then misses the icon. Only boards with an unclassified
+# reward are retried, and only a same-state, more-complete read is accepted.
+HORIZONTAL_REFINE_MIN: Final = -8
+HORIZONTAL_REFINE_MAX: Final = 32
+HORIZONTAL_REFINE_STEP: Final = 1
 
 MIN_FILL_PIXELS: Final = 200
 MIN_CONTENT_PIXELS: Final = 8
@@ -349,6 +356,7 @@ def detect_boards(
                 best = (score, top, read)
         if best is not None:
             _, top, read = best
+            read = _refine_horizontal_read(image, top, layout, read)
             found.append(_make_observation(top, read))
 
     found.sort(key=lambda board: board.top)
@@ -589,6 +597,68 @@ def _read_board(
         content_cells=content_cells,
         known_cells=known_cells,
     )
+
+
+def _unknown_reward_count(read: _BoardRead) -> int:
+    return sum(cell.state is not DetectedState.BOMB and cell.reward is None for cell in read.cells)
+
+
+def _state_signature(read: _BoardRead) -> tuple[str, ...]:
+    return tuple(cell.fill_symbol.replace("B", "G") for cell in read.cells)
+
+
+def _reward_confidence(read: _BoardRead) -> float:
+    return sum(
+        cell.reward_confidence
+        for cell in read.cells
+        if cell.state is not DetectedState.BOMB and cell.reward is not None
+    )
+
+
+def _refine_horizontal_read(
+    image: np.ndarray,
+    top: int,
+    layout: BoardGeometry,
+    baseline: _BoardRead,
+) -> _BoardRead:
+    """Retry a board whose reward icons were clipped by an indented-message X shift.
+
+    The fill grid must stay identical, so this only changes reward alignment, not cell states.
+    A shifted read wins on more classified safe-cell rewards, then higher reward confidence,
+    then a smaller shift; the baseline wins full ties.
+    """
+    baseline_missing = _unknown_reward_count(baseline)
+    if baseline_missing == 0:
+        return baseline
+    best = baseline
+    best_key = (baseline_missing, -_reward_confidence(baseline), 0)
+    baseline_signature = _state_signature(baseline)
+    for shift in range(
+        HORIZONTAL_REFINE_MIN,
+        HORIZONTAL_REFINE_MAX + 1,
+        HORIZONTAL_REFINE_STEP,
+    ):
+        if shift == 0:
+            continue
+        origins = (
+            layout.cell_x_origins[0] + shift,
+            layout.cell_x_origins[1] + shift,
+            layout.cell_x_origins[2] + shift,
+            layout.cell_x_origins[3] + shift,
+        )
+        if origins[0] < 0 or origins[-1] + layout.cell_width > image.shape[1]:
+            continue
+        shifted_layout = replace(layout, cell_x_origins=origins)
+        read = _read_board(image, top, shifted_layout)
+        if read is None or not _is_valid(read):
+            continue
+        if _state_signature(read) != baseline_signature:
+            continue
+        key = (_unknown_reward_count(read), -_reward_confidence(read), abs(shift))
+        if key < best_key:
+            best = read
+            best_key = key
+    return best
 
 
 def _is_valid(read: _BoardRead) -> bool:

@@ -54,7 +54,10 @@ analytics; cell numbers are intentionally not required.
    not implemented because the stride plus deduplication was sufficient for the sample.
 3. **Board detection.** Color masks and row runs locate each 4x7 grid; candidate tops are refined
    by ±2 px; invalid boards are rejected with a reason. Multiple boards in one frame are
-   supported and sorted by top.
+   supported and sorted by top. Forwarded/indented messages can shift the whole board
+   horizontally (~20 px); when a read leaves any safe-cell reward unclassified, the detector
+   retries X shifts in `-8..32 px` and accepts only a valid read with the same fill grid and
+   more rewards, so states are never changed by the retry.
 4. **Cell parsing.** Each cell is classified as opened, post-loss (gray), or bomb by its modal
    fill. Reward icons are classified as bag/diamond by colour content in the left part of the
    cell; the right side is reserved for the number, so a blue/cyan `1` cannot become a diamond.
@@ -74,8 +77,14 @@ analytics; cell numbers are intentionally not required.
    does not pair boards by arbitrary chat proximity.
 8. **Deduplication.** With an external bet map, rounds are keyed by the normalized fill grid
    (blue→green); a recognized header beats a wallet-only fallback, so an edge-clipped sighting
-   cannot turn a BOOM into a cash-out. Without a bet map the original key (grid, balance, net,
-   end reason) is preserved. Scrolling duplicates collapse to the best sighting.
+   cannot turn a BOOM into a cash-out. A production-only second pass also merges adjacent
+   sightings that share an identical cumulative `(balance, net)` within a conservative 2 s
+   window; this catches a scrolled round whose edge row is misread as blue (which the grid key
+   normalizes differently from gray). The merge prefers a recognized header and higher
+   confidence; two conflicting recognized headers keep the best-evidence sighting and emit a
+   warning instead of guessing. Without a bet map the original key (grid, balance, net, end
+   reason) is preserved, and matching `(balance, net)` sightings outside the 2 s window are not
+   collapsed. Scrolling duplicates collapse to the best sighting.
 9. **Validation.** The complete board becomes a `Game`; every safe cell needs a reward. Mine
    count comes from red cells; bet is 100..30000; `payout - bet` must equal the Wallet net.
    Rejections are recorded with a machine-readable reason (missing wallet, unknown end, missing

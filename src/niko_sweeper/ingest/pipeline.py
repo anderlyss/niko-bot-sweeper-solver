@@ -44,6 +44,11 @@ HASH_CHUNK_SIZE: int = 1024 * 1024
 DEBUG_BOARD_MARGIN_TOP: int = 60
 DEBUG_BOARD_MARGIN_BOTTOM: int = 45
 BET_MAP_TIME_PREVIEW: int = 8
+# Production Wallet balances are cumulative, so two sightings with the same ``(balance, net)``
+# are the same round unless a different round intervened. Scrolling can show one round twice
+# within a fraction of a second; observed duplicate gaps were 0.15-0.6 s. Two seconds is a
+# deliberately conservative bound that still rejects a duplicate seen after real play moved on.
+PRODUCTION_DUPLICATE_WINDOW_SEC: float = 2.0
 
 _STATE_BY_DETECTION = {
     DetectedState.OPENED: CellState.REVEALED,
@@ -450,6 +455,7 @@ class IngestCollector:
         self._finalized = True
         if self._bet_map is None:
             return
+        self._collapse_production_wallet_duplicates()
         ordered = sorted(
             self._pending.values(),
             key=lambda pending: (pending.first_seen_sec, pending.board.top),
@@ -505,6 +511,63 @@ class IngestCollector:
                 self._reject(pending.frame_time_sec, pending.board.top, exc.reason)
                 continue
             self._games[_grid_key(pending.board) + "|win"] = game
+
+    def _collapse_production_wallet_duplicates(self) -> None:
+        """Collapse adjacent production sightings that share a cumulative Wallet identity.
+
+        The normalized-grid dedup cannot catch a scrolled round whose top row is misread as
+        blue in one sighting, because blue normalizes to green while gray stays distinct. The
+        cumulative Wallet is stable for one round, so adjacent matching ``(balance, net)``
+        sightings within :data:`PRODUCTION_DUPLICATE_WINDOW_SEC` are merged. This pass only
+        runs with a production bet map; the test-environment dedup is unchanged.
+        """
+        ordered = sorted(
+            self._pending.values(),
+            key=lambda pending: (pending.first_seen_sec, pending.board.top),
+        )
+        kept: list[_PendingGame] = []
+        for pending in ordered:
+            previous = kept[-1] if kept else None
+            if (
+                previous is not None
+                and _wallet_identity(previous) == _wallet_identity(pending)
+                and pending.first_seen_sec - previous.first_seen_sec
+                <= PRODUCTION_DUPLICATE_WINDOW_SEC
+            ):
+                best = pending if _pending_rank(pending) > _pending_rank(previous) else previous
+                self.duplicates += 1
+                self._note_conflicting_duplicate_headers(previous, pending, best)
+                kept[-1] = _PendingGame(
+                    board=best.board,
+                    header=best.header,
+                    wallet=best.wallet,
+                    player=best.player,
+                    frame_time_sec=best.frame_time_sec,
+                    first_seen_sec=previous.first_seen_sec,
+                    end_reason=best.end_reason,
+                )
+                continue
+            kept.append(pending)
+        self._pending = {_grid_key(pending.board): pending for pending in kept}
+
+    def _note_conflicting_duplicate_headers(
+        self,
+        previous: _PendingGame,
+        pending: _PendingGame,
+        best: _PendingGame,
+    ) -> None:
+        previous_reason = _recognized_header_reason(previous)
+        pending_reason = _recognized_header_reason(pending)
+        if previous_reason is None or pending_reason is None or previous_reason is pending_reason:
+            return
+        best_reason = _recognized_header_reason(best)
+        self.warnings.append(
+            f"duplicate production sighting at {previous.first_seen_sec:.2f}s and "
+            f"{pending.first_seen_sec:.2f}s shares Wallet {previous.wallet.balance} "
+            f"({previous.wallet.net}) but headers conflict "
+            f"({previous_reason.value} vs {pending_reason.value}); kept "
+            f"{best.frame_time_sec:.2f}s ({best_reason.value if best_reason else 'unknown'})"
+        )
 
     def _reject(self, frame_time_sec: float, board_top: int, reason: str) -> None:
         self.rejected.append(
@@ -699,12 +762,20 @@ def _pending_confidence(pending: _PendingGame) -> float:
     return _combined_confidence(pending.board, pending.header, pending.wallet)
 
 
+def _wallet_identity(pending: _PendingGame) -> tuple[int, int]:
+    return (pending.wallet.balance, pending.wallet.net)
+
+
+def _recognized_header_reason(pending: _PendingGame) -> IngestEndReason | None:
+    if pending.header is None or pending.header.reason is IngestEndReason.UNKNOWN:
+        return None
+    return pending.header.reason
+
+
 def _pending_rank(pending: _PendingGame) -> tuple[bool, float, float]:
     # A recognized outcome header is stronger evidence than a wallet-only fallback: a board
     # clipped at the crop edge can otherwise turn a BOOM into a CASH_OUT and consume a bet.
-    header_known = (
-        pending.header is not None and pending.header.reason is not IngestEndReason.UNKNOWN
-    )
+    header_known = _recognized_header_reason(pending) is not None
     return (header_known, _pending_confidence(pending), pending.frame_time_sec)
 
 

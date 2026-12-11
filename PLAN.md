@@ -533,3 +533,14 @@ layout remains usable at 1220x820; Solver logging is validated at the UI boundar
   confirmed.
 - Gray cells show reward icons (confirmed). Cell numbers are not read by the ingest pipeline.
 - Current/live rules are no flood, first click opens 3, and H5; an older version allowed number 3.
+
+## Pending after the 2026-12-11 mixed 8/9-mine refit
+
+Do not start these until the mixed-era ingest, H8 generator refit, and payout refit are done:
+
+- **New H8 first-click tournament.** Re-run all 28 cells and the finalist stage for the current
+  mixed 8/9-mine generator, using the refitted mine prior and payout model. The existing
+  30,000-bet 2026-12-08 tournament is historical once 9-mine boards return.
+- **README overhaul again.** Replace the all-8/30k H8 tournament narrative and charts with the
+  mixed 8/9-era fit, payout (including the mine9 term if applicable), new tournament results,
+  and current Session target. Keep old artifacts local as provenance, not current claims.

@@ -23,6 +23,8 @@ FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "vision"
 PERFECT_GRID = ("GGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GRGG", "RGGR")
 PERFECT_GRID_2 = ("RGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GGGG", "RGGR")
 BOOM_GRID = ("XXXX", "XXXR", "RRXX", "RXXR", "GXXX", "GRRX", "GRRX")
+BOOM_GRID_2 = ("XXXX", "XXXR", "RRXX", "RXXR", "GXXX", "GRRX", "GRGX")
+CASH_GRID = ("GGGG", "RGRG", "RGGR", "GRGR", "GGGG", "GRGX", "RGGR")
 
 
 def expected_boards() -> dict[str, dict[str, object]]:
@@ -438,3 +440,144 @@ def test_collector_rejects_a_bet_map_count_mismatch() -> None:
 
     with pytest.raises(BetMapMismatchError, match="2 non-BOOM bets but 1 non-BOOM games"):
         collector.result(frames_seen=1, boards_found=1)
+
+
+def test_production_wallet_duplicate_prefers_a_recognized_header() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(1000,),
+    )
+    collector.add(
+        make_observation(PERFECT_GRID, confidence=0.8),
+        header=header(IngestEndReason.UNKNOWN, confidence=0.4),
+        wallet=wallet(12606, 131),
+        player=None,
+        frame_time_sec=60.55,
+    )
+    collector.add(
+        make_observation(PERFECT_GRID_2, confidence=0.9),
+        header=header(IngestEndReason.PERFECT_CLEAR, confidence=0.95),
+        wallet=wallet(12606, 131),
+        player=None,
+        frame_time_sec=60.70,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert collector.duplicates == 1
+    assert len(result.games) == 1
+    assert result.games[0].bet == 1000
+    assert result.games[0].provenance.frame_time_sec == 60.70
+    assert result.warnings == []
+
+
+def test_production_wallet_duplicate_warns_on_conflicting_headers() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(1000,),
+    )
+    collector.add(
+        make_observation(CASH_GRID, confidence=0.8),
+        header=header(IngestEndReason.CASH_OUT, confidence=0.5),
+        wallet=wallet(12606, 131),
+        player=None,
+        frame_time_sec=71.95,
+    )
+    collector.add(
+        make_observation(PERFECT_GRID, confidence=0.8),
+        header=header(IngestEndReason.PERFECT_CLEAR, confidence=0.95),
+        wallet=wallet(12606, 131),
+        player=None,
+        frame_time_sec=72.10,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert collector.duplicates == 1
+    assert len(result.games) == 1
+    assert result.games[0].provenance.frame_time_sec == 72.10
+    assert all(cell.state is not CellState.POST_LOSS for cell in result.games[0].board.cells)
+    assert any("headers conflict" in warning for warning in result.warnings)
+
+
+def test_production_wallet_duplicate_does_not_collapse_outside_the_window() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(1000, 1000),
+    )
+    collector.add(
+        make_observation(PERFECT_GRID),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=wallet(162398, 10571),
+        player=None,
+        frame_time_sec=1.0,
+    )
+    collector.add(
+        make_observation(PERFECT_GRID_2),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=wallet(162398, 10571),
+        player=None,
+        frame_time_sec=4.0,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert collector.duplicates == 0
+    assert [game.provenance.frame_time_sec for game in result.games] == [1.0, 4.0]
+    assert [game.bet for game in result.games] == [1000, 1000]
+
+
+def test_production_wallet_duplicate_collapses_adjacent_bombs() -> None:
+    collector = IngestCollector(
+        video_sha256="a" * 64,
+        source_path="samples/round.mkv",
+        bet_map=(),
+    )
+    collector.add(
+        make_observation(BOOM_GRID),
+        header=header(IngestEndReason.BOMB),
+        wallet=wallet(176037, -2500),
+        player=None,
+        frame_time_sec=55.75,
+    )
+    collector.add(
+        make_observation(BOOM_GRID_2),
+        header=header(IngestEndReason.BOMB),
+        wallet=wallet(176037, -2500),
+        player=None,
+        frame_time_sec=55.90,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert collector.duplicates == 1
+    assert len(result.games) == 1
+    assert result.games[0].outcome is GameOutcome.LOSS
+    assert result.games[0].bet == 2500
+    assert result.games[0].payout == 0
+
+
+def test_legacy_dedup_does_not_collapse_matching_wallets() -> None:
+    collector = IngestCollector(video_sha256="a" * 64, source_path="samples/round.mkv")
+    collector.add(
+        make_observation(PERFECT_GRID),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=wallet(1500, 500),
+        player=None,
+        frame_time_sec=1.0,
+    )
+    collector.add(
+        make_observation(PERFECT_GRID_2),
+        header=header(IngestEndReason.PERFECT_CLEAR),
+        wallet=wallet(1500, 500),
+        player=None,
+        frame_time_sec=1.3,
+    )
+
+    result = collector.result(frames_seen=2, boards_found=2)
+
+    assert collector.duplicates == 0
+    assert len(result.games) == 2

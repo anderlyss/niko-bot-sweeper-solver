@@ -7,13 +7,19 @@ import pytest
 from niko_sweeper.domain.board import CellCoord
 from niko_sweeper.domain.enums import RewardType
 from niko_sweeper.ingest.board import (
+    BOARD_HEIGHT,
     CELL_HEIGHT,
     CELL_PITCH_Y,
     CELL_WIDTH,
     CELL_X_ORIGINS,
+    DEFAULT_GEOMETRY,
     BoardGeometry,
     BoardObservation,
     DetectedState,
+    _read_board,
+    _refine_horizontal_read,
+    _state_signature,
+    _unknown_reward_count,
     annotate_detections,
     classify_cell,
     detect_boards,
@@ -371,3 +377,25 @@ def test_small_new_diamond_beside_a_purple_digit_is_a_diamond() -> None:
 
     assert observation.state is DetectedState.POST_LOSS
     assert observation.reward is RewardType.DIAMOND
+
+
+def test_horizontal_refinement_recovers_an_indented_board() -> None:
+    shift = 20
+    width = CELL_X_ORIGINS[-1] + CELL_WIDTH + shift + 20
+    image = np.full((BOARD_HEIGHT, width, 3), BACKGROUND, dtype=np.uint8)
+    for row, line in enumerate(PERFECT_GRID):
+        for col, symbol in enumerate(line):
+            x = CELL_X_ORIGINS[col] + shift
+            y = row * CELL_PITCH_Y
+            image[y : y + CELL_HEIGHT, x : x + CELL_WIDTH] = FILL_COLORS[symbol]
+            if symbol == "G":
+                image[y + 10 : y + 30, x + 10 : x + 30] = BAG_PATCH
+
+    baseline = _read_board(image, 0, DEFAULT_GEOMETRY)
+    assert baseline is not None
+    assert _unknown_reward_count(baseline) > 0
+
+    refined = _refine_horizontal_read(image, 0, DEFAULT_GEOMETRY, baseline)
+
+    assert _unknown_reward_count(refined) == 0
+    assert _state_signature(refined) == _state_signature(baseline)
