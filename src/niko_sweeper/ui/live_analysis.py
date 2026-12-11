@@ -6,11 +6,12 @@ produce a particle set it falls back to the exact visible-number solver and labe
 ``exact_fallback``.
 
 The default sampler is :class:`~niko_sweeper.simulator.belief.H8MCMCSampler`, which models the
-2026-12-07 all-8 era (H7 connectivity plus a soft mine-edge penalty). The legacy H6 sampler can
-still be injected for tests or historical boards. Cash-out uses the all-8 fitted per-bet reward
-model. The live current_reward is treated as the party's cash-out value (base already included
-by the game). This is decision support, not a guarantee: H8 probabilities are approximate and
-the user-supplied amount can be wrong.
+2026-12-10 mixed 8/9-mine era (H7 connectivity plus a soft mine-edge penalty). The legacy H6
+sampler can still be injected for tests or historical boards. Cash-out uses the all-8 fitted
+per-bet reward model, which is not refitted in this generator stage. The live current_reward is
+treated as the party's cash-out value (base already included by the game). This is decision
+support, not a guarantee: H8 probabilities are approximate and the user-supplied amount can be
+wrong.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.belief import (
     DEFAULT_H8_EDGE_LAMBDA,
+    DEFAULT_H8_MINE_PRIOR,
     DEFAULT_PROBABILITY_PRIOR_STRENGTH,
     H8MCMCSampler,
     MineSample,
@@ -37,11 +39,11 @@ from niko_sweeper.simulator.belief import (
 from niko_sweeper.simulator.types import RewardPayoutConfig
 from niko_sweeper.solver import SolveRequest, solve
 
-# The live game has generated exactly 8 mines since the 2026-12-07 version change. Historical
-# recordings still contain both 8- and 9-mine boards, so the solver and ingest layers keep
-# supporting both; only the live belief is pinned to the current rule.
-DEFAULT_LIVE_MINE_COUNT: Final = 8
-DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = (1.0, 0.0)
+# The 2026-12-10 live version again generates both 8- and 9-mine boards. The live belief and the
+# exact fallback both use the mixed prior, so neither is pinned to eight. ``None`` lets the
+# fallback solver consider every feasible total with the supplied prior.
+DEFAULT_LIVE_MINE_COUNT: Final[int | None] = None
+DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = DEFAULT_H8_MINE_PRIOR
 # All-8 payout fit from the 2026-12-07 sample. The legacy 1.18 fit and the all-9 new-era config
 # remain available in analytics/profitability; the live board receives the cash-out value from
 # the game, so base is already inside current_reward.
@@ -391,8 +393,8 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         board: Player-visible board. It is never combined with a true generated mine set.
         bet: Optional positive bet used only for the cash-out hint.
         current_reward: Optional positive accumulated reward used only for the cash-out hint.
-        mine_prior: ``P(8)`` and ``P(9)`` for the exact fallback; defaults to the current live
-            rule, which is exactly 8 mines. The H8 sampler itself always uses eight mines.
+        mine_prior: ``P(8)`` and ``P(9)`` used by both the H8 sampler and the exact fallback;
+            defaults to the Laplace-smoothed 2026-12-11 mixed prior.
         strategy: Live click/cash-out strategy. Its particle budget is used unless
             ``sample_count`` is supplied explicitly.
         sample_count: Optional post-thinning MCMC sample override for tests and callers that
@@ -436,6 +438,7 @@ def analyze_live_board(  # noqa: PLR0913 - explicit user-facing analysis inputs
         burn_in=burn_in,
         thinning=thinning,
         chains=chains,
+        mine_prior=mine_prior,
         soft_mine_edge_lambda=soft_mine_edge_lambda,
         seed=seed,
     )

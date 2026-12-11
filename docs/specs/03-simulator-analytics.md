@@ -8,8 +8,8 @@ profitability under explicit assumptions. Every output states its config and see
 ## Generator hypotheses
 
 The board is generated on the first click; 3 cells are guaranteed clear. Historical boards have
-8 or 9 mines; the current live version always has exactly 8. Candidate models, fit against
-observed final boards:
+8 or 9 mines. The 2026-12-07/08 live version had exactly 8 mines, but the 2026-12-10 version
+returns to mixed 8/9-mine generation. Candidate models, fit against observed final boards:
 
 - **H1 — random clear set (legacy).** Pick the first click uniformly from 28; the clear set is
   that cell plus 2 distinct cells chosen uniformly from the other 27; place `M` mines uniformly
@@ -38,21 +38,27 @@ observed final boards:
   baseline.
 - **H7 — safe-cell connectivity baseline.** H2 clear set, then uniform mine placement,
   rejection-sampled until every non-mine cell (numbered-safe and zero cells) belongs to one
-  orthogonally 4-connected component. This is not era-specific: all 639 observed final boards
-  (103 new-era 8-mine, 50 legacy 8-mine, 486 legacy 9-mine) are connected, while uniform, H5 and
-  H6 placements are connected only about 40–59% of the time. H7 is therefore a real generator
-  constraint, but it does not fit mine density alone.
-- **H8 — 2026-12-07 new-era model.** H7 connectivity hard constraint plus a soft mine-edge
-  dispersion penalty: a uniform H7-valid placement is accepted with probability
-  `exp(-lambda_edges * E)`, where `E` is the number of unordered orthogonal mine-mine edges
-  (default `soft_mine_edge_lambda=0.48`). It has no hard no-four-run or no-3-adjacent rule, so
-  three-adjacent safe cells and rare four-runs remain possible, as the new boards require. It is
-  a one-parameter statistical model, not a confirmed original algorithm; `λ_edges=0` reproduces
-  H7. On the 103 2026-12-07 boards H8 has distance 0.187 (p≈0.49) while H7 has 1.340 (p≈0.00);
-  on the combined 156 all-8 boards (2026-12-07 + 2026-12-08) H8 has distance ≈0.21 (p≈0.30).
-  The original `λ_edges=0.45` was the coarse 2026-12-07 fit; a finer grid on the combined sample
-  puts the flat minimum at 0.48–0.50. `0.48` is the default and `H8_LEGACY_EDGE_LAMBDA=0.45` is
-  kept for reproducing historical reports and benchmarks.
+  orthogonally 4-connected component. This is not era-specific: all 723 observed final boards
+  (48 + 33 2026-12-11 mixed, 156 2026-12-07/08 8-mine, 486 legacy 9-mine) are connected, while
+  uniform, H5 and H6 placements are connected only about 40–59% of the time. H7 is therefore a
+  real generator constraint, but it does not fit mine density alone.
+- **H8 — new-era mixed model.** H7 connectivity hard constraint plus a soft mine-edge dispersion
+  penalty: a uniform H7-valid placement is accepted with probability
+  `exp(-lambda_edges * E)`, where `E` is the number of unordered orthogonal mine-mine edges. It
+  has no hard no-four-run or no-3-adjacent rule, so three-adjacent safe cells and rare four-runs
+  remain possible, as the new boards require. It is a one-parameter statistical model, not a
+  confirmed original algorithm; `λ_edges=0` reproduces H7. On the 103 2026-12-07 boards H8 has
+  distance 0.187 (p≈0.49) while H7 has 1.340 (p≈0.00); on the combined 156 all-8 boards
+  (2026-12-07 + 2026-12-08) H8 has distance ≈0.21 (p≈0.30) with `λ_edges=0.48`.
+  The 2026-12-10 version returns to mixed 8/9-mine generation. On the 81-board 2026-12-11
+  sample (48 eights, 33 nines) H8 is selected with **`λ_edges=0.05`** (distance 0.210, p≈0.69;
+  H7 0.252, p≈0.54; H1-H6 rejected). The new eight-mine boards are **not** identical to the
+  previous all-8 sample: mine edges and zero-adjacent safe cells are higher and isolated mines
+  and mine components lower. A single low λ fits both totals; a count-specific λ improves the
+  summary distance only marginally (best pair λ8≈0.15, λ9≈0.00) and is not justified by 48/33
+  boards. `H8_ALL8_EDGE_LAMBDA=0.48` (2026-12-07/08) and `H8_LEGACY_EDGE_LAMBDA=0.45` (original
+  coarse fit) are kept for reproducing historical artifacts; use `mine_prior=(1.0, 0.0)` for
+  all-8 work.
 
 The **era switch** is explicit. `legacy` compares H1–H6 and keeps H5/H6 selection; `new`
 compares H1–H8 and selects H8 only when it improves on the H7 connectivity baseline. Legacy
@@ -75,11 +81,24 @@ hypothesis distances/p-values, selected parameters, and warnings. The 2026-12-08
 `--soft-mine-edge-lambda 0.48`; its richer `finetune.md`/`finetune.json` also record the lambda
 grid, the negative H9/clear-set checks, and a synthetic live-belief calibration check.
 
+The 2026-12-11 mixed refit is reproducible with the analysis script kept beside its artifact:
+
+```bash
+uv run python data/reports/generator_2026-12-11/build_audit.py
+```
+
+It writes `results.json` and `report.md` with the mixed prior, new8-vs-old8 and
+new8-vs-new9 feature comparisons, the λ grid (per-count and mixed), the count-specific λ check,
+and the H1-H8 comparison on all 81 boards. The `niko generator-audit` command remains the
+8-mine/new-era structural audit; it filters to eight mines and is not a mixed-audit command.
+
 Mine count prior: `P(M=8)`, `P(M=9)`, optionally conditioned on bet size. The prior is estimated
 with Laplace smoothing and stored with the fitted model. The verified legacy sample has 81
 nine-mine and 50 eight-mine boards; the corrected 486-board sample is all nine-mine and the
-2026-12-07 sample is all eight-mine. The prior is therefore era-confounded, and comparisons use
-a forced `(1,0)` or `(0,1)` prior where the mine count is part of the comparison design.
+2026-12-07/08 sample is all eight-mine. The current 2026-12-11 sample has 48 eights and 33 nines;
+its Laplace prior is `(49/83, 34/83) ≈ (0.590, 0.410)` with a raw P(8) Wilson 95% interval of
+about 0.48–0.69. Comparisons use a forced `(1,0)` or `(0,1)` prior where the mine count is part
+of the comparison design.
 
 Fitting method: exact likelihood where feasible, otherwise approximate Bayesian computation
 (ABC) or simulation-based comparison of summary statistics. The summary includes mine-count
@@ -161,24 +180,28 @@ KPI: expected net per game and per hour, using `games_per_hour` (default 20).
   mixture, not exact posterior mine-count mass. The H2 clear-set/first-click prior is **not**
   separately modelled in this approximation. If no total can be seeded, the sampler returns an
   empty tuple and the policy falls back; it never guesses.
-- **`H8MCMCSampler`** (5.15) is the new-era all-8 belief. It receives only the visible `Board`,
-  conditions on every opened number and known bomb, and builds chains at a fixed total of eight
-  mines. Chains are seeded from the same `build_constraints`/`propagate`/`RandomSampler`
-  machinery, rejecting seeds whose non-mine cells are not one 4-connected component (H7). A
-  proposal swaps one variable hidden mine with one variable hidden safe cell and is rejected
-  unless the opened numbers and H7 connectivity still hold; otherwise it is accepted with
-  probability `exp(-lambda_edges * (E_new - E_old))`, where `E` is the number of unordered
-  orthogonal mine-mine edges (default `lambda_edges=0.48`; `0.45` is the legacy fit). The
-  stationary target is
+- **`H8MCMCSampler`** (5.15, mixed totals since 2026-12-11) is the new-era belief. It receives
+  only the visible `Board`, conditions on every opened number and known bomb, and builds
+  independent chains for every total with positive prior weight (8 or 9). Chains are seeded from
+  the same `build_constraints`/`propagate`/`RandomSampler` machinery, rejecting seeds whose
+  non-mine cells are not one 4-connected component (H7). A proposal swaps one variable hidden
+  mine with one variable hidden safe cell and is rejected unless the opened numbers and H7
+  connectivity still hold; otherwise it is accepted with probability
+  `exp(-lambda_edges * (E_new - E_old))`, where `E` is the number of unordered orthogonal
+  mine-mine edges. The stationary target is
 
       P(mines) proportional to exp(-lambda_edges * E(mines))
 
-  over visible-consistent, H7-connected eight-mine placements. The legacy H5 no-four-run and
-  no-3-adjacent rules are deliberately **not** enforced, so the sampler allows the three-adjacent
-  safe cells and rare four-runs observed after 2026-12-07. It drops the H2 clear-set/first-click
-  prior, assumes the player knows the count is eight, and returns an empty tuple when no H7 seed
-  can be found. `lambda_edges=0` reproduces the H7 baseline. `H8MCMCSample` requires exactly eight
-  mines. The H6 sampler keeps its existing H5 target and is unchanged.
+  over visible-consistent, H7-connected placements with a fixed total. Samples are split across
+  totals in proportion to `mine_prior` (default `(49/83, 34/83)`); the per-total normalizers are
+  not estimated, so this is the prior mixture, not exact posterior mine-count mass. The legacy
+  H5 no-four-run and no-3-adjacent rules are deliberately **not** enforced, so the sampler
+  allows the three-adjacent safe cells and rare four-runs observed after 2026-12-07. It drops the
+  H2 clear-set/first-click prior and returns an empty tuple when no H7 seed can be found.
+  `lambda_edges=0` reproduces the H7 baseline. The default `lambda_edges` is **0.05**;
+  `H8_ALL8_EDGE_LAMBDA=0.48` and `H8_LEGACY_EDGE_LAMBDA=0.45` are historical all-8 fits.
+  `mine_prior=(1.0, 0.0)` reproduces the all-8 behavior. `H8MCMCSample` accepts either total.
+  The H6 sampler keeps its existing H5 target and is unchanged.
 - **Probability smoothing.** `smoothed_mine_probabilities` applies a Beta prior with mean equal
   to the sampled hidden mine density and default strength 4.0. A cell seen safe in every particle
   gets a small positive mine probability instead of an overconfident 0%; strength 0 reproduces
@@ -275,11 +298,11 @@ remain available for historical boards. The benchmark sampler uses 200/1,000 sam
 500, thinning 5, and four chains; the live default is now H8-aware 200 with the same burn-in,
 thinning, and chains.
 
-> **Target note (2026-12-08).** The table below is the historical `λ_edges=0.45` benchmark at
-> 25,000 bet. The live default moved to `λ_edges=0.48`; the λ=0.48 live-variant rerun in the
-> next subsection is also historical at 25,000. The current Session target comes from the
-> 2026-12-08 all-28 first-click tournament at 30,000 (see "Current H8 first-click target"
-> below).
+> **Target note (2026-12-11).** The tables below are historical all-8 benchmarks. The
+> 2026-12-10 version returns to mixed 8/9-mine generation and the H8 live defaults moved to
+> `lambda_edges=0.05` with the mixed prior. Every target in this section is therefore **stale**:
+> it is kept as provenance and must not be presented as the current expected value until the
+> mixed-era first-click tournament and payout refit are run.
 
 Reproduce:
 
@@ -329,14 +352,14 @@ the current `TARGET_MEAN_NET`. The λ=0.45 table above remains the historical be
 profitability proof. The refit only re-ran the live variant, so the 1,000-particle and EV
 comparisons are not available at λ=0.48.
 
-### Current H8 first-click target (30,000)
+### Historical H8 first-click target (30,000, stale after 2026-12-10)
 
-The current Session target comes from the 2026-12-08 `first-click-h8-tournament`, which screened
-all 28 cells with 300 games per cell per strategy (`h8_aware_200`, `h8_ev_200`) and re-ran the
-top six finalists at 2,000 games per cell per strategy. It uses H8 with
-`soft_mine_edge_lambda=0.48`, the all-8 payout, a 30,000 bet, and 20 games/hour. The best
-finalist cell was `(3,3)` for both strategies; the H8-aware 200 result sets
-`TARGET_MEAN_NET = 6,375.3740156525633160`:
+The `TARGET_MEAN_NET` value still in `ui/live_session.py` comes from the 2026-12-08
+`first-click-h8-tournament`, which screened all 28 cells with 300 games per cell per strategy
+(`h8_aware_200`, `h8_ev_200`) and re-ran the top six finalists at 2,000 games per cell per
+strategy. It uses H8 with `soft_mine_edge_lambda=0.48`, the all-8 payout, a 30,000 bet, and 20
+games/hour. The best finalist cell was `(3,3)` for both strategies; the H8-aware 200 result sets
+the **stale** `TARGET_MEAN_NET = 6,375.3740156525633160`:
 
 | Policy | Cell | Mean net/game | 95% CI | Net/hour |
 |---|---:|---:|---:|---:|

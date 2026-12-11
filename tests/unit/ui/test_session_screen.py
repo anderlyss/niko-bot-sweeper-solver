@@ -63,6 +63,7 @@ def test_session_screen_describes_the_h8_target(
     assert any("H8-aware 200-particle" in text for text in labels)
     assert any("first click (3,3)" in text for text in labels)
     assert any("6,375.37/game" in text for text in labels)
+    assert any("STALE" in text for text in labels)
     assert not any("all-9" in text for text in labels)
     assert not any("-1,919" in text for text in labels)
 

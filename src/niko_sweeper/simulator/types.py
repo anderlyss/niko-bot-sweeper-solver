@@ -102,8 +102,9 @@ class GeneratorConfig(BaseModel):
 
     ``soft_mine_edge_lambda`` weights the H8 rejection acceptance probability
     ``exp(-lambda * E)``, where ``E`` is the number of unordered orthogonal mine-mine edges. It
-    applies only to H8; a value of zero makes H8 reproduce H7 exactly. The default 0.48 is the
-    refit on the combined 156-board all-8 sample; 0.45 is the original 2026-12-07 fit.
+    applies only to H8; a value of zero makes H8 reproduce H7 exactly. The default 0.05 is the
+    single-lambda refit on the 2026-12-11 mixed 8/9 sample; 0.48 and 0.45 are historical all-8
+    fits used with ``mine_prior=(1.0, 0.0)`` for provenance.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -115,7 +116,7 @@ class GeneratorConfig(BaseModel):
     edge_weight: float = Field(default=1.2, gt=0.0)
     interior_weight: float = Field(default=1.0, gt=0.0)
     soft_three_run_lambda: float = Field(default=1.0, ge=0.0)
-    soft_mine_edge_lambda: float = Field(default=0.48, ge=0.0)
+    soft_mine_edge_lambda: float = Field(default=0.05, ge=0.0)
 
     @field_validator("mine_prior")
     @classmethod

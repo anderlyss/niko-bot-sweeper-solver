@@ -18,16 +18,17 @@ prioritized by the user later.
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
 ## Solver
-- **All-8 live defaults are implemented; validation remains open.** The live rule changed to
-  exactly 8 mines on 2026-12-07. `DEFAULT_LIVE_MINE_PRIOR` is `(1.0, 0.0)`, the exact fallback
-  uses `mine_count=8`, the 103-game all-8 generator fit selects H8 (`niko generator-audit`), and
-  the live Solver now defaults to `H8MCMCSampler` 200 (burn-in 500, thinning 5, four chains,
-  soft mine-edge λ=0.48 after the 2026-12-08 refit) with `NEW_ERA_ALL8_REWARD_CONFIG`.
-  `TARGET_MEAN_NET` is the λ=0.48 H8-aware 200 benchmark at `(3,3)`, 25,000 bet, 20 games/hour:
-  `+4,423.2070112731222200/game` (95% CI +3,528.01…+5,379.10; net/hour +88,464.14). The historical
-  λ=0.45 value `+4,704.3126326490389600` was superseded by the 2026-12-08 rerun. This is still a
-  model-derived, in-sample result: it needs live validation, and a fresh H8 first-click tournament
-  remains open.
+- **Mixed 8/9 live defaults are implemented; payout and validation remain open.** The live rule
+  returned to mixed 8/9-mine generation on 2026-12-10. `DEFAULT_LIVE_MINE_PRIOR` is the
+  Laplace-smoothed 2026-12-11 prior `(49/83, 34/83)`, both the H8 belief and the exact fallback
+  consider both totals, and the live Solver defaults to `H8MCMCSampler` 200 (burn-in 500,
+  thinning 5, four chains, soft mine-edge λ=0.05). The live payout config is still
+  `NEW_ERA_ALL8_REWARD_CONFIG`: it has no nine-mine term and is a stale all-8 fit, so a mixed-era
+  payout refit is the next required stage. `TARGET_MEAN_NET = 6,375.3740156525633160` is the
+  old all-8 λ=0.48 first-click tournament value at `(3,3)`, 30,000 bet, 20 games/hour; it is
+  **stale** and flagged as such in the Session UI. Historical λ=0.48/0.45 results remain
+  provenance only. The H8 belief is model-derived and in-sample; live validation and a fresh
+  mixed-era first-click tournament remain open.
   Historical recordings and stored games still contain both 8 and 9 mines, so the H6 belief and
   old payout configs remain available.
 
@@ -80,21 +81,24 @@ prioritized by the user later.
   lowest mean summary distance across 5 seeds; λ=1.0 had a higher mean p but was unstable
   (`p` range 0.005–0.450). The new era is modelled by H8 instead; H6 remains the legacy
   statistical refinement.
-- **H7 is resolved: safe-cell connectivity is universal in the observed data.** Across all 642
-  final boards (53 2026-12-08 8-mine, 103 2026-12-07 8-mine, 50 legacy 8-mine, 486 legacy all-9),
-  the non-mine cells form one orthogonally 4-connected component; the one-sided 95% upper bound
-  on violations is ~0.47%.
+- **H7 is resolved: safe-cell connectivity is universal in the observed data.** Across all 723
+  final boards (48 + 33 2026-12-11 mixed, 156 2026-12-07/08 all-8, 486 legacy all-9), the
+  non-mine cells form one orthogonally 4-connected component; the one-sided 95% upper bound on
+  violations is ~0.42%.
   Uniform/H5/H6 simulations violate connectivity 41–59% of the time, so H7 is a real constraint
   and is hard inside H8. It is still not a mathematical proof of the live rule.
-- **H8 is the new-era generator, with residual uncertainty.** H7 connectivity plus a soft
+- **H8 is the mixed-era generator, with residual uncertainty.** H7 connectivity plus a soft
   orthogonal mine-edge penalty `exp(-λ·E)` fits the 103 2026-12-07 boards (distance 0.187,
-  p≈0.49) while H1–H7 are rejected (p≈0.00). H8 permits the observed three-adjacent safe cells
-  and rare four-runs. The 53-board 2026-12-08 sample is consistent with the same model (H7
-  53/53; H8 is the only non-rejected hypothesis), and the combined 156 all-8 fit keeps H8. A
-  finer grid on the combined sample puts the flat minimum at λ=0.48–0.50, so the default moved
-  from the coarse 0.45 to **0.48**; 0.45 is retained as `H8_LEGACY_EDGE_LAMBDA`. H8 remains a
-  one-parameter statistical model, not the confirmed original algorithm. A fresh H8 first-click
-  tournament and live validation remain open. The legacy H6 belief remains available.
+  p≈0.49) while H1–H7 are rejected (p≈0.00); the 156 all-8 sample kept H8 with λ=0.48. The
+  2026-12-10 version returns to mixed 8/9-mine generation. On the 81-board 2026-12-11 sample H8
+  is selected with a single **λ=0.05** (distance 0.210, p≈0.69; H7 0.252, p≈0.54; H1-H6
+  rejected). The new eight-mine boards are not identical to the previous all-8 sample: mine
+  edges and zero-adjacent safe cells are higher, isolated mines and mine components lower. A
+  count-specific λ (best pair λ8≈0.15, λ9≈0.00) improves the summary distance only marginally
+  and is not justified by 48/33 boards. The Laplace prior is `(49/83, 34/83)`. `0.48` and `0.45`
+  are retained only as `H8_ALL8_EDGE_LAMBDA`/`H8_LEGACY_EDGE_LAMBDA` for historical artifacts.
+  H8 remains a statistical model, not the confirmed original algorithm. The live payout model,
+  the Session target, and a fresh mixed-era first-click tournament remain open.
 - **The "99% safe" live complaint is not explained by H8 misfit alone.** A synthetic check that
   reveals 55% of true H8 boards and runs the live belief finds the actual mine rate of cells
   shown below 1% is ~0.3%, so the MCMC/smoothing is not internally overconfident under H8. The

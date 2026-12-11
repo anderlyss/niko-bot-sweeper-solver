@@ -23,7 +23,11 @@ from niko_sweeper.simulator import (
     particle_quality,
     smoothed_mine_probabilities,
 )
-from niko_sweeper.simulator.belief import _is_h5_valid, _is_h7_valid
+from niko_sweeper.simulator.belief import (
+    DEFAULT_H8_MINE_PRIOR,
+    _is_h5_valid,
+    _is_h7_valid,
+)
 from niko_sweeper.simulator.generator import (
     _count_three_runs,
     _has_four_run,
@@ -442,6 +446,7 @@ def test_h8_mcmc_samples_respect_visible_numbers_and_are_h7() -> None:
         burn_in=50,
         thinning=1,
         chains=2,
+        mine_prior=(1.0, 0.0),
         seed=5,
     )
 
@@ -489,7 +494,12 @@ def test_h8_mcmc_includes_known_bombs() -> None:
             cells.append(Cell(coord=coord, state=CellState.HIDDEN))
     board = Board(cells=tuple(cells))
 
-    samples = H8MCMCSampler(sample_count=20, burn_in=10, seed=3).sample(board)
+    samples = H8MCMCSampler(
+        sample_count=20,
+        burn_in=10,
+        mine_prior=(1.0, 0.0),
+        seed=3,
+    ).sample(board)
 
     assert samples
     for sample in samples:
@@ -601,9 +611,13 @@ def test_h8_mcmc_returns_empty_when_no_h7_seed_exists() -> None:
     assert sampler.sample(board) == ()
 
 
-def test_h8_mcmc_sample_rejects_non_eight_count() -> None:
+def test_h8_mcmc_sample_accepts_mixed_totals_and_rejects_other_counts() -> None:
+    eight = frozenset(list(all_coords())[:8])
+    assert H8MCMCSample(mines=eight, mine_count=8).mine_count == 8
+    nine = frozenset(list(all_coords())[:9])
+    assert H8MCMCSample(mines=nine, mine_count=9).mine_count == 9
     with pytest.raises(ValueError, match="mine_count"):
-        H8MCMCSample(mines=frozenset({CellCoord(col=0, row=0)}), mine_count=9)
+        H8MCMCSample(mines=frozenset({CellCoord(col=0, row=0)}), mine_count=7)
 
 
 @pytest.mark.parametrize(
@@ -624,3 +638,87 @@ def test_invalid_h8_mcmc_configuration_is_rejected(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         H8MCMCSampler(**kwargs)  # type: ignore[arg-type]
+
+
+def _one_corner_zero_board() -> Board:
+    """Return a sparse visible board that leaves both 8- and 9-mine totals feasible."""
+    opened = CellCoord(col=0, row=0)
+    cells = [
+        Cell(
+            coord=coord,
+            state=CellState.REVEALED,
+            adjacent_mines=0,
+            reward=RewardType.MONEY_BAG,
+        )
+        if coord == opened
+        else Cell(coord=coord, state=CellState.HIDDEN)
+        for coord in all_coords()
+    ]
+    return Board(cells=tuple(cells))
+
+
+def test_h8_default_prior_is_the_2026_12_11_mixed_refit() -> None:
+    assert DEFAULT_H8_MINE_PRIOR == (49 / 83, 34 / 83)
+
+
+def test_h8_mcmc_mixed_prior_samples_both_totals_and_stays_h7() -> None:
+    board = _one_corner_zero_board()
+    sampler = H8MCMCSampler(
+        sample_count=200,
+        burn_in=20,
+        chains=2,
+        mine_prior=(0.5, 0.5),
+        seed=1,
+    )
+
+    samples = sampler.sample(board)
+
+    assert samples
+    assert {sample.mine_count for sample in samples} == {8, 9}
+    for sample in samples:
+        assert len(sample.mines) == sample.mine_count
+        assert sample.mines.isdisjoint({CellCoord(col=0, row=0)})
+        assert safe_component_count(sample.mines) == 1
+
+
+def test_h8_mcmc_prior_controls_the_total_mixture() -> None:
+    board = _one_corner_zero_board()
+
+    eights = H8MCMCSampler(
+        sample_count=60,
+        burn_in=10,
+        mine_prior=(1.0, 0.0),
+        seed=2,
+    ).sample(board)
+    nines = H8MCMCSampler(
+        sample_count=60,
+        burn_in=10,
+        mine_prior=(0.0, 1.0),
+        seed=2,
+    ).sample(board)
+    mixed = H8MCMCSampler(
+        sample_count=200,
+        burn_in=10,
+        chains=2,
+        mine_prior=(0.625, 0.375),
+        seed=2,
+    ).sample(board)
+
+    assert eights and all(sample.mine_count == 8 for sample in eights)
+    assert nines and all(sample.mine_count == 9 for sample in nines)
+    counts = {total: sum(s.mine_count == total for s in mixed) for total in (8, 9)}
+    assert counts[8] > 0 and counts[9] > 0
+    assert counts[8] > counts[9]
+
+
+def test_h8_mcmc_mixed_prior_is_deterministic() -> None:
+    board = _one_corner_zero_board()
+    sampler = H8MCMCSampler(
+        sample_count=20,
+        burn_in=10,
+        chains=2,
+        mine_prior=(0.5, 0.5),
+        seed=11,
+    )
+
+    assert sampler.sample(board) == sampler.sample(board)

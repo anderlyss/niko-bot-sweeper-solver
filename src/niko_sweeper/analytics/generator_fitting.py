@@ -44,7 +44,7 @@ _LEGACY_HYPOTHESES = (
     GeneratorHypothesis.H6,
 )
 _NEW_ERA_HYPOTHESES = (*_LEGACY_HYPOTHESES, GeneratorHypothesis.H7, GeneratorHypothesis.H8)
-_DEFAULT_SOFT_MINE_EDGE_LAMBDA = 0.48
+_DEFAULT_SOFT_MINE_EDGE_LAMBDA = 0.05
 
 _MINE_COUNT_LOW = 8
 _MINE_COUNT_HIGH = 9
@@ -398,7 +398,7 @@ class GeneratorFitReport(BaseModel):
     unless H6 has a lower summary distance. H6 is a soft statistical refinement of H5, not a
     confirmed rule; H5 remains the legacy hard baseline. H1-H4 are proxy candidates and are never
     selected. In the ``new`` era the comparison adds H7 (safe-cell connectivity baseline) and H8
-    (connectivity plus soft mine-edge dispersion, the 2026-12-07 model); H8 is selected only when
+    (connectivity plus soft mine-edge dispersion, now a mixed 8/9 model); H8 is selected only when
     it improves on H7. H8 is a statistical model, not a confirmed original algorithm.
     """
 

@@ -5,10 +5,12 @@ player actually did in the current session so the user can compare the observed 
 against the H8-aware simulation target. Entries are append-only JSONL, and money is always
 :class:`~decimal.Decimal`, never binary float.
 
-The target is approximate: it comes from the H8 all-8 generator fit, the all-8 payout model, and
-the H8-aware 200-particle policy at first click ``(3,3)`` on 2,000 paired synthetic boards. The
-live session cannot prove future profitability; it only shows whether the current sample is
-converging toward that benchmark.
+The target is a **stale legacy reference**: it comes from the pre-2026-12-10 all-8 generator
+fit, the all-8 payout model, and the H8-aware 200-particle policy at first click ``(3,3)`` on
+2,000 paired synthetic boards. The live version now generates both 8- and 9-mine boards, so the
+target must not be presented as current until the mixed-era first-click tournament is rerun. The
+live session cannot prove future profitability; it only shows the current sample against that
+historical benchmark.
 """
 
 from __future__ import annotations
@@ -29,9 +31,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
-# H8-aware 200-particle benchmark on 2,000 finalist games per cell at first click (3,3), bet
-# 30,000, 20 games/hour (data/reports/first_click_h8_2026-12-08/results.json). Model-derived and
-# in-sample; the Session screen labels it as such. Uses the current edge lambda 0.48.
+# STALE legacy target. H8-aware 200-particle benchmark on 2,000 finalist games per cell at first
+# click (3,3), bet 30,000, 20 games/hour (data/reports/first_click_h8_2026-12-08/results.json).
+# It predates the 2026-12-10 return to mixed 8/9-mine generation and is kept only for historical
+# comparison. Do not treat it as the current target before rerunning the first-click tournament.
 TARGET_MEAN_NET = Decimal("6375.3740156525633160")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")

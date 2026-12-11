@@ -415,6 +415,33 @@ tests cover both; H7/three-adjacent/four-run behavior is unchanged; the λ=0.48 
 sets `TARGET_MEAN_NET` and the Session copy/tests; focused and fast suites, ruff, format check,
 and mypy pass; docs record the uncertainty and both benchmark artifacts.
 
+## Stage 5.18 — Mixed 8/9-mine H8 generator/belief refit (2026-12-11)
+
+The 2026-12-10 live version returns to mixed 8/9-mine generation. Re-audit the new 81-board
+sample (48 eights, 33 nines), refit the H8 mine prior and edge penalty, and make the H8 belief
+sample both totals without adding unjustified free parameters. This stage is generator/belief
+only; payout fitting, first-click benchmarks, and the README overhaul are out of scope.
+
+**Status:** implemented. H7 is universal (723/723 observed boards). The new eight-mine boards are
+not identical to the previous all-8 sample on H8 features (higher mine edges and zero-adjacent
+safe cells, fewer isolated mines and mine components), so the old `lambda_edges=0.48` is a
+historical artifact. On the mixed sample H8 is selected with a single **`lambda_edges=0.05`**
+(distance 0.210, p≈0.69; H7 0.252, p≈0.54; H1-H6 rejected). A count-specific lambda improves the
+summary distance only marginally (best λ8≈0.15, λ9≈0.00) and is not adopted. The Laplace prior is
+`(49/83, 34/83) ≈ (0.590, 0.410)`; raw P(8) is 48/81 with a Wilson 95% interval of about
+0.48-0.69. `H8MCMCSampler` now samples both totals according to `mine_prior`, keeps
+`(1.0, 0.0)` reproducible for legacy all-8 work, enforces visible numbers/bombs, H7, and the
+soft edge target, and returns empty when no seed exists. `H8MCMCSample` accepts 8 or 9.
+`H8_ALL8_EDGE_LAMBDA=0.48` and `H8_LEGACY_EDGE_LAMBDA=0.45` are preserved as legacy constants.
+The live belief defaults to the mixed prior and λ=0.05; the exact fallback also considers both
+totals. The all-8 payout config remains live for now and the old Session target is stale; both
+are to be revisited in the next stages. Audit artifacts:
+`data/reports/generator_2026-12-11/{results.json,report.md,build_audit.py}` (git-ignored).
+
+**Acceptance:** mixed H8 sample/belief tests, prior/all-8 legacy tests, H7/edge/visibility/
+empty-seed/determinism tests; H6 tests unchanged; ruff, format check, mypy, focused and fast
+suites pass; docs record the mixed prior, λ=0.05, legacy constants, and the stale target.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
@@ -532,12 +559,17 @@ layout remains usable at 1220x820; Solver logging is validated at the UI boundar
   exact mine placement distribution remains approximate. The first click opening all 3 is
   confirmed.
 - Gray cells show reward icons (confirmed). Cell numbers are not read by the ingest pipeline.
-- Current/live rules are no flood, first click opens 3, and H5; an older version allowed number 3.
+- Current/live rules are no flood, first click opens 3, mixed 8/9-mine generation, and H8
+  (H7 connectivity plus a soft mine-edge penalty, λ=0.05); an older version allowed number 3.
 
 ## Pending after the 2026-12-11 mixed 8/9-mine refit
 
-Do not start these until the mixed-era ingest, H8 generator refit, and payout refit are done:
+The mixed-era ingest and H8 generator/belief refit are done (Stage 5.18). Do not start the
+following until the mixed-era **payout refit** is done:
 
+- **Mixed 8/9 payout refit.** Refit the per-bet payout model on the new mixed sample, deciding
+  whether the mine9 term is identifiable and whether the live all-8 config must be replaced. The
+  existing 2026-12-07 all-8 fit remains historical and is not a mixed-era model.
 - **New H8 first-click tournament.** Re-run all 28 cells and the finalist stage for the current
   mixed 8/9-mine generator, using the refitted mine prior and payout model. The existing
   30,000-bet 2026-12-08 tournament is historical once 9-mine boards return.

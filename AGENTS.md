@@ -28,11 +28,14 @@ network calls to Discord. This is analysis and decision support only.
   version, long before the recording, could show number 3. The **2026-12-07 night-time live
   version changed**: safe cells with 3 adjacent mines are back, four-runs are no longer
   absolutely forbidden (3 of 103 boards), and mines are more dispersed; model it with H8
-  (H7 safe-cell connectivity plus soft mine-edge dispersion) and keep H1-H6 as legacy. Live
-  colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is unused in the hardened version. H8 is a
-  statistical model, not a confirmed original algorithm.
-- **All non-mine cells are 4-connected in every observed board** (642/642 across both eras).
-  H7 connectivity is a tested constraint inside H8; uniform, H5 and H6 placements violate it.
+  (H7 safe-cell connectivity plus soft mine-edge dispersion) and keep H1-H6 as legacy. The
+  **2026-12-10 live version returned to mixed 8/9-mine generation**; H8 now samples both totals
+  from a mixed prior with a single low edge penalty, while the old all-8 λ=0.48/0.45 fits are
+  historical. Live colors are 0=no digit, 1=blue, 2=purple, 3=red; 3 is unused in the hardened
+  version. H8 is a statistical model, not a confirmed original algorithm.
+- **All non-mine cells are 4-connected in every observed board** (723/723 across the hardened,
+  2026-12-07/08, and 2026-12-11 eras). H7 connectivity is a tested constraint inside H8;
+  uniform, H5 and H6 placements violate it.
 - Bets are bounded to **100..30,000** (inclusive); all-in is impossible. A perfect clear earns
   an extra bonus; diamonds are slightly rarer and pay 16.7%–20% more than bags.
 - The player may **cash out after any safe click**; cash-out pays accumulated rewards only.

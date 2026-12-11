@@ -129,14 +129,14 @@ def _strategy_samples() -> tuple[_FakeSample, ...]:
     )
 
 
-def test_live_rules_use_exactly_eight_mines() -> None:
-    assert DEFAULT_LIVE_MINE_COUNT == 8
-    assert DEFAULT_LIVE_MINE_PRIOR == (1.0, 0.0)
+def test_live_rules_use_the_mixed_8_9_prior() -> None:
+    assert DEFAULT_LIVE_MINE_COUNT is None
+    assert DEFAULT_LIVE_MINE_PRIOR == (49 / 83, 34 / 83)
 
 
 def test_live_defaults_use_h8_and_the_all8_payout() -> None:
     assert DEFAULT_LIVE_REWARD_CONFIG is NEW_ERA_ALL8_REWARD_CONFIG
-    assert DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA == 0.48
+    assert DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA == 0.05
     assert (
         DEFAULT_LIVE_MCMC_BURN_IN,
         DEFAULT_LIVE_MCMC_THINNING,

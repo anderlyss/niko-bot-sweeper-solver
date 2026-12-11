@@ -2,6 +2,8 @@
 
 from niko_sweeper.simulator.belief import (
     DEFAULT_H8_EDGE_LAMBDA,
+    DEFAULT_H8_MINE_PRIOR,
+    H8_ALL8_EDGE_LAMBDA,
     H8_LEGACY_EDGE_LAMBDA,
     H6BeliefSample,
     H6BeliefSampler,
@@ -70,6 +72,7 @@ from niko_sweeper.simulator.types import (
 
 __all__ = [
     "DEFAULT_H8_EDGE_LAMBDA",
+    "DEFAULT_H8_MINE_PRIOR",
     "DEFAULT_PIMC_ACTIONS",
     "DEFAULT_PIMC_MAX_ROLLOUT_STEPS",
     "DEFAULT_PIMC_WORLDS",
@@ -78,6 +81,7 @@ __all__ = [
     "DEFAULT_POMCP_MAX_ROLLOUT_STEPS",
     "DEFAULT_POMCP_SIMULATIONS",
     "DEFAULT_POMCP_WORLDS",
+    "H8_ALL8_EDGE_LAMBDA",
     "H8_LEGACY_EDGE_LAMBDA",
     "ORACLE_STRATEGY_NAME",
     "BayesianGreedy",
