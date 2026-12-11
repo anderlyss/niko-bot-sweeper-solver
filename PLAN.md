@@ -442,6 +442,35 @@ are to be revisited in the next stages. Audit artifacts:
 empty-seed/determinism tests; H6 tests unchanged; ruff, format check, mypy, focused and fast
 suites pass; docs record the mixed prior, λ=0.05, legacy constants, and the stale target.
 
+## Stage 5.19 — Mixed 8/9 payout refit (2026-12-11)
+
+The 2026-12-10 generator returns to mixed 8/9-mine boards, so the all-8 payout fit no longer
+matches the live era. Refit the per-bet payout model on the 81-game 2026-12-11 sample, restore
+the nine-mine term only if the mixed data support it, keep the legacy/all-8/all-9 models
+reproducible, and switch the live Solver default to the new mixed config. This stage does not
+rerun the first-click tournament or update the stale Session target.
+
+**Status:** implemented. The 81 games contain 44 non-bomb wins (31 eights, 13 nines; 17 perfect
+clears; 15 opened diamonds) and 37 bombs. A new `mixed` feature mode keeps the estimable
+`[mine_count == 9]` column and the unconstrained diamond multiplier. The full model gives a
+nine-mine bet fraction of 0.06041 with a robust (HC1) 95% CI of −0.00013 to 0.12094, but the
+term worsens payout-space RMSE (349.84 vs 345.26) and a bet-squared-weighted fit gives ≈0.003 (bet-weighted ≈0.022), so the
+fit does **not** support a non-zero bonus. The selected config zeroes `mine9_bonus` and keeps
+the raw coefficient/CI in the `mine_nine` diagnostic. `NEW_ERA_MIXED_REWARD_CONFIG` (era="new")
+is base −0.08557, bag fraction 0.09250, diamond multiplier 4.9096 (bootstrap 95% CI 4.301–5.572),
+all-safe diamond probability 29/1587, perfect bonus 0.10923, mine9 0. Fit: R² 0.98905, RMSE
+345.26, MAE 171.73; the constrained 1.18 alternative has R² 0.97175 and RMSE 554.43. The live
+Solver default now uses the mixed config; `NEW_ERA_ALL8_REWARD_CONFIG`, `NEW_ERA_REWARD_CONFIG`,
+and the legacy 1.18 fit are unchanged. `niko report --payout-mode mixed` reproduces the artifact
+at `data/reports/payout_2026-12-11/` (30,000 bet, H8 era, seed 0; git-ignored). The Session
+target remains the stale all-8 tournament value until the mixed-era first-click tournament.
+
+**Acceptance:** mixed fit includes and, when supported, recovers the nine-mine column; a
+no-effect sample returns a zero config bonus with an unsupported warning; legacy and all-8 fits
+are unchanged; the live default uses the mixed config; diamond and nine-mine diagnostics are
+reported; the mixed report artifact is reproducible; ruff, format check, mypy, focused tests,
+and the fast suite pass.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
@@ -564,15 +593,15 @@ layout remains usable at 1220x820; Solver logging is validated at the UI boundar
 
 ## Pending after the 2026-12-11 mixed 8/9-mine refit
 
-The mixed-era ingest and H8 generator/belief refit are done (Stage 5.18). Do not start the
-following until the mixed-era **payout refit** is done:
+The mixed-era ingest, H8 generator/belief refit, and mixed 8/9 payout refit are done (Stages
+5.18 and 5.19). The nine-mine payout term is not supported by the 44-win sample and is omitted
+from the live config. The remaining work:
 
-- **Mixed 8/9 payout refit.** Refit the per-bet payout model on the new mixed sample, deciding
-  whether the mine9 term is identifiable and whether the live all-8 config must be replaced. The
-  existing 2026-12-07 all-8 fit remains historical and is not a mixed-era model.
 - **New H8 first-click tournament.** Re-run all 28 cells and the finalist stage for the current
-  mixed 8/9-mine generator, using the refitted mine prior and payout model. The existing
-  30,000-bet 2026-12-08 tournament is historical once 9-mine boards return.
+  mixed 8/9-mine generator, using the refitted mine prior and the mixed payout config. The
+  existing 30,000-bet 2026-12-08 tournament is historical once 9-mine boards return. The stale
+  Session target stays flagged until this is done.
 - **README overhaul again.** Replace the all-8/30k H8 tournament narrative and charts with the
-  mixed 8/9-era fit, payout (including the mine9 term if applicable), new tournament results,
-  and current Session target. Keep old artifacts local as provenance, not current claims.
+  mixed 8/9-era fit, the mixed payout (nine-mine term reported but omitted), new tournament
+  results, and current Session target. Keep old artifacts local as provenance, not current
+  claims.

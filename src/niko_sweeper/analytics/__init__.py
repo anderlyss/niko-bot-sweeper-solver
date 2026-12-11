@@ -30,6 +30,7 @@ from niko_sweeper.analytics.payout import (
 )
 from niko_sweeper.analytics.profitability import (
     DiamondComparison,
+    MineNineComparison,
     ObservedProfitability,
     ProfitabilityConfig,
     RewardConfigFit,
@@ -58,6 +59,7 @@ __all__ = [
     "GameFeatures",
     "GeneratorFitReport",
     "HypothesisFit",
+    "MineNineComparison",
     "ObservedBoard",
     "ObservedProfitability",
     "PayoutCandidate",

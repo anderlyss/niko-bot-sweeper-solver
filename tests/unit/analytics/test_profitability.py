@@ -329,6 +329,91 @@ def test_all8_fit_warns_when_diamond_multiplier_conflicts_with_legacy_prior() ->
     )
 
 
+def test_mixed_fit_recovers_the_nine_mine_coefficient() -> None:
+    rows = config_rows(200, KNOWN_REWARDS)
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(rows)),
+        feature_mode=RewardFeatureMode.MIXED,
+    )
+
+    assert result.config is not None
+    assert result.feature_mode is RewardFeatureMode.MIXED
+    assert result.config.era == "new"
+    assert float(result.config.base_bet_fraction) == pytest.approx(-0.2, abs=1e-9)
+    assert float(result.config.bag_bet_fraction) == pytest.approx(0.1, abs=1e-9)
+    assert float(result.config.diamond_multiplier) == pytest.approx(1.18, abs=1e-9)
+    assert float(result.config.perfect_clear_bonus_bet_fraction) == pytest.approx(0.3, abs=1e-9)
+    assert float(result.config.mine_count_9_bonus_bet_fraction) == pytest.approx(0.35, abs=1e-9)
+    assert result.mine_nine is not None
+    assert result.mine_nine.supported is True
+    assert result.mine_nine.ci_low is not None
+    assert result.mine_nine.ci_high is not None
+    assert result.mine_nine.ci_low <= result.mine_nine.coefficient <= result.mine_nine.ci_high
+    assert result.mine_nine.ci_low > 0.0
+    assert result.r_squared is not None and result.r_squared > 0.999
+
+
+def test_mixed_fit_does_not_force_an_unsupported_nine_mine_bonus() -> None:
+    no_mine9 = KNOWN_REWARDS.model_copy(update={"mine_count_9_bonus_bet_fraction": Decimal("0")})
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(config_rows(200, no_mine9))),
+        feature_mode=RewardFeatureMode.MIXED,
+    )
+
+    assert result.config is not None
+    assert result.config.mine_count_9_bonus_fixed == Decimal("0")
+    assert result.config.mine_count_9_bonus_bet_fraction == Decimal("0")
+    assert result.mine_nine is not None
+    assert result.mine_nine.supported is False
+    assert abs(result.mine_nine.coefficient) < 1e-6
+    assert any("not supported" in warning for warning in result.warnings)
+    assert any("omits the nine-mine bonus" in warning for warning in result.warnings)
+
+
+def test_mixed_fit_omits_an_unidentifiable_nine_mine_term() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(80))),
+        feature_mode=RewardFeatureMode.MIXED,
+    )
+
+    assert result.config is not None
+    assert result.config.mine_count_9_bonus_bet_fraction == Decimal("0")
+    assert result.mine_nine is not None
+    assert result.mine_nine.supported is False
+    assert any("could not identify the nine-mine term" in warning for warning in result.warnings)
+
+
+def test_mixed_fit_warns_when_the_diamond_multiplier_conflicts() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(all8_rows(120))),
+        feature_mode=RewardFeatureMode.MIXED,
+    )
+
+    assert result.config is not None
+    assert float(result.config.diamond_multiplier) > 1.20
+    assert any(
+        "outside the legacy" in warning and "mixed 8/9 data" in warning
+        for warning in result.warnings
+    )
+
+
+def test_mixed_fit_preserves_decimal_money_and_diamond_diagnostic() -> None:
+    result = fit_reward_config(
+        FeatureDataset(games=tuple(config_rows(120, KNOWN_REWARDS))),
+        feature_mode=RewardFeatureMode.MIXED,
+    )
+
+    assert result.config is not None
+    config = result.config
+    assert isinstance(config.base_bet_fraction, Decimal)
+    assert isinstance(config.bag_bet_fraction, Decimal)
+    assert isinstance(config.diamond_multiplier, Decimal)
+    assert isinstance(config.perfect_clear_bonus_bet_fraction, Decimal)
+    assert isinstance(config.mine_count_9_bonus_bet_fraction, Decimal)
+    assert result.diamond_comparison is not None
+    assert result.diamond_comparison.preferred == "unconstrained"
+
+
 def test_fit_reward_config_estimates_diamond_probability() -> None:
     rng = random.Random(123)
     rows: list[GameFeatures] = []

@@ -38,6 +38,7 @@ from niko_sweeper.analytics.payout import (
 )
 from niko_sweeper.analytics.profitability import (
     DiamondComparison,
+    MineNineComparison,
     ObservedProfitability,
     ProfitabilityConfig,
     RewardConfigFit,
@@ -420,6 +421,24 @@ def _diamond_comparison_lines(comparison: DiamondComparison) -> list[str]:
     ]
 
 
+def _mine_nine_lines(comparison: MineNineComparison) -> list[str]:
+    """Render the mixed-mode nine-mine coefficient diagnostic."""
+    if comparison.ci_low is None or comparison.ci_high is None:
+        interval = "n/a"
+    else:
+        interval = f"{comparison.ci_low:.4f} to {comparison.ci_high:.4f}"
+    return [
+        "### Nine-mine coefficient diagnostic",
+        "",
+        "| Term | Coefficient | Robust 95% CI | Supported | RMSE with term | RMSE without |",
+        "|---|---:|---:|---|---:|---:|",
+        f"| mine9_bonus | {comparison.coefficient:.6f} | {interval} | "
+        f"{'yes' if comparison.supported else 'no'} | "
+        f"{_format_optional(comparison.full_rmse, 2)} | "
+        f"{_format_optional(comparison.nested_rmse, 2)} |",
+    ]
+
+
 def _format_optional(value: float | None, digits: int = 4) -> str:
     return "n/a" if value is None else f"{value:.{digits}f}"
 
@@ -460,7 +479,7 @@ def _section_payout(ctx: _ReportContext) -> str:
         config = ctx.reward.config
         mine_term = (
             " + mine9_bonus * [mine_count == 9]"
-            if ctx.reward.feature_mode is RewardFeatureMode.LEGACY
+            if ctx.reward.feature_mode in (RewardFeatureMode.LEGACY, RewardFeatureMode.MIXED)
             else ""
         )
         lines.extend(
@@ -490,6 +509,8 @@ def _section_payout(ctx: _ReportContext) -> str:
             ]
         )
         lines.extend(["", *_diamond_probability_audit_lines(ctx)])
+        if ctx.reward.mine_nine is not None:
+            lines.extend(["", *_mine_nine_lines(ctx.reward.mine_nine)])
         if ctx.reward.diamond_comparison is not None:
             lines.extend(["", *_diamond_comparison_lines(ctx.reward.diamond_comparison)])
         if ctx.reward.warnings:
@@ -708,7 +729,7 @@ def build_report(games: Sequence[Game], config: ReportConfig) -> ReportResult:
     warnings.extend(payout_report.warnings)
     diamond_probability = (
         all_safe_diamond_probability(games)
-        if config.payout_mode is RewardFeatureMode.ALL8
+        if config.payout_mode in (RewardFeatureMode.ALL8, RewardFeatureMode.MIXED)
         else None
     )
     reward_fit = fit_reward_config(

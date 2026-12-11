@@ -18,19 +18,22 @@ prioritized by the user later.
   Linux. PyInstaller bundles can be large; evaluate Nuitka in stage 7 if size/latency hurts.
 
 ## Solver
-- **Mixed 8/9 live defaults are implemented; payout and validation remain open.** The live rule
+- **Mixed 8/9 live defaults and payout are implemented; validation remains open.** The live rule
   returned to mixed 8/9-mine generation on 2026-12-10. `DEFAULT_LIVE_MINE_PRIOR` is the
   Laplace-smoothed 2026-12-11 prior `(49/83, 34/83)`, both the H8 belief and the exact fallback
   consider both totals, and the live Solver defaults to `H8MCMCSampler` 200 (burn-in 500,
-  thinning 5, four chains, soft mine-edge λ=0.05). The live payout config is still
-  `NEW_ERA_ALL8_REWARD_CONFIG`: it has no nine-mine term and is a stale all-8 fit, so a mixed-era
-  payout refit is the next required stage. `TARGET_MEAN_NET = 6,375.3740156525633160` is the
-  old all-8 λ=0.48 first-click tournament value at `(3,3)`, 30,000 bet, 20 games/hour; it is
-  **stale** and flagged as such in the Session UI. Historical λ=0.48/0.45 results remain
-  provenance only. The H8 belief is model-derived and in-sample; live validation and a fresh
-  mixed-era first-click tournament remain open.
-  Historical recordings and stored games still contain both 8 and 9 mines, so the H6 belief and
-  old payout configs remain available.
+  thinning 5, four chains, soft mine-edge λ=0.05). The live payout config is now
+  `NEW_ERA_MIXED_REWARD_CONFIG` (Stage 5.19): base −0.08557, bag fraction 0.09250, diamond
+  multiplier 4.9096, all-safe diamond probability 29/1587, perfect bonus 0.10923, and a
+  nine-mine bonus of 0. The mixed sample's nine-mine coefficient (0.0604, robust 95% CI −0.0001
+  to 0.1209) worsens payout-space RMSE and is not robust to bet weighting, so it is reported but
+  not used. `TARGET_MEAN_NET = 6,375.3740156525633160` is the old all-8 λ=0.48 first-click
+  tournament value at `(3,3)`, 30,000 bet, 20 games/hour; it is **stale** and flagged as such in
+  the Session UI until the mixed-era first-click tournament. Historical λ=0.48/0.45 results
+  remain provenance only. The H8 belief and the payout fit are model-derived and in-sample; live
+  validation and a fresh mixed-era first-click tournament remain open. Historical recordings and
+  stored games still contain both 8 and 9 mines, so the H6 belief and old payout configs remain
+  available.
 
 - **Fully revealed boards.** A board with zero hidden cells currently raises
   `UnsatisfiableBoardError` because there is nothing to solve. Final boards should be analyzed
@@ -46,9 +49,15 @@ prioritized by the user later.
 
 ## Simulator
 
-- **Per-bet model is constrained.** The simulator now supports base/mine9/perfect per-bet terms,
-  and the fit uses the developer's 1.18 diamond multiplier. The unconstrained sample diagnostic
-  ratio is ~1.32, so the constrained model is an approximation; residuals are reported.
+- **Per-bet model is constrained (legacy only).** The simulator supports base/mine9/perfect
+  per-bet terms. The legacy fit still uses the developer's 1.18 diamond multiplier; the all-8
+  and mixed fits estimate an unconstrained multiplier near 3.9–4.9, so the legacy constrained
+  model is an approximation and the new-era multipliers are small-sample estimates. Residuals
+  and bootstrap CIs are reported.
+- **Mixed nine-mine payout term is not supported.** The 2026-12-11 mixed fit estimates a
+  nine-mine bet fraction of 0.0604, but the robust 95% CI includes zero, the term worsens
+  payout-space RMSE, and a bet-squared-weighted fit gives ≈0.003 (bet-weighted ≈0.022), so the mixed config stores 0. Revisit
+  with a larger mixed sample or a better-identified model before restoring a live bonus.
 - **Monte Carlo throughput.** 500 games take a few seconds; 20,000 games take minutes because
   the exact solver runs on every decision. Parallelize across processes or cache solver results
   before large reports. `EVGreedyCashOut` also solves twice per move when paired with a solver

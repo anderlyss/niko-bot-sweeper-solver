@@ -1,9 +1,12 @@
 """Version-specific payout models for the 2026-12 new era.
 
-Both configs are explicit constants rather than live defaults. The all-9 model was fitted on
-the 486-game sample; the all-8 model is fitted on the 103-game 2026-12-07 sample. The all-8
-version always has eight mines, so its nine-mine bonus is zero. Neither config silently
-replaces the legacy hardened-era fit produced by ``fit_reward_config`` in default mode.
+The configs are explicit constants rather than implicit live defaults. The all-9 model was
+fitted on the 486-game sample; the all-8 model is fitted on the 103-game 2026-12-07 sample; the
+mixed model is fitted on the 81-game 2026-12-11 sample (48 eight-mine and 33 nine-mine boards).
+The all-8 version always has eight mines, so its nine-mine bonus is zero. The mixed version
+keeps the estimable nine-mine term but sets it to zero because the 44-win sample does not
+support a non-zero bonus (see the constant's comment). None of the configs silently replaces
+the legacy hardened-era fit produced by ``fit_reward_config`` in default mode.
 """
 
 from decimal import Decimal
@@ -42,4 +45,32 @@ NEW_ERA_ALL8_REWARD_CONFIG = RewardPayoutConfig(
     mine_count_9_bonus_bet_fraction=Decimal("0"),
 )
 
-__all__ = ["NEW_ERA_ALL8_REWARD_CONFIG", "NEW_ERA_REWARD_CONFIG"]
+# Fitted with ``fit_reward_config(..., feature_mode=RewardFeatureMode.MIXED)`` on the 81-game
+# 2026-12-11 mixed 8/9 sample: 31 eight-mine and 13 nine-mine non-bomb wins, 37 bombs excluded.
+# The full model estimates a nine-mine bet fraction of 0.06041 (robust 95% CI -0.00013 to
+# 0.12094) and payout-space RMSE 349.84, versus 345.26 for the nested model without the term.
+# Because the interval includes zero and the term worsens the payout-space fit, the fit does not
+# support a non-zero bonus and the config stores 0 (the diagnostic is kept in the fit result and
+# the report). The unconstrained diamond/bag ratio is 4.9096 (seeded bootstrap 95% CI 4.301 to
+# 5.572), which conflicts with the legacy 1.18 premium but is close to the earlier all-8 and
+# all-9 new-era estimates near 4-5. The stored diamond probability is the unconditional
+# final-board safe-cell rate: 29 diamonds in 1587 revealed+post-loss safe cells (1.8273%),
+# because the simulator samples every safe cell. The opened-cell rate, 15/735 (2.0408%), is
+# biased by the player's opening choices and is kept only as a secondary audit diagnostic.
+# Only 15 diamonds occur in the winning rows, so the multiplier is a small-sample estimate.
+NEW_ERA_MIXED_REWARD_CONFIG = RewardPayoutConfig(
+    era="new",
+    base_bet_fraction=Decimal("-0.0855689253050414"),
+    bag_bet_fraction=Decimal("0.09249660781853561"),
+    diamond_multiplier=Decimal("4.909622418531771"),
+    diamond_probability=0.018273471959672338,
+    perfect_clear_bonus_bet_fraction=Decimal("0.10923001239499229"),
+    mine_count_9_bonus_fixed=Decimal("0"),
+    mine_count_9_bonus_bet_fraction=Decimal("0"),
+)
+
+__all__ = [
+    "NEW_ERA_ALL8_REWARD_CONFIG",
+    "NEW_ERA_MIXED_REWARD_CONFIG",
+    "NEW_ERA_REWARD_CONFIG",
+]

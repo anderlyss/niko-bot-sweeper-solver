@@ -66,12 +66,13 @@ def analyze(  # noqa: PLR0915 - CLI prints several tables
         int, typer.Option("--games-per-hour", min=1, help="Games played per hour.")
     ] = 20,
     payout_mode: Annotated[
-        Literal["legacy", "all8"],
+        Literal["legacy", "all8", "mixed"],
         typer.Option(
             "--payout-mode",
             help=(
-                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
-                "'all8' (eight-mine data, estimated diamond multiplier)."
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond), "
+                "'all8' (eight-mine data, estimated diamond multiplier), or 'mixed' (mixed 8/9 "
+                "data with an estimated, support-gated nine-mine term)."
             ),
         ),
     ] = "legacy",
@@ -126,7 +127,9 @@ def analyze(  # noqa: PLR0915 - CLI prints several tables
 
     mode = RewardFeatureMode(payout_mode)
     diamond_probability = (
-        all_safe_diamond_probability(games) if mode is RewardFeatureMode.ALL8 else None
+        all_safe_diamond_probability(games)
+        if mode in (RewardFeatureMode.ALL8, RewardFeatureMode.MIXED)
+        else None
     )
     reward = fit_reward_config(
         dataset,
@@ -155,6 +158,20 @@ def analyze(  # noqa: PLR0915 - CLI prints several tables
         )
         reward_table.add_row("R-squared", str(reward.r_squared))
         reward_table.add_row("RMSE (payout space)", str(reward.rmse))
+        if reward.mine_nine is not None:
+            mine_nine = reward.mine_nine
+            interval = (
+                "n/a"
+                if mine_nine.ci_low is None or mine_nine.ci_high is None
+                else f"{mine_nine.ci_low:.4f} to {mine_nine.ci_high:.4f}"
+            )
+            reward_table.add_row("mine9 coefficient", f"{mine_nine.coefficient:.6f}")
+            reward_table.add_row("mine9 robust 95% CI", interval)
+            reward_table.add_row("mine9 supported", str(mine_nine.supported))
+            reward_table.add_row(
+                "mine9 RMSE with/without",
+                f"{mine_nine.full_rmse} / {mine_nine.nested_rmse}",
+            )
     console.print(reward_table)
     for warning in reward.warnings:
         console.print(f"[yellow]Warning:[/yellow] {warning}")
@@ -217,12 +234,13 @@ def report(  # noqa: PLR0913, PLR0917 - CLI options are the public interface
         ),
     ] = "legacy",
     payout_mode: Annotated[
-        Literal["legacy", "all8"],
+        Literal["legacy", "all8", "mixed"],
         typer.Option(
             "--payout-mode",
             help=(
-                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
-                "'all8' (eight-mine data, estimated diamond multiplier)."
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond), "
+                "'all8' (eight-mine data, estimated diamond multiplier), or 'mixed' (mixed 8/9 "
+                "data with an estimated, support-gated nine-mine term)."
             ),
         ),
     ] = "legacy",
@@ -1252,12 +1270,13 @@ def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public in
     ] = 24,
     games_per_hour: Annotated[int, typer.Option("--games-per-hour", min=1)] = 20,
     payout_mode: Annotated[
-        Literal["legacy", "all8"],
+        Literal["legacy", "all8", "mixed"],
         typer.Option(
             "--payout-mode",
             help=(
-                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond) or "
-                "'all8' (eight-mine data, estimated diamond multiplier)."
+                "Reward feature mode: 'legacy' (nine-mine term, constrained 1.18 diamond), "
+                "'all8' (eight-mine data, estimated diamond multiplier), or 'mixed' (mixed 8/9 "
+                "data with an estimated, support-gated nine-mine term)."
             ),
         ),
     ] = "legacy",
@@ -1306,7 +1325,9 @@ def strategy(  # noqa: PLR0912, PLR0913, PLR0915, PLR0917 - CLI is the public in
     dataset = FeatureDataset.from_games(games)
     mode = RewardFeatureMode(payout_mode)
     diamond_probability = (
-        all_safe_diamond_probability(games) if mode is RewardFeatureMode.ALL8 else None
+        all_safe_diamond_probability(games)
+        if mode in (RewardFeatureMode.ALL8, RewardFeatureMode.MIXED)
+        else None
     )
     reward_fit = fit_reward_config(
         dataset,

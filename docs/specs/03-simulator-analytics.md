@@ -324,8 +324,9 @@ paired benchmark, and the simpler H8-aware 200-particle policy is not beaten sig
 the larger or EV variants. This is a model-derived result, not a live profitability proof: H8
 and the all-8 payout are fitted statistical models, `(3,3)` was selected from an earlier
 candidate search, the payout diamond multiplier rests on few winning diamonds, and the sampler
-drops the H2/first-click prior. The live Solver default now uses the H8-aware 200-particle belief
-and the all-8 payout; the legacy H6 belief remains injectable for historical boards. Results and
+drops the H2/first-click prior. At that stage the live Solver default used the H8-aware
+200-particle belief and the all-8 payout; it now uses the mixed 8/9 payout from the refit below.
+The legacy H6 belief remains injectable for historical boards. Results and
 the paired-round dump are written to
 `data/reports/strategy_h8_2026-12-07/results.json` and `report.md` (git-ignored).
 
@@ -418,7 +419,7 @@ two explicit **feature modes**; the mode is part of the fit result and the repor
 ```
 payout = bet * max(0, base + bag_fraction * (bags + diamond_multiplier * diamonds)
                       + perfect_bonus * perfect_clear
-                      + mine9_bonus * [mine_count == 9])   # legacy mode only
+                      + mine9_bonus * [mine_count == 9])   # legacy and mixed modes
 ```
 
 - **`legacy` (default).** Includes the `[mine_count == 9]` term and fixes
@@ -431,6 +432,15 @@ payout = bet * max(0, base + bag_fraction * (bags + diamond_multiplier * diamond
   coefficients because the new-era data reject 1.18. The constrained 1.18 alternative is still
   fitted and reported in `diamond_comparison`; the fit warns when the estimated multiplier
   conflicts with the developer's 16.7%–20% prior.
+- **`mixed`.** For the 2026-12-10 era that again generates both eight- and nine-mine boards. It
+  keeps the estimable `[mine_count == 9]` column and estimates the diamond multiplier from the
+  data. The nine-mine term is support-gated: the fit keeps it only when its coefficient is
+  positive, its robust (HC1) 95% interval excludes zero, and adding it does not worsen the
+  payout-space RMSE relative to the nested model. Otherwise the selected config zeroes
+  `mine9_bonus` and the `mine_nine` diagnostic still reports the raw coefficient, interval, and
+  both RMSEs. If the column is constant (an all-8 or all-9 sample) the term is unidentifiable
+  and is omitted with a warning. The `diamond_comparison`, diamond warning, and conditional
+  1.18 alternative are the same as in `all8`, with the nine-mine column added when it is kept.
 
 `base` may be negative because an early cash-out can pay less than the bet; it is paid on a
 cash-out or perfect clear, never on a bomb. The nine-mine bonus is paid on a cash-out or perfect
@@ -464,10 +474,38 @@ multiplier is a small-sample estimate. The conflict with the documented 1.167–
 real data finding, not hidden: the all-9 new-era fit is also near 4.0, while the legacy hardened
 era was 1.18. The fitted all-8 config is stored separately as `NEW_ERA_ALL8_REWARD_CONFIG`;
 `NEW_ERA_REWARD_CONFIG` (all-9) and the default legacy fit remain available and unchanged. The
-live Solver now selects the all-8 config by default; historical analytics still use the legacy
-fit unless the all-8 mode is requested explicitly.
+all-8 config was the live default until the mixed-era refit below.
 
-Bomb rows are excluded from both fits because a bomb payout is zero by rule, not a cell-reward
+**Mixed 8/9 fit (2026-12-11).** 81 games, 48 eight-mine and 33 nine-mine: 44 non-bomb wins (31
+eights, 13 nines; 17 perfect clears; 15 opened diamonds) and 37 excluded bombs. Fitted with
+`feature_mode=mixed` and the all-safe diamond probability supplied:
+
+| Term | Full model | Selected config |
+|---|---:|---:|
+| base bet fraction | −0.14890 | −0.08557 |
+| bag bet fraction | 0.09488 | 0.09250 |
+| diamond multiplier | 4.862 (unconstrained) | **4.9096** |
+| diamond probability (all safe cells) | — | 0.01827347 = 29/1587 |
+| diamond probability (opened, audit) | — | 0.02040816 = 15/735 |
+| perfect-clear bonus bet fraction | 0.11988 | 0.10923 |
+| nine-mine bet fraction | 0.06041 | **0 (omitted)** |
+
+The full model's nine-mine coefficient is positive but not supported: its robust (HC1) 95% CI is
+−0.00013 to 0.12094 (it includes zero), and adding the term worsens payout-space RMSE (349.84
+versus 345.26 for the nested model). A bet-squared-weighted fit moves the coefficient to ≈0.003 (bet-weighted ≈0.022), so the
+small unweighted signal is driven by low-bet rounding rather than a robust bonus. The selected
+mixed config therefore zeroes `mine9_bonus`; the raw coefficient and interval remain in the
+`mine_nine` diagnostic and the report. Diamond probability is the unconditional final-board
+safe-cell rate, 29/1587 (1.8273%), because the simulator samples every safe cell; the opened
+rate is a biased secondary audit. The mixed fit has R² 0.98905, RMSE 345.26, MAE 171.73; the
+unconstrained diamond/bag ratio is 4.9096 with a seeded bootstrap 95% CI of 4.301–5.572, versus
+the constrained 1.18 alternative R² 0.97175 and RMSE 554.43. Only 15 diamonds occur in the 44
+winning rows, so the multiplier remains a small-sample estimate and conflicts with the
+developer's 16.7%–20% premium (as the all-8 fit did). The selected config is stored separately
+as `NEW_ERA_MIXED_REWARD_CONFIG` and is now the live Solver default; the legacy, all-8, and all-9
+configs remain reproducible and unchanged.
+
+Bomb rows are excluded from all fits because a bomb payout is zero by rule, not a cell-reward
 formula; they are counted in `excluded_bomb_rows`. OLS candidates below are exploratory
 diagnostics, not the simulation model. The report uses the observed modal bet when `--bet` is not
 provided; the resolved bet is written to the manifest.
@@ -476,8 +514,11 @@ Constraints and checks:
 
 - Diamond premium is estimated separately for the fixed and bet-scaled components; report both
   and warn when they disagree. In legacy mode reject values outside `[1.167, 1.20]` or explain
-  the discrepancy; in all-8 mode report the constrained and unconstrained multipliers side by
-  side and warn when the fitted value conflicts with the documented prior.
+  the discrepancy; in all-8 and mixed modes report the constrained and unconstrained
+  multipliers side by side and warn when the fitted value conflicts with the documented prior.
+- In mixed mode, report the nine-mine coefficient and its robust CI even when it is omitted, and
+  warn when it is unsupported or unidentifiable. Never present a forced non-zero mine9 bonus as
+  a supported effect.
 - If data spans game versions, add a version or time indicator so the "general gain increased"
   change is not smeared into the coefficients.
 - Bet is bounded to `[100, 30000]`; any policy (fixed or Kelly) is clipped to these bounds.
@@ -533,8 +574,10 @@ comparison. The dedicated `niko generator-audit` command writes the fuller struc
 described above.
 
 `niko report --payout-mode all8` fits the eight-mine reward model (and prints the constrained
-vs unconstrained diamond diagnostic). The default remains `legacy`, so old datasets and the
-desktop Analytics screen keep the old fit. The reproducible 2026-12-07 payout artifact is:
+vs unconstrained diamond diagnostic). `--payout-mode mixed` fits the mixed 8/9 model with the
+support-gated nine-mine term and prints both the diamond and nine-mine diagnostics. The default
+remains `legacy`, so old datasets and the desktop Analytics screen keep the old fit. The
+reproducible 2026-12-07 payout artifact is:
 
 ```bash
 uv run niko report --jsonl data/games_2026-12-07.jsonl \
@@ -543,7 +586,18 @@ uv run niko report --jsonl data/games_2026-12-07.jsonl \
 ```
 
 It writes `report.md`, `manifest.json`, and charts under `data/reports/payout_2026-12-07/`
-(git-ignored).
+(git-ignored). The reproducible mixed-era artifact uses a 30,000 bet, all-safe diamond
+probability, the `new` generator era (H7/H8 comparison), and seed 0:
+
+```bash
+uv run niko report --jsonl data/games_2026-12-11.jsonl \
+  --out data/reports/payout_2026-12-11 --payout-mode mixed --generator-era new \
+  --bet 30000 --simulations 300 --seed 0
+```
+
+It writes `report.md`, `manifest.json`, and charts under `data/reports/payout_2026-12-11/`
+(git-ignored). The Session target is **not** updated by this fit; it remains stale until the
+mixed-era first-click tournament is run.
 
 ## Testing
 
@@ -551,7 +605,10 @@ It writes `report.md`, `manifest.json`, and charts under `data/reports/payout_20
   coefficients; physically valid feature rows (`bags + diamonds == opened_safe`; perfect clear
   only at a full clear). Synthetic all-8 rows must be singular in legacy mode but recover the
   known base/bag/perfect coefficients in all-8 mode without a nine-mine column; the legacy
-  all-9 constants are a regression test.
+  all-9 constants are a regression test. Synthetic mixed rows with a known nine-mine bonus must
+  recover it in mixed mode when it is supported, and a no-effect sample must leave the config's
+  nine-mine bonus at zero with an unsupported diagnostic. The legacy and all-8 fits are
+  regression-tested as unchanged.
 - Simulator determinism with fixed seed; statistical sanity (empirical frequencies converge to
   analytic probabilities on toy boards); a zero opens only itself, and `CLEAR_SET` opens exactly
   the 3 clear cells without neighbours; cash-out, bomb, and perfect-clear end reasons all

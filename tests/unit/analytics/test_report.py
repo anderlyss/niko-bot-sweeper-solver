@@ -513,3 +513,25 @@ def test_build_report_all8_payout_mode(tmp_path: Path) -> None:
     assert "opened cells (secondary):" in markdown
     assert "mine_count_9_bonus_bet_fraction | 0" in markdown
     assert manifest["config"]["payout_mode"] == "all8"
+
+
+def test_build_report_mixed_payout_mode(tmp_path: Path) -> None:
+    games = [make_win_game(index) for index in range(8)]
+    games += [make_loss_game(20)]
+    config = ReportConfig(
+        out_dir=tmp_path / "mixed-report",
+        simulations=5,
+        seed=3,
+        generator_simulations=5,
+        payout_mode=RewardFeatureMode.MIXED,
+    )
+
+    result = build_report(games, config)
+    markdown = result.markdown_path.read_text(encoding="utf-8")
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+
+    assert "Feature mode: `mixed`" in markdown
+    assert "Nine-mine coefficient diagnostic" in markdown
+    assert "Diamond multiplier comparison" in markdown
+    assert "Diamond-probability audit:" in markdown
+    assert manifest["config"]["payout_mode"] == "mixed"

@@ -42,6 +42,7 @@ _DIAMOND_BOOTSTRAP_RESAMPLES = 2000
 _DIAMOND_BOOTSTRAP_SEED = 0
 _PERCENTILE_LOW = 2.5
 _PERCENTILE_HIGH = 97.5
+_Z_95 = 1.959963984540054
 FloatArray = NDArray[np.float64]
 
 
@@ -53,10 +54,14 @@ class RewardFeatureMode(StrEnum):
     ``ALL8`` is for the 2026-12-07 live version, which always has eight mines: it drops the
     nine-mine term (otherwise the all-zero column makes the design singular) and estimates the
     diamond multiplier from the data rather than assuming the legacy premium.
+    ``MIXED`` is for the 2026-12-10 era that again generates both eight- and nine-mine boards.
+    It keeps the estimable nine-mine column and estimates the diamond multiplier from the data,
+    so the historical ``ALL8`` and ``LEGACY`` fits are unaffected.
     """
 
     LEGACY = "legacy"
     ALL8 = "all8"
+    MIXED = "mixed"
 
 
 class DiamondComparison(BaseModel):
@@ -81,6 +86,26 @@ class DiamondComparison(BaseModel):
     preferred: Literal["constrained", "unconstrained"] = "constrained"
 
 
+class MineNineComparison(BaseModel):
+    """Nine-mine coefficient diagnostic for a mixed 8/9 fit.
+
+    ``coefficient`` is the unconstrained nine-mine bet fraction from the full model and the
+    interval is a robust (HC1) 95% interval. ``supported`` is true only when the coefficient is
+    positive, its interval excludes zero, and the term does not worsen the payout-space RMSE
+    relative to the nested model without it. When it is false the selected config zeroes the
+    bonus rather than forcing a small-sample effect into the live model.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    coefficient: float
+    ci_low: float | None = None
+    ci_high: float | None = None
+    supported: bool = False
+    full_rmse: float | None = None
+    nested_rmse: float | None = None
+
+
 class RewardConfigFit(BaseModel):
     """Result of fitting the simulator's per-bet reward model to observed payouts."""
 
@@ -94,6 +119,7 @@ class RewardConfigFit(BaseModel):
     r_squared: float | None = None
     diamond_probability_opened: float | None = None
     diamond_comparison: DiamondComparison | None = None
+    mine_nine: MineNineComparison | None = None
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -140,6 +166,26 @@ def _least_squares(design: FloatArray, target: FloatArray) -> FloatArray | None:
     return result if bool(np.isfinite(result).all()) else None
 
 
+def _robust_standard_errors(
+    design: FloatArray,
+    target: FloatArray,
+    coefficients: FloatArray,
+) -> FloatArray | None:
+    """Return HC1 heteroskedasticity-robust standard errors, or ``None`` if undefined."""
+    count, parameters = design.shape
+    if count <= parameters:
+        return None
+    residuals = target - design @ coefficients
+    try:
+        xtx_inverse = np.linalg.inv(design.T @ design)
+    except np.linalg.LinAlgError:
+        return None
+    scaled = design * residuals[:, None]
+    covariance = xtx_inverse @ (scaled.T @ scaled) @ xtx_inverse * (count / (count - parameters))
+    errors = np.sqrt(np.diag(covariance))
+    return errors if bool(np.isfinite(errors).all()) else None
+
+
 def _payout_fit_statistics(
     bet: FloatArray,
     ratio: FloatArray,
@@ -163,16 +209,22 @@ def _diamond_ratio_bootstrap_ci(
     diamonds: FloatArray,
     perfect: FloatArray,
     target: FloatArray,
+    mine_nine: FloatArray | None = None,
 ) -> tuple[float, float] | None:
     """Return a seeded bootstrap interval for the unconstrained diamond/bag ratio.
 
-    The interval is descriptive: the 13-diamond all-8 sample is small, so it communicates how
-    much the premium could move under resampling rather than a confirmatory test.
+    The interval is descriptive: the all-8 and mixed samples have few diamonds, so it
+    communicates how much the premium could move under resampling rather than a confirmatory
+    test. ``mine_nine`` adds the nine-mine indicator to the resampled design when the selected
+    model keeps it.
     """
     count = len(bags)
     if count < _MIN_FIT_ROWS:
         return None
-    design = np.column_stack([np.ones_like(bags), bags, diamonds, perfect])
+    columns = [np.ones_like(bags), bags, diamonds, perfect]
+    if mine_nine is not None:
+        columns.append(mine_nine)
+    design = np.column_stack(columns)
     rng = np.random.default_rng(_DIAMOND_BOOTSTRAP_SEED)
     ratios: list[float] = []
     for _ in range(_DIAMOND_BOOTSTRAP_RESAMPLES):
@@ -219,6 +271,7 @@ def _diamond_comparison(  # noqa: PLR0913 - diagnostics need the fitted arrays a
     fitted_rmse: float,
     fitted_r_squared: float | None,
     warnings: list[str],
+    include_mine_nine: bool = False,
 ) -> DiamondComparison:
     """Fit the constrained and unconstrained diamond models and record the conflict.
 
@@ -259,8 +312,11 @@ def _diamond_comparison(  # noqa: PLR0913 - diagnostics need the fitted arrays a
             preferred="constrained",
         )
 
+    constrained_columns = [ones, legacy_bag_equivalent, perfect]
+    if include_mine_nine:
+        constrained_columns.append(mine_nine)
     constrained = _fit_ratio_design(
-        np.column_stack([ones, legacy_bag_equivalent, perfect]),
+        np.column_stack(constrained_columns),
         ratios,
         bets,
         payouts,
@@ -269,7 +325,13 @@ def _diamond_comparison(  # noqa: PLR0913 - diagnostics need the fitted arrays a
     constrained_r_squared: float | None = None
     if constrained is not None:
         _coefficients, constrained_rmse, constrained_r_squared = constrained
-    interval = _diamond_ratio_bootstrap_ci(bags, diamonds, perfect, ratios)
+    interval = _diamond_ratio_bootstrap_ci(
+        bags,
+        diamonds,
+        perfect,
+        ratios,
+        mine_nine=mine_nine if include_mine_nine else None,
+    )
     interval_low = None if interval is None else interval[0]
     interval_high = None if interval is None else interval[1]
     if not _diamond_premium_valid(fitted_diamond_multiplier):
@@ -283,10 +345,11 @@ def _diamond_comparison(  # noqa: PLR0913 - diagnostics need the fitted arrays a
             else f"; the constrained 1.18 model has R-squared {constrained_r_squared:.4f} "
             f"and RMSE {constrained_rmse:.2f}"
         )
+        sample_label = "mixed 8/9" if feature_mode is RewardFeatureMode.MIXED else "all-8"
         warnings.append(
             f"fitted diamond multiplier {fitted_diamond_multiplier:.4f} is outside the legacy "
             f"[{_DIAMOND_DIAGNOSTIC_MIN}, {_DIAMOND_DIAGNOSTIC_MAX}] premium band and conflicts "
-            f"with the developer's 16.7%-20% statement; the all-8 data support about "
+            f"with the developer's 16.7%-20% statement; the {sample_label} data support about "
             f"{fitted_diamond_multiplier:.2f}x ({interval_text}){alternative_text}"
         )
     return DiamondComparison(
@@ -335,6 +398,13 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
     multiplier is estimated as the ratio of the unconstrained diamond and bag coefficients,
     because the all-8 and all-9 new-era samples both reject the legacy 1.18 premium. The
     constrained 1.18 alternative is still fitted and reported in ``diamond_comparison``.
+
+    In ``MIXED`` mode (the 2026-12-10 mixed 8/9-mine era) the regression includes the nine-mine
+    indicator and the unconstrained diamond multiplier. The nine-mine term is kept only when it
+    is supported by the data: a positive coefficient, a robust 95% interval excluding zero, and
+    no worsening of the payout-space RMSE versus the nested model without it. Otherwise the
+    selected config zeroes the bonus and the diagnostic in ``mine_nine`` still reports the raw
+    coefficient so a small-sample effect is never silently forced into the live model.
 
     Bomb rows are excluded because a bomb pays zero by rule and carries no cell-value
     information. Rows with unknown payout semantics are excluded as well. Fewer than five
@@ -389,10 +459,11 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
     if diamond_probability is None:
         diamond_probability = opened_probability
         warnings.extend(probability_warnings)
-        if feature_mode is RewardFeatureMode.ALL8:
+        if feature_mode in (RewardFeatureMode.ALL8, RewardFeatureMode.MIXED):
             warnings.append(
-                "all8 mode was not given an unconditional final-board diamond rate; using the "
-                "opened-cell rate, which is biased by the player's opening choices"
+                f"{feature_mode.value} mode was not given an unconditional final-board diamond "
+                "rate; using the opened-cell rate, which is biased by the player's opening "
+                "choices"
             )
     elif not 0.0 <= diamond_probability <= 1.0:
         raise ValueError("diamond_probability must be in [0, 1]")
@@ -442,6 +513,10 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
             "treated like eight-mine rows"
         )
 
+    mine_nine_diagnostic: MineNineComparison | None = None
+    include_mine_nine = False
+    parameter_count = _PER_BET_PARAMETER_COUNT
+
     if feature_mode is RewardFeatureMode.LEGACY:
         design = np.column_stack([ones, legacy_bag_equivalent, perfect, mine_nine])
         coefficients = _least_squares(design, ratios)
@@ -462,7 +537,7 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
         mine_nine_coefficient = float(coefficients[3])
         diamond_multiplier = float(_DIAMOND_MULTIPLIER)
         predicted_ratios = design @ coefficients
-    else:
+    elif feature_mode is RewardFeatureMode.ALL8:
         # ALL8: bags and diamonds enter as separate coefficients so their ratio is estimable
         # without assuming the legacy premium.
         unconstrained_design = np.column_stack([ones, bags, diamonds, perfect])
@@ -505,10 +580,108 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
                 warnings=warnings,
             )
         mine_nine_coefficient = 0.0
-        design = np.column_stack([ones, bags + diamond_multiplier * diamonds, perfect])
-        predicted_ratios = design @ np.asarray(
-            [base_coefficient, bag_coefficient, perfect_coefficient]
-        )
+        predicted_ratios = unconstrained_design @ unconstrained_coefficients
+    else:
+        # MIXED: estimate the nine-mine coefficient directly. Keep it only when it is positive,
+        # robustly separated from zero, and does not worsen the reported payout-space RMSE.
+        full_design = np.column_stack([ones, bags, diamonds, perfect, mine_nine])
+        nested_design = np.column_stack([ones, bags, diamonds, perfect])
+        nested_coefficients = _least_squares(nested_design, ratios)
+        full_coefficients = _least_squares(full_design, ratios)
+        if nested_coefficients is None:
+            warnings.append(
+                "mixed reward fit is degenerate: the per-bet design matrix is singular, "
+                "underdetermined, or produced non-finite coefficients"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        if full_coefficients is None:
+            # The nine-mine column is constant (all eight- or all nine-mine boards) or the
+            # design is otherwise singular, so the term cannot be identified on this sample.
+            warnings.append(
+                "mixed mode could not identify the nine-mine term because its column is "
+                "constant or the design is singular; the config omits it"
+            )
+            nested_rmse, _nested_mae, _nested_r2, _nested_mean = _payout_fit_statistics(
+                bets, nested_design @ nested_coefficients, payouts
+            )
+            mine_nine_diagnostic = MineNineComparison(
+                coefficient=0.0,
+                supported=False,
+                full_rmse=nested_rmse,
+                nested_rmse=nested_rmse,
+            )
+            selected_design = nested_design
+            selected_coefficients = nested_coefficients
+            mine_nine_coefficient = 0.0
+        else:
+            raw_mine_nine = float(full_coefficients[4])
+            robust_errors = _robust_standard_errors(full_design, ratios, full_coefficients)
+            if robust_errors is None:
+                mine_nine_ci_low = None
+                mine_nine_ci_high = None
+            else:
+                mine_nine_ci_low = raw_mine_nine - _Z_95 * float(robust_errors[4])
+                mine_nine_ci_high = raw_mine_nine + _Z_95 * float(robust_errors[4])
+            full_rmse, _full_mae, _full_r2, _full_mean = _payout_fit_statistics(
+                bets, full_design @ full_coefficients, payouts
+            )
+            nested_rmse, _nested_mae, _nested_r2, _nested_mean = _payout_fit_statistics(
+                bets, nested_design @ nested_coefficients, payouts
+            )
+            mine_nine_supported = (
+                math.isfinite(raw_mine_nine)
+                and raw_mine_nine > 0.0
+                and mine_nine_ci_low is not None
+                and mine_nine_ci_low > 0.0
+                and full_rmse <= nested_rmse
+            )
+            mine_nine_diagnostic = MineNineComparison(
+                coefficient=raw_mine_nine,
+                ci_low=mine_nine_ci_low,
+                ci_high=mine_nine_ci_high,
+                supported=mine_nine_supported,
+                full_rmse=full_rmse,
+                nested_rmse=nested_rmse,
+            )
+            selected_design = full_design if mine_nine_supported else nested_design
+            selected_coefficients = (
+                full_coefficients if mine_nine_supported else nested_coefficients
+            )
+            include_mine_nine = mine_nine_supported
+            mine_nine_coefficient = raw_mine_nine if mine_nine_supported else 0.0
+        base_coefficient = float(selected_coefficients[0])
+        bag_coefficient = float(selected_coefficients[1])
+        diamond_coefficient = float(selected_coefficients[2])
+        perfect_coefficient = float(selected_coefficients[3])
+        if bag_coefficient <= 0.0 or not math.isfinite(diamond_coefficient):
+            warnings.append(
+                f"fitted bag bet fraction is {bag_coefficient:.6g}; the unconstrained "
+                "diamond/bag ratio cannot be formed"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        diamond_multiplier = diamond_coefficient / bag_coefficient
+        if not math.isfinite(diamond_multiplier) or diamond_multiplier <= 0.0:
+            warnings.append(
+                f"fitted diamond multiplier is {diamond_multiplier:.6g}; it must be positive"
+            )
+            return RewardConfigFit(
+                config=None,
+                n_obs=len(usable),
+                feature_mode=feature_mode,
+                warnings=warnings,
+            )
+        parameter_count = int(selected_design.shape[1])
+        predicted_ratios = selected_design @ selected_coefficients
 
     if not math.isfinite(bag_coefficient) or bag_coefficient <= 0.0:
         warnings.append(
@@ -528,9 +701,9 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
         payouts,
     )
 
-    if len(usable) < _SMALL_SAMPLE_PARAMETER_FACTOR * _PER_BET_PARAMETER_COUNT:
+    if len(usable) < _SMALL_SAMPLE_PARAMETER_FACTOR * parameter_count:
         warnings.append(
-            f"small sample: {len(usable)} usable rows for {_PER_BET_PARAMETER_COUNT} estimated "
+            f"small sample: {len(usable)} usable rows for {parameter_count} estimated "
             "coefficients; estimates may be unstable"
         )
     if r_squared is None:
@@ -564,6 +737,31 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
                 f"fitted nine-mine bet fraction is near zero ({mine_nine_coefficient:.6g})"
             )
 
+    if mine_nine_diagnostic is not None and not mine_nine_diagnostic.supported:
+        interval_values = (mine_nine_diagnostic.ci_low, mine_nine_diagnostic.ci_high)
+        interval_text = (
+            "robust 95% CI unavailable"
+            if None in interval_values
+            else f"robust 95% CI {mine_nine_diagnostic.ci_low:.4f} to "
+            f"{mine_nine_diagnostic.ci_high:.4f}"
+        )
+        full_rmse_text = (
+            "n/a"
+            if mine_nine_diagnostic.full_rmse is None
+            else f"{mine_nine_diagnostic.full_rmse:.2f}"
+        )
+        nested_rmse_text = (
+            "n/a"
+            if mine_nine_diagnostic.nested_rmse is None
+            else f"{mine_nine_diagnostic.nested_rmse:.2f}"
+        )
+        warnings.append(
+            f"nine-mine bet fraction {mine_nine_diagnostic.coefficient:.6g} is not supported "
+            f"({interval_text}; payout-space RMSE {full_rmse_text} with the term versus "
+            f"{nested_rmse_text} without); the mixed config omits the nine-mine bonus rather "
+            "than forcing a small-sample effect"
+        )
+
     diamond_comparison = _diamond_comparison(
         feature_mode=feature_mode,
         bags=bags,
@@ -578,10 +776,11 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
         fitted_rmse=rmse,
         fitted_r_squared=r_squared,
         warnings=warnings,
+        include_mine_nine=include_mine_nine,
     )
 
     config = RewardPayoutConfig(
-        era="new" if feature_mode is RewardFeatureMode.ALL8 else "legacy",
+        era=("legacy" if feature_mode is RewardFeatureMode.LEGACY else "new"),
         base_fixed=Decimal("0"),
         base_bet_fraction=Decimal(str(base_coefficient)),
         bag_fixed=Decimal("0"),
@@ -602,6 +801,7 @@ def fit_reward_config(  # noqa: PLR0911, PLR0912, PLR0915 - one fit with diagnos
         r_squared=r_squared,
         diamond_probability_opened=opened_probability,
         diamond_comparison=diamond_comparison,
+        mine_nine=mine_nine_diagnostic,
         warnings=warnings,
     )
 
@@ -802,6 +1002,7 @@ def kelly_bet(
 
 __all__ = [
     "DiamondComparison",
+    "MineNineComparison",
     "ObservedProfitability",
     "ProfitabilityConfig",
     "RewardConfigFit",

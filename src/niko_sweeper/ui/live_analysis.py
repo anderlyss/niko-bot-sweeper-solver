@@ -7,11 +7,11 @@ produce a particle set it falls back to the exact visible-number solver and labe
 
 The default sampler is :class:`~niko_sweeper.simulator.belief.H8MCMCSampler`, which models the
 2026-12-10 mixed 8/9-mine era (H7 connectivity plus a soft mine-edge penalty). The legacy H6
-sampler can still be injected for tests or historical boards. Cash-out uses the all-8 fitted
-per-bet reward model, which is not refitted in this generator stage. The live current_reward is
-treated as the party's cash-out value (base already included by the game). This is decision
-support, not a guarantee: H8 probabilities are approximate and the user-supplied amount can be
-wrong.
+sampler can still be injected for tests or historical boards. Cash-out uses the mixed 8/9
+per-bet reward model fitted on the 2026-12-11 sample; the legacy and all-8 configs remain
+available for historical boards. The live current_reward is treated as the party's cash-out
+value (base already included by the game). This is decision support, not a guarantee: H8
+probabilities are approximate and the user-supplied amount can be wrong.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from threading import Lock
 from time import perf_counter
 from typing import Final, Literal, Protocol, TypeGuard
 
-from niko_sweeper.analytics.new_era import NEW_ERA_ALL8_REWARD_CONFIG
+from niko_sweeper.analytics.new_era import NEW_ERA_MIXED_REWARD_CONFIG
 from niko_sweeper.domain.board import Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.simulator.belief import (
@@ -44,10 +44,10 @@ from niko_sweeper.solver import SolveRequest, solve
 # fallback solver consider every feasible total with the supplied prior.
 DEFAULT_LIVE_MINE_COUNT: Final[int | None] = None
 DEFAULT_LIVE_MINE_PRIOR: Final[tuple[float, float]] = DEFAULT_H8_MINE_PRIOR
-# All-8 payout fit from the 2026-12-07 sample. The legacy 1.18 fit and the all-9 new-era config
-# remain available in analytics/profitability; the live board receives the cash-out value from
-# the game, so base is already inside current_reward.
-DEFAULT_LIVE_REWARD_CONFIG: Final = NEW_ERA_ALL8_REWARD_CONFIG
+# Mixed 8/9 payout fit from the 2026-12-11 sample. The legacy 1.18 fit and the all-8/all-9
+# new-era configs remain available in analytics/profitability; the live board receives the
+# cash-out value from the game, so base is already inside current_reward.
+DEFAULT_LIVE_REWARD_CONFIG: Final = NEW_ERA_MIXED_REWARD_CONFIG
 DEFAULT_LIVE_SEED: Final = 0
 DEFAULT_LIVE_MCMC_BURN_IN: Final = 500
 DEFAULT_LIVE_MCMC_THINNING: Final = 5
@@ -65,7 +65,7 @@ class LiveStrategy(StrEnum):
 
         survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus
 
-    and choose the highest, using the all-8 fitted reward model. ``H8 EV`` is still one-step
+    and choose the highest, using the mixed 8/9 fitted reward model. ``H8 EV`` is still one-step
     lookahead, not a POMDP and not a guarantee. The particle count is the post-thinning sample
     budget handed to the H8 sampler.
     """
@@ -341,7 +341,7 @@ def cash_out_hint(
         current_reward: Positive accumulated reward shown by the game, or ``None``.
         best_survival: Survival probability of the best hidden click, in ``0..1``.
         perfect_probability: Chance that this click finishes the board, in ``0..1``.
-        reward_config: Fitted per-bet reward model. The live default is the all-8 fit.
+        reward_config: Fitted per-bet reward model. The live default is the mixed 8/9 fit.
 
     Returns:
         A :class:`CashOutHint`, or ``None`` when the bet, current reward, or survival is

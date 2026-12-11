@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
 
-from niko_sweeper.analytics.new_era import NEW_ERA_ALL8_REWARD_CONFIG
+from niko_sweeper.analytics.new_era import NEW_ERA_MIXED_REWARD_CONFIG
 from niko_sweeper.domain.board import Board, Cell, CellCoord, all_coords
 from niko_sweeper.domain.enums import CellState, RewardType
 from niko_sweeper.simulator.belief import H6MCMCSampler, H8MCMCSample, H8MCMCSampler
@@ -134,8 +134,8 @@ def test_live_rules_use_the_mixed_8_9_prior() -> None:
     assert DEFAULT_LIVE_MINE_PRIOR == (49 / 83, 34 / 83)
 
 
-def test_live_defaults_use_h8_and_the_all8_payout() -> None:
-    assert DEFAULT_LIVE_REWARD_CONFIG is NEW_ERA_ALL8_REWARD_CONFIG
+def test_live_defaults_use_h8_and_the_mixed_payout() -> None:
+    assert DEFAULT_LIVE_REWARD_CONFIG is NEW_ERA_MIXED_REWARD_CONFIG
     assert DEFAULT_LIVE_SOFT_MINE_EDGE_LAMBDA == 0.05
     assert (
         DEFAULT_LIVE_MCMC_BURN_IN,
