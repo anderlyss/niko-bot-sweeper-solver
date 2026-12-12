@@ -15,6 +15,7 @@ from niko_sweeper import __version__
 from niko_sweeper.domain.board import BOARD_COLS, BOARD_ROWS, Board, CellCoord
 from niko_sweeper.domain.enums import CellState
 from niko_sweeper.domain.game import Game
+from niko_sweeper.simulator.belief import DEFAULT_H8_EDGE_LAMBDA, DEFAULT_H8_MINE_PRIOR
 from niko_sweeper.simulator.types import GeneratorHypothesis
 from niko_sweeper.solver import SolveBudgetExceededError, SolveRequest, SolverError
 from niko_sweeper.solver import solve as solve_board
@@ -36,6 +37,7 @@ DbOption = Annotated[
     Path | None,
     typer.Option("--db", help="SQLite database file produced by storage.", dir_okay=False),
 ]
+_DEFAULT_H8_MINE_PRIOR_OPTION = ",".join(repr(value) for value in DEFAULT_H8_MINE_PRIOR)
 
 
 def _fail(message: str) -> NoReturn:
@@ -1109,14 +1111,28 @@ def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the i
     games_per_hour: Annotated[
         int, typer.Option("--games-per-hour", min=1, help="Games played per hour.")
     ] = 20,
+    mine_prior: Annotated[
+        str,
+        typer.Option(
+            "--mine-prior",
+            help="Mine-count prior as P8,P9. Default: mixed 2026-12-11 Laplace prior.",
+        ),
+    ] = _DEFAULT_H8_MINE_PRIOR_OPTION,
+    payout_mode: Annotated[
+        Literal["mixed", "all8"],
+        typer.Option(
+            "--payout-mode",
+            help="Payout model: 'mixed' (current) or 'all8' (historical 2026-12-07/08).",
+        ),
+    ] = "mixed",
     soft_mine_edge_lambda: Annotated[
         float,
         typer.Option("--soft-mine-edge-lambda", min=0.0, help="H8 soft mine-edge penalty."),
-    ] = 0.48,
+    ] = DEFAULT_H8_EDGE_LAMBDA,
     out: Annotated[
         Path,
         typer.Option("--out", help="Directory for results.json and report.md."),
-    ] = Path("data/reports/first_click_h8_2026-12-08"),
+    ] = Path("data/reports/first_click_h8_2026-12-11"),
 ) -> None:
     """Tournament comparing all 28 first-click cells under the H8 generator."""
     from niko_sweeper.analytics.first_click_h8 import (  # noqa: PLC0415
@@ -1128,6 +1144,7 @@ def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the i
     )
     from niko_sweeper.analytics.new_era import (  # noqa: PLC0415
         NEW_ERA_ALL8_REWARD_CONFIG,
+        NEW_ERA_MIXED_REWARD_CONFIG,
     )
     from niko_sweeper.simulator.types import (  # noqa: PLC0415
         GeneratorConfig,
@@ -1135,9 +1152,19 @@ def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the i
     )
 
     parsed_variants = tuple(part.strip() for part in variants.split(",") if part.strip())
+    try:
+        prior_parts = [float(part.strip()) for part in mine_prior.split(",")]
+    except ValueError:
+        _fail("--mine-prior must be P8,P9")
+    if len(prior_parts) != len(DEFAULT_H8_MINE_PRIOR):
+        _fail("--mine-prior must be P8,P9")
+    parsed_prior = (prior_parts[0], prior_parts[1])
+    reward_config = (
+        NEW_ERA_MIXED_REWARD_CONFIG if payout_mode == "mixed" else NEW_ERA_ALL8_REWARD_CONFIG
+    )
     generator = GeneratorConfig(
         hypothesis=GeneratorHypothesis.H8,
-        mine_prior=(1.0, 0.0),
+        mine_prior=parsed_prior,
         soft_mine_edge_lambda=soft_mine_edge_lambda,
     )
     resolved_workers = workers if workers is not None else default_workers()
@@ -1167,7 +1194,7 @@ def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the i
 
         result = run_first_click_h8_tournament(
             generator,
-            NEW_ERA_ALL8_REWARD_CONFIG,
+            reward_config,
             bet,
             config,
             progress=progress,
@@ -1184,9 +1211,10 @@ def first_click_h8_tournament(  # noqa: PLR0913, PLR0917 - CLI options are the i
 
     console.print(
         f"H8 first-click tournament: {games} screening games/cell and "
-        f"{finalist_games} finalist games/cell; bet {bet}; lambda_edges="
-        f"{soft_mine_edge_lambda}; {resolved_workers} workers; "
-        f"{result.total_elapsed_s:.1f} s."
+        f"{finalist_games} finalist games/cell; bet {bet}; "
+        f"P(8)={generator.mine_prior[0]:.4f}, P(9)={generator.mine_prior[1]:.4f}; "
+        f"payout={payout_mode}; lambda_edges={soft_mine_edge_lambda}; "
+        f"{resolved_workers} workers; {result.total_elapsed_s:.1f} s."
     )
     table = Table(title="Selected finalists")
     table.add_column("Rank")

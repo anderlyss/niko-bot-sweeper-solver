@@ -471,6 +471,32 @@ are unchanged; the live default uses the mixed config; diamond and nine-mine dia
 reported; the mixed report artifact is reproducible; ruff, format check, mypy, focused tests,
 and the fast suite pass.
 
+## Stage 5.20 — Mixed 8/9 first-click tournament (2026-12-11)
+
+Re-run the two-phase H8 first-click tournament for the current mixed 8/9-mine generator: all 28
+individual cells at 300 paired games per cell per strategy, then the top six at 2,000 games per
+cell per strategy, with bet 30,000, 20 games/hour, the `(49/83, 34/83)` prior, λ_edges=0.05, the
+mixed H8 sampler, and `NEW_ERA_MIXED_REWARD_CONFIG`. Switch the tournament CLI/default config
+from `(1,0)/0.48/all8` to the mixed values while keeping all-8 runs reproducible through explicit
+`--mine-prior`, `--soft-mine-edge-lambda`, and `--payout-mode all8` options.
+
+**Status:** implemented and run. The screened cells were ranked by the mean of the two strategy
+means with the documented worst-strategy tie-break; the selected six were `(1,3)`, `(2,4)`,
+`(1,2)`, `(2,3)`, `(2,2)`, and `(0,3)`. Both strategies' best finalist cell was `(1,3)`:
+H8-aware 200 **+4,856.27/game** (95% CI +3,899.11…+5,863.69; +97,125.45/hour) and H8 EV 200
+**+5,053.06/game** (+4,088.77…+6,083.40; +101,061.14/hour). The run used 16 workers, 16 shards
+per cell, seed 20,261,208, and completed in **4,065.8 s** (screening 1,580.3 s, finalists
+2,484.7 s). All finalist means are positive but the cell and strategy intervals overlap; this is
+model-derived and in-sample. The Session target is deliberately unchanged in this stage and
+remains the stale historical all-8 value. Artifacts:
+`data/reports/first_click_h8_2026-12-11/{results.json,report.md}` (git-ignored). The 28-cell
+screening table and full finalist dump are in the artifact.
+
+**Acceptance:** mixed tournament defaults and historical all-8 overrides are tested; ranking and
+seeded reproducibility behavior is unchanged; the 28-cell screening and 2,000-game finalist run
+is reproducible from the documented command; ruff, format check, mypy, focused tests, and the
+fast suite pass; docs record the results, caveats, and the still-stale Session target.
+
 ## Stage 6 — Desktop application
 
 Sub-stages:
@@ -593,15 +619,16 @@ layout remains usable at 1220x820; Solver logging is validated at the UI boundar
 
 ## Pending after the 2026-12-11 mixed 8/9-mine refit
 
-The mixed-era ingest, H8 generator/belief refit, and mixed 8/9 payout refit are done (Stages
-5.18 and 5.19). The nine-mine payout term is not supported by the 44-win sample and is omitted
-from the live config. The remaining work:
+The mixed-era ingest, H8 generator/belief refit, mixed 8/9 payout refit, and mixed-era
+first-click tournament are done (Stages 5.18, 5.19, and 5.20). The nine-mine payout term is not
+supported by the 44-win sample and is omitted from the live config. The remaining work:
 
-- **New H8 first-click tournament.** Re-run all 28 cells and the finalist stage for the current
-  mixed 8/9-mine generator, using the refitted mine prior and the mixed payout config. The
-  existing 30,000-bet 2026-12-08 tournament is historical once 9-mine boards return. The stale
-  Session target stays flagged until this is done.
+- **Session target update.** Stage 5.20 found `(1,3)` best for both strategies; the H8-aware 200
+  result is +4,856.27/game and the H8 EV 200 result is +5,053.06/game at a 30,000 bet. The live
+  `TARGET_MEAN_NET` still holds the stale historical all-8 value `6,375.3740156525633160`; a
+  dedicated stage should choose the target strategy, update the constant and Session copy/tests,
+  and decide whether to keep the EV or H8-aware variant as the reference.
 - **README overhaul again.** Replace the all-8/30k H8 tournament narrative and charts with the
-  mixed 8/9-era fit, the mixed payout (nine-mine term reported but omitted), new tournament
-  results, and current Session target. Keep old artifacts local as provenance, not current
-  claims.
+  mixed 8/9-era fit, the mixed payout (nine-mine term reported but omitted), the Stage 5.20
+  mixed tournament results, and the updated Session target once it is chosen. Keep old artifacts
+  local as provenance, not current claims.

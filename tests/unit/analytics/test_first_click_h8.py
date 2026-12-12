@@ -19,12 +19,24 @@ from niko_sweeper.analytics.first_click_h8 import (
     select_finalists,
     split_games,
 )
-from niko_sweeper.analytics.new_era import NEW_ERA_ALL8_REWARD_CONFIG
+from niko_sweeper.analytics.new_era import (
+    NEW_ERA_ALL8_REWARD_CONFIG,
+    NEW_ERA_MIXED_REWARD_CONFIG,
+)
 from niko_sweeper.domain.board import CellCoord
+from niko_sweeper.simulator.belief import DEFAULT_H8_EDGE_LAMBDA, DEFAULT_H8_MINE_PRIOR
 from niko_sweeper.simulator.types import GeneratorConfig, GeneratorHypothesis
 
 
-def _generator() -> GeneratorConfig:
+def _mixed_generator() -> GeneratorConfig:
+    return GeneratorConfig(
+        hypothesis=GeneratorHypothesis.H8,
+        mine_prior=DEFAULT_H8_MINE_PRIOR,
+        soft_mine_edge_lambda=DEFAULT_H8_EDGE_LAMBDA,
+    )
+
+
+def _all8_generator() -> GeneratorConfig:
     return GeneratorConfig(
         hypothesis=GeneratorHypothesis.H8,
         mine_prior=(1.0, 0.0),
@@ -94,6 +106,17 @@ def test_cli_default_bet_is_thirty_thousand() -> None:
     assert Decimal("30000") == default
 
 
+def test_cli_defaults_match_the_mixed_era() -> None:
+    from niko_sweeper.cli import first_click_h8_tournament  # noqa: PLC0415
+
+    parameters = inspect.signature(first_click_h8_tournament).parameters
+    prior = tuple(float(part) for part in str(parameters["mine_prior"].default).split(","))
+    assert prior == pytest.approx(DEFAULT_H8_MINE_PRIOR)
+    assert parameters["payout_mode"].default == "mixed"
+    assert parameters["soft_mine_edge_lambda"].default == DEFAULT_H8_EDGE_LAMBDA
+    assert str(parameters["out"].default).endswith("first_click_h8_2026-12-11")
+
+
 def test_default_config_matches_the_requested_tournament() -> None:
     config = FirstClickH8Config()
 
@@ -102,7 +125,7 @@ def test_default_config_matches_the_requested_tournament() -> None:
     assert config.finalist_count == 6
     assert config.strategies == ("h8_aware_200", "h8_ev_200")
     assert config.games_per_hour == 20
-    assert config.soft_mine_edge_lambda == 0.48
+    assert config.soft_mine_edge_lambda == DEFAULT_H8_EDGE_LAMBDA == 0.05
 
 
 def test_ranking_rule_states_the_combined_and_worst_strategy_means() -> None:
@@ -226,14 +249,14 @@ def test_tournament_rejects_non_h8_and_lambda_mismatch() -> None:
     )
     with pytest.raises(ValueError, match="lambda"):
         run_first_click_h8_tournament(
-            _generator(),
+            _all8_generator(),
             NEW_ERA_ALL8_REWARD_CONFIG,
             Decimal("100"),
             mismatched,
         )
 
 
-def test_small_tournament_is_sharded_and_reproducible() -> None:
+def test_small_mixed_tournament_is_sharded_and_reproducible() -> None:
     config = FirstClickH8Config(
         screening_games_per_cell=2,
         finalist_games_per_cell=2,
@@ -249,19 +272,21 @@ def test_small_tournament_is_sharded_and_reproducible() -> None:
     )
 
     first = run_first_click_h8_tournament(
-        _generator(),
-        NEW_ERA_ALL8_REWARD_CONFIG,
+        _mixed_generator(),
+        NEW_ERA_MIXED_REWARD_CONFIG,
         DEFAULT_BET,
         config,
     )
     second = run_first_click_h8_tournament(
-        _generator(),
-        NEW_ERA_ALL8_REWARD_CONFIG,
+        _mixed_generator(),
+        NEW_ERA_MIXED_REWARD_CONFIG,
         DEFAULT_BET,
         config,
     )
 
     assert first.bet == DEFAULT_BET
+    assert first.mine_prior == DEFAULT_H8_MINE_PRIOR
+    assert first.reward_config == NEW_ERA_MIXED_REWARD_CONFIG
     assert len(first.screening) == 28
     assert all(cell.games_per_strategy == 2 for cell in first.screening)
     assert len(first.finalists) == config.finalist_count
@@ -272,7 +297,36 @@ def test_small_tournament_is_sharded_and_reproducible() -> None:
     payload = result_to_dict(first)
     assert payload["ranking_rule"] == RANKING_RULE
     assert payload["bet"] == str(DEFAULT_BET)
+    assert payload["mine_prior"] == list(DEFAULT_H8_MINE_PRIOR)  # type: ignore[comparison-overlap]
     assert len(payload["screening"]) == 28  # type: ignore[arg-type]
     assert payload["selected_cells"] == [cell.name for cell in first.finalists]
     assert set(payload["best_cell_by_strategy"]) == set(config.strategies)  # type: ignore[arg-type]
-    assert "H8 first-click tournament" in result_to_markdown(first)
+    assert "H8 first-click tournament (new era, mixed 8/9)" in result_to_markdown(first)
+
+
+def test_all8_historical_configuration_remains_reproducible() -> None:
+    config = FirstClickH8Config(
+        screening_games_per_cell=1,
+        finalist_games_per_cell=1,
+        finalist_count=1,
+        strategies=("h8_aware_1", "h8_ev_1"),
+        seed=5,
+        workers=1,
+        shards_per_cell=1,
+        mcmc_burn_in=1,
+        thinning=1,
+        chains=1,
+        bootstrap_resamples=5,
+        soft_mine_edge_lambda=0.48,
+    )
+
+    result = run_first_click_h8_tournament(
+        _all8_generator(),
+        NEW_ERA_ALL8_REWARD_CONFIG,
+        DEFAULT_BET,
+        config,
+    )
+
+    assert result.mine_prior == (1.0, 0.0)
+    assert result.reward_config == NEW_ERA_ALL8_REWARD_CONFIG
+    assert "H8 first-click tournament (new era, all-8)" in result_to_markdown(result)

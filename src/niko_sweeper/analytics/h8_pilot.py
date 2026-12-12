@@ -1,8 +1,12 @@
-"""Paired H8-aware strategy benchmark for the 2026-12-07 all-8 era.
+"""Paired H8-aware strategy benchmark, originally for the 2026-12-07 all-8 era.
 
 Every board is generated once with the H8 generator and replayed by every configured policy on
 the same board. The variant dimension is the policy family (H8-aware greedy/cash-out or H8 EV
 action) and the particle budget. This is a research benchmark, not a live policy switch.
+
+The default config and the ``niko h8-pilot`` command keep the historical all-8 settings. The
+mixed 8/9 first-click tournament reuses :func:`run_h8_pilot` with an explicit mixed prior,
+``lambda_edges=0.05``, and the mixed payout.
 
 The H8-aware policies reuse :class:`~niko_sweeper.simulator.strategy.H6AwareGreedy`,
 :class:`~niko_sweeper.simulator.strategy.H6EVCashOut`, and
@@ -51,7 +55,11 @@ _EDGE_LAMBDA = 0.48
 
 @dataclass(frozen=True, slots=True)
 class H8PilotConfig:
-    """Settings for the paired H8-aware strategy benchmark."""
+    """Settings for the paired H8-aware strategy benchmark.
+
+    The defaults reproduce the historical all-8 benchmark (``lambda_edges=0.48``). Mixed-era
+    callers pass the mixed prior and lambda explicitly.
+    """
 
     boards: int = 2_000
     variants: tuple[str, ...] = _DEFAULT_VARIANTS

@@ -29,9 +29,11 @@ prioritized by the user later.
   to 0.1209) worsens payout-space RMSE and is not robust to bet weighting, so it is reported but
   not used. `TARGET_MEAN_NET = 6,375.3740156525633160` is the old all-8 λ=0.48 first-click
   tournament value at `(3,3)`, 30,000 bet, 20 games/hour; it is **stale** and flagged as such in
-  the Session UI until the mixed-era first-click tournament. Historical λ=0.48/0.45 results
-  remain provenance only. The H8 belief and the payout fit are model-derived and in-sample; live
-  validation and a fresh mixed-era first-click tournament remain open. Historical recordings and
+  the Session UI. The mixed-era first-click tournament (Stage 5.20) is now done and found
+  `(1,3)` best for both strategies, but the target constant was deliberately left unchanged;
+  choosing and applying the new target remains open. Historical λ=0.48/0.45 results remain
+  provenance only. The H8 belief and the payout fit are model-derived and in-sample; live
+  validation and the Session-target update remain open. Historical recordings and
   stored games still contain both 8 and 9 mines, so the H6 belief and old payout configs remain
   available.
 
@@ -106,8 +108,16 @@ prioritized by the user later.
   count-specific λ (best pair λ8≈0.15, λ9≈0.00) improves the summary distance only marginally
   and is not justified by 48/33 boards. The Laplace prior is `(49/83, 34/83)`. `0.48` and `0.45`
   are retained only as `H8_ALL8_EDGE_LAMBDA`/`H8_LEGACY_EDGE_LAMBDA` for historical artifacts.
-  H8 remains a statistical model, not the confirmed original algorithm. The live payout model,
-  the Session target, and a fresh mixed-era first-click tournament remain open.
+  H8 remains a statistical model, not the confirmed original algorithm. The live payout model
+  and the Session target remain open; the mixed-era first-click tournament is done (Stage 5.20).
+- **Mixed-era first-click tournament is model-derived and the target is not switched.** Stage
+  5.20 screened all 28 cells at 300 paired games per cell per strategy and re-ran the top six at
+  2,000 games, with the mixed prior, λ=0.05, and the mixed payout. Both strategies preferred
+  `(1,3)` (H8-aware 200 +4,856.27/game, H8 EV 200 +5,053.06/game at 30,000 bet), but all
+  finalist intervals overlap and the result inherits the H8/payout model uncertainty. The
+  tournament CLI defaults now use the mixed settings; all-8 runs remain reproducible with
+  explicit `--mine-prior 1.0,0.0 --soft-mine-edge-lambda 0.48 --payout-mode all8`. The Session
+  target still points at the old all-8 value until a dedicated target decision.
 - **The "99% safe" live complaint is not explained by H8 misfit alone.** A synthetic check that
   reveals 55% of true H8 boards and runs the live belief finds the actual mine rate of cells
   shown below 1% is ~0.3%, so the MCMC/smoothing is not internally overconfident under H8. The
