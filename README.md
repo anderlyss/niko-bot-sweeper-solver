@@ -1,4 +1,4 @@
-# Niko Sweeper Solver 0.3.0
+# Niko Sweeper Solver 0.3.1
 
 Local desktop analytics for the "sweeper" mini-game in a Discord bot. It reconstructs 4x7
 boards from recordings, fits the current generator and payout rules, solves live boards, and
@@ -27,7 +27,7 @@ profitability proof.
 The old all-8 tournament from 2026-12-08 selected `(3,3)`; it is historical provenance only and
 does not describe current play. The earlier hardened-era H5/H6 samples are also historical.
 
-## What's new in 0.3.0
+## What's new in 0.3.1
 
 - **Mixed 8/9 live defaults**: `H8MCMCSampler` with 200 samples, burn-in 500, thinning 5, four
   chains, mixed prior `P(8)=49/83`, `P(9)=34/83`, and soft mine-edge `lambda=0.05`; mixed payout
@@ -353,7 +353,7 @@ See [`docs/RELEASING.md`](docs/RELEASING.md) for maintainer release steps.
 
 ## Roadmap
 
-- [x] 0.3.0 mixed 8/9 generator/payout, live overlay, and mixed first-click tournament
+- [x] 0.3.1 mixed 8/9 generator/payout, live overlay, and mixed first-click tournament
 - [x] 0.2.0 data/model/strategy update and README overhaul
 - [x] 0.1.x first public release
 - [ ] OCR of the game header and nonzero digits
