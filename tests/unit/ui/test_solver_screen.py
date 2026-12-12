@@ -95,7 +95,7 @@ def test_screen_starts_with_an_empty_hidden_board(
     assert "Paste or open" in screen.preview.text()
 
 
-def test_screen_copy_describes_the_h8_all8_rules(
+def test_screen_copy_describes_the_h8_mixed_rules(
     app_context: AppContext,
     qtbot: QtBot,
 ) -> None:
@@ -104,6 +104,7 @@ def test_screen_copy_describes_the_h8_all8_rules(
 
     labels = [label.text() for label in screen.findChildren(QLabel)]
     assert any("H8-aware" in text for text in labels)
+    assert any("mixed 8/9" in text for text in labels)
     assert any("3 is possible" in text for text in labels)
     assert any("no flood fill" in text for text in labels)
     assert not any("H6" in text for text in labels)

@@ -5,12 +5,10 @@ player actually did in the current session so the user can compare the observed 
 against the H8-aware simulation target. Entries are append-only JSONL, and money is always
 :class:`~decimal.Decimal`, never binary float.
 
-The target is a **stale legacy reference**: it comes from the pre-2026-12-10 all-8 generator
-fit, the all-8 payout model, and the H8-aware 200-particle policy at first click ``(3,3)`` on
-2,000 paired synthetic boards. The live version now generates both 8- and 9-mine boards, so the
-target must not be presented as current until the mixed-era first-click tournament is rerun. The
-live session cannot prove future profitability; it only shows the current sample against that
-historical benchmark.
+The target comes from the 2026-12-11 mixed 8/9 first-click tournament: the H8-aware 200-particle
+policy at first click ``(1,3)`` on 2,000 finalist games per cell, with the mixed mine prior and the
+mixed payout model. The live session cannot prove future profitability; it only shows the current
+sample against that model-derived, in-sample benchmark.
 """
 
 from __future__ import annotations
@@ -31,11 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 _log = structlog.get_logger(__name__)
 
 LIVE_SESSION_FILENAME = "live_session.jsonl"
-# STALE legacy target. H8-aware 200-particle benchmark on 2,000 finalist games per cell at first
-# click (3,3), bet 30,000, 20 games/hour (data/reports/first_click_h8_2026-12-08/results.json).
-# It predates the 2026-12-10 return to mixed 8/9-mine generation and is kept only for historical
-# comparison. Do not treat it as the current target before rerunning the first-click tournament.
-TARGET_MEAN_NET = Decimal("6375.3740156525633160")
+# H8-aware 200-particle benchmark on 2,000 finalist games per cell at first click (1,3), mixed
+# 8/9 prior P(8)=49/83, P(9)=34/83, soft mine-edge lambda=0.05, bet 30,000, 20 games/hour
+# (data/reports/first_click_h8_2026-12-11/results.json). Model-derived and in-sample.
+TARGET_MEAN_NET = Decimal("4856.272585896841157587036125")
 NORMAL_95_Z = Decimal("1.96")
 BET_MIN = Decimal("100")
 BET_MAX = Decimal("30000")

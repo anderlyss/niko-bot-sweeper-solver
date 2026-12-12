@@ -9,12 +9,12 @@ side-by-side Verify screen, and Games table/filter/detail/JSONL export. 6C imple
 Solver and Analytics. 6D implemented: persisted local preferences, live theme application
 (including custom-painted boards), Analytics/Review defaults, read-only data/crop-profile
 inspection, and headless Qt tests. 6E implemented: the live Solver uses the H8-aware MCMC belief
-with the H8 sampler defaults (200 requested samples, burn-in 500, thinning 5, four chains,
-soft mine-edge λ=0.48) and the all-8 payout, paints probabilities and the best click on the
-board, auto-solves after detection/edits, and shows an approximate cash-out hint. 6F
-implemented: a Qt-free live-session store (`ui/live_session.py`) with sample stderr, a normal
-95% CI, net/hour, and delta versus the H8-aware 200-particle all-8 target, plus a Session screen
-for manual logging and clearing. 6G implemented: an isolated `ui/live_overlay.py` frameless
+with the current mixed 8/9 sampler defaults (200 requested samples, burn-in 500, thinning 5,
+four chains, mixed prior P(8)=49/83, P(9)=34/83, soft mine-edge λ=0.05) and the mixed payout,
+paints probabilities and the best click on the board, auto-solves after detection/edits, and
+shows an approximate cash-out hint. 6F implemented: a Qt-free live-session store
+(`ui/live_session.py`) with sample stderr, a normal 95% CI, net/hour, and delta versus the mixed
+H8-aware 200-particle target, plus a Session screen for manual logging and clearing. 6G implemented: an isolated `ui/live_overlay.py` frameless
 always-on-top overlay at 60% opacity that captures the active screen, detects every live board
 at the reference and 1.25x UI scales, selects the lowest board, reads Bet/Current Reward with a
 conservative label parser, auto-solves in a single background worker with backpressure, and
@@ -63,20 +63,22 @@ and read analytics without touching a terminal. English UI. No network.
    - Paste a screenshot from clipboard (`Ctrl+V`) or drop an image; auto-detect the board; fall
      back to a manual editor.
    - Analyze the visible board with the H8-aware MCMC belief from `simulator.belief`
-     (`H8MCMCSampler`, `smoothed_mine_probabilities`) using the current all-8 live rule. Live
-     defaults are 200 samples, burn-in 500, thinning 5, four chains, and soft mine-edge
-     λ=0.48; the sampler receives only the visible `Board` and never the true generated mines.
-     The live payout model is the all-8 fit (`NEW_ERA_ALL8_REWARD_CONFIG`, diamond multiplier
-     3.9229, zero nine-mine bonus); the legacy 1.18 fit and all-9 new-era config remain
-     available. If the sampler cannot seed a chain, fall back to the exact visible-number solver
-     with `mine_count=8` and label the method `Exact fallback`. The method label is `H8 MCMC`.
+     (`H8MCMCSampler`, `smoothed_mine_probabilities`) using the current mixed 8/9 live rule.
+     Live defaults are 200 samples, burn-in 500, thinning 5, four chains, mixed prior
+     P(8)=49/83, P(9)=34/83, and soft mine-edge λ=0.05; the sampler receives only the visible
+     `Board` and never the true generated mines. The live payout model is the mixed 8/9 fit
+     (`NEW_ERA_MIXED_REWARD_CONFIG`: diamond multiplier 4.9096, nine-mine bonus omitted because
+     it is not supported); the legacy 1.18, all-8, and all-9 configs remain available. If the
+     sampler cannot seed a chain, fall back to the exact visible-number solver with the mixed
+     prior across feasible totals and label the method `Exact fallback`. The method label is
+     `H8 MCMC`.
    - A compact **Strategy** dropdown selects one of four tested live variants: **H8-aware
      (200 particles)** (the default), **H8-aware (1,000 particles)**, **H8 EV (200 particles)**,
      and **H8 EV (1,000 particles)**. The particle count comes from the strategy unless a test
      passes an explicit `sample_count` override. H8-aware clicks the hidden cell with the
      lowest smoothed mine probability. H8 EV chooses the click with the highest one-step value
      `survival * (current_reward + mean_safe_reward) + perfect_probability * perfect_bonus`
-     (the same formula as `H6EVAction`, using the all-8 reward config), and recommends cash-out
+     (the same formula as `H6EVAction`, using the mixed 8/9 reward config), and recommends cash-out
      when the current reward is at least that value. EV is one-step lookahead, **not a POMDP**;
      without a positive bet and current reward it falls back to the highest-survival click
      without inventing money. The selection drives manual solve, auto-solve, and the live
@@ -91,17 +93,17 @@ and read analytics without touching a terminal. English UI. No network.
    - Optional manual **Bet** and **Current reward** decimal fields. When both are positive, show
      an approximate cash-out hint that compares cashing out with the best click using
      `survival * (current + mean_reward) + perfect_probability * perfect_bonus`, where
-     the all-8 fitted per-bet reward config is used for the live hint; the current reward is
+     the mixed 8/9 fitted per-bet reward config is used for the live hint; the current reward is
      treated as the bot's cash-out amount. Exact fallback cannot estimate
      perfect-clear probability, so it is labelled and should not be trusted as a parity result.
      The hint is explicit decision support, not a guarantee. OCR of these amounts is future work.
    - Editing a cell or clearing the screen removes the previous percentages and best-click
      highlight so no stale overlay survives a board change.
-   - The screen uses the exact-8 live rule directly; it does not expose a per-board mine-count
-     selector, and the earlier expected-reward column is replaced by H8 survival and the
-     cash-out comparison. The current rules allow safe numbers 0/1/2/3 (3 is possible again),
-     keep the H2 three-cell clear set, and have no flood fill. Historical recordings may still
-     contain 9-mine boards.
+   - The screen uses the mixed 8/9 live rule and prior directly; it does not expose a
+     per-board mine-count selector, and the earlier expected-reward column is replaced by H8
+     survival and the cash-out comparison. The current rules allow safe numbers 0/1/2/3 (3 is
+     possible again), keep the H2 three-cell clear set, and have no flood fill. Historical
+     recordings also contain 8- and 9-mine boards.
     - **Enter live solver mode** hides the main window (it stays alive) and opens a compact
       frameless always-on-top overlay at 60% opacity. The overlay periodically captures the
       screen, detects all 4×7 boards (reference 60×32 and 1.25x 75×40 cells, on both the old
@@ -155,9 +157,9 @@ and read analytics without touching a terminal. English UI. No network.
    - Money is parsed as `Decimal` at the UI boundary; bet is 100..30,000, payout is >= 0, and
      net is derived as payout minus bet without silent correction.
    - Summary cards show games, mean net/game, the sample 95% CI, net/hour from
-     `preferences.games_per_hour`, and the delta versus the H8-aware 200-particle all-8 target
-     (`+6,375.37/game` at first click `(3,3)`, 30,000 bet, and 20 games/hour; model-derived and
-     in-sample).
+     `preferences.games_per_hour`, and the delta versus the H8-aware 200-particle mixed 8/9
+     target (`+4,856.27/game` at first click `(1,3)`, 30,000 bet, and 20 games/hour;
+     model-derived and in-sample).
    - Entries persist to `data/live_session.jsonl`, separate from the verified database. Corrupt
      lines are skipped with a warning. The UI clear action asks for confirmation; tests call
      `clear_session()` directly.

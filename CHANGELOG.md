@@ -4,10 +4,15 @@
 
 ### Added
 
-- **H8 first-click tournament at a 30,000 bet.** All 28 individual cells were screened with
+- **Mixed 8/9-mine era refit.** The 2026-12-11 sample has 48 eight-mine and 33 nine-mine
+  boards. H8 now uses the Laplace prior `(49/83, 34/83)` and `lambda_edges=0.05`; the new mixed
+  payout config fits base -0.08556893, bag 0.09249661, diamond 4.9096, and zero mine9 bonus
+  (the raw mine9 coefficient was not supported). The all-8/all-9/1.18 models remain legacy.
+- **Mixed first-click tournament at a 30,000 bet.** All 28 individual cells were screened with
   300 games per cell for H8-aware 200 and H8 EV 200; the six finalists were re-run with 2,000
-  games per cell per strategy. `(3,3)` won both finalist tables: H8-aware 200 +6,375.37/game and
-  H8 EV 200 +6,908.82/game. The Session target now uses the 30,000 H8-aware 200 result.
+  games per cell per strategy. `(1,3)` won both finalist tables: H8-aware 200 +4,856.27/game and
+  H8 EV 200 +5,053.06/game. The Session target now uses the 30,000 mixed H8-aware 200 result;
+  the earlier all-8 `(3,3)` tournament is historical.
 - A **Strategy** dropdown on the Solver with the four tested live variants: H8-aware 200
   (default), H8-aware 1,000, H8 EV 200, and H8 EV 1,000. H8 EV chooses the click with the
   highest one-step `survival * (current_reward + mean_safe_reward) +
@@ -35,6 +40,9 @@
 - The current benchmarks and examples use a **30,000 bet** instead of the historical 25,000.
   `niko h8-pilot` and `niko first-click-h8-tournament` default to 30,000; historical 25k
   artifacts remain local provenance.
+- Live defaults now use the mixed 8/9 prior and payout, and the first-click tournament defaults
+  to the mixed prior/lambda/payout. Historical all-8 configurations remain available through
+  explicit options.
 - `analyze_live_board` now takes a typed `LiveStrategy` whose particle count is the default
   sample budget; an explicit `sample_count` still overrides it for tests and callers. The H8
   sampler target itself is unchanged.

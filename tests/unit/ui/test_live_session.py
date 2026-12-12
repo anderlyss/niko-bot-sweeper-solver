@@ -39,8 +39,8 @@ def _entry(  # noqa: PLR0913 - explicit test fixture values
     )
 
 
-def test_target_is_the_h8_aware_all8_benchmark() -> None:
-    assert Decimal("6375.3740156525633160") == TARGET_MEAN_NET
+def test_target_is_the_h8_aware_mixed_benchmark() -> None:
+    assert Decimal("4856.272585896841157587036125") == TARGET_MEAN_NET
 
 
 def test_entry_derives_net_from_decimal_bet_and_payout() -> None:
@@ -164,15 +164,16 @@ def test_summary_empty_session_is_zeroed() -> None:
 
 
 def test_summary_single_game_collapses_interval_to_mean() -> None:
-    summary = summarize([_entry(net=TARGET_MEAN_NET)], games_per_hour=20)
+    entry = _entry(net=TARGET_MEAN_NET)
+    summary = summarize([entry], games_per_hour=20)
 
     assert summary.games == 1
-    assert summary.mean_net == TARGET_MEAN_NET
+    assert summary.mean_net == entry.net
     assert summary.stderr == Decimal(0)
-    assert summary.ci_low == TARGET_MEAN_NET
-    assert summary.ci_high == TARGET_MEAN_NET
-    assert summary.net_per_hour == TARGET_MEAN_NET * 20
-    assert summary.target_delta == Decimal(0)
+    assert summary.ci_low == entry.net
+    assert summary.ci_high == entry.net
+    assert summary.net_per_hour == entry.net * 20
+    assert summary.target_delta == entry.net - TARGET_MEAN_NET
 
 
 def test_summary_uses_sample_stderr_and_normal_95_interval() -> None:

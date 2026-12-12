@@ -119,10 +119,9 @@ class SessionScreen(QWidget):
         layout.addWidget(title)
         subtitle = QLabel(
             "Log each live round by hand to compare against the H8-aware 200-particle target of "
-            "about +6,375/game. This target is STALE: it is an all-8 benchmark from first click "
-            "(3,3), 30,000 bet, 20 games/hour, and soft-edge lambda 0.48, before the 2026-12-10 "
-            "return to mixed 8/9-mine boards. Rerun the first-click tournament before treating "
-            "it as current. It is model-derived and in-sample, not a guarantee."
+            "about +4,856/game: mixed 8/9-mine boards, first click (1,3), 30,000 bet, and 20 "
+            "games/hour. The target uses the mixed prior and soft-edge lambda 0.05; it is "
+            "model-derived and in-sample, not a guarantee."
         )
         subtitle.setProperty("tone", "muted")
         subtitle.setWordWrap(True)
@@ -141,7 +140,7 @@ class SessionScreen(QWidget):
         self.hourly_value, self.hourly_caption = self._summary_card(row, "Net / hour")
         self.delta_value, _ = self._summary_card(
             row,
-            f"Delta vs stale legacy target ({_format_money(TARGET_MEAN_NET)}/game)",
+            f"Delta vs target ({_format_money(TARGET_MEAN_NET)}/game)",
         )
         return row
 

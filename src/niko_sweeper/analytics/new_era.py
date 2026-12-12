@@ -55,7 +55,7 @@ NEW_ERA_ALL8_REWARD_CONFIG = RewardPayoutConfig(
 # 5.572), which conflicts with the legacy 1.18 premium but is close to the earlier all-8 and
 # all-9 new-era estimates near 4-5. The stored diamond probability is the unconditional
 # final-board safe-cell rate: 29 diamonds in 1587 revealed+post-loss safe cells (1.8273%),
-# because the simulator samples every safe cell. The opened-cell rate, 15/735 (2.0408%), is
+# because the simulator samples every safe cell. The opened-cell rate, 17/1015 (1.6749%), is
 # biased by the player's opening choices and is kept only as a secondary audit diagnostic.
 # Only 15 diamonds occur in the winning rows, so the multiplier is a small-sample estimate.
 NEW_ERA_MIXED_REWARD_CONFIG = RewardPayoutConfig(

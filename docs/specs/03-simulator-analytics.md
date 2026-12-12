@@ -25,9 +25,10 @@ returns to mixed 8/9-mine generation. Candidate models, fit against observed fin
   4+ runs in 131 final boards; 3-runs and 3-of-4 2x2 blocks are also less frequent than uniform.
 - **H5 — hardened anti-cluster (hard baseline).** H2 clear set, then rejection-sample uniform
   mine placements until both constraints hold: no orthogonal run of four mines, and no non-mine
-  cell with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the current
-  live version are the hardened version; both constraints are confirmed (2539 safe cells, only
-  numbers 0/1/2, zero four-runs). H4 is only the no-four-run proxy. A much older version, long
+  cell with 3 or 4 orthogonal mine neighbours. The 131 recorded video boards and the
+  pre-2026-12-07 live version are the hardened version; both constraints are confirmed (2539
+  safe cells, only numbers 0/1/2, zero four-runs). H4 is only the no-four-run proxy. A much
+  older version, long
   before the recording, could show number 3; keep an explicit era switch instead of assuming H5
   for every historical board.
 - **H6 — soft three-run anti-cluster (legacy refinement).** Every H5 hard constraint, with
@@ -299,11 +300,10 @@ remain available for historical boards. The benchmark sampler uses 200/1,000 sam
 thinning, and chains.
 
 > **Target note (2026-12-11).** The tables below are historical all-8 benchmarks. The
-> 2026-12-10 version returns to mixed 8/9-mine generation and the H8 live defaults moved to
-> `lambda_edges=0.05` with the mixed prior. The mixed payout refit and the mixed-era first-click
-> tournament are now done, but the Session `TARGET_MEAN_NET` constant still holds the historical
-> all-8 value until a dedicated target update. The tables in this subsection remain provenance
-> and must not be presented as the current expected value.
+> 2026-12-10 version returns to mixed 8/9-mine generation, so the H8 live defaults moved to
+> `lambda_edges=0.05` with the mixed prior and the current Session target comes from the
+> mixed-era tournament below. The all-8 tables remain provenance and must not be presented as
+> the current expected value.
 
 Reproduce:
 
@@ -406,21 +406,20 @@ Finalist results at 2,000 games per cell per strategy:
 | (0,3) | H8 EV 200 | +3,189.33 | +2,256.34…+4,150.96 | +63,786.53 | 0.193 | 0.616 | 0.192 |
 
 Both strategies' best finalist cell is `(1,3)`: H8-aware 200 at +4,856.27/game and H8 EV 200 at
-+5,053.06/game. All finalist means are positive, but the cell and strategy intervals overlap and
-the screening leader did not necessarily win; this is a model-derived, in-sample ranking, not a
-live profitability guarantee. The `TARGET_MEAN_NET` constant has **not** been switched yet; it
-remains the historical all-8 value until a dedicated Session-target update. Results and the
-full 28-cell table are in
++5,053.06/game. All finalist means are positive, but the cell and strategy intervals overlap;
+this is a model-derived, in-sample ranking, not a live profitability guarantee. This result sets
+the current `TARGET_MEAN_NET = 4856.272585896841157587036125` (the mixed `(1,3)` H8-aware 200
+value). Results and the full 28-cell table are in
 `data/reports/first_click_h8_2026-12-11/{results.json,report.md}` (git-ignored).
 
-### Historical all-8 first-click target (30,000, stale after 2026-12-10)
+### Historical all-8 first-click target (30,000, superseded)
 
-The old `TARGET_MEAN_NET` value still in `ui/live_session.py` comes from the 2026-12-08
-`first-click-h8-tournament`, which screened all 28 cells with 300 games per cell per strategy
-(`h8_aware_200`, `h8_ev_200`) and re-ran the top six finalists at 2,000 games per cell per
-strategy. It uses H8 with `soft_mine_edge_lambda=0.48`, the all-8 payout, a 30,000 bet, and 20
-games/hour. The best finalist cell was `(3,3)` for both strategies; the H8-aware 200 result sets
-the **stale** `TARGET_MEAN_NET = 6,375.3740156525633160`:
+The historical all-8 target came from the 2026-12-08 `first-click-h8-tournament`, which screened
+all 28 cells with 300 games per cell per strategy (`h8_aware_200`, `h8_ev_200`) and re-ran the
+top six finalists at 2,000 games per cell per strategy. It uses H8 with
+`soft_mine_edge_lambda=0.48`, the all-8 payout, a 30,000 bet, and 20 games/hour. The best
+finalist cell was `(3,3)` for both strategies; the H8-aware 200 result was
+`+6,375.37/game` (historical provenance, not the current constant):
 
 | Policy | Cell | Mean net/game | 95% CI | Net/hour |
 |---|---:|---:|---:|---:|
@@ -547,7 +546,7 @@ eights, 13 nines; 17 perfect clears; 15 opened diamonds) and 37 excluded bombs. 
 | bag bet fraction | 0.09488 | 0.09250 |
 | diamond multiplier | 4.862 (unconstrained) | **4.9096** |
 | diamond probability (all safe cells) | — | 0.01827347 = 29/1587 |
-| diamond probability (opened, audit) | — | 0.02040816 = 15/735 |
+| diamond probability (opened, audit) | — | 0.01674877 = 17/1015 |
 | perfect-clear bonus bet fraction | 0.11988 | 0.10923 |
 | nine-mine bet fraction | 0.06041 | **0 (omitted)** |
 
@@ -657,8 +656,8 @@ uv run niko report --jsonl data/games_2026-12-11.jsonl \
 ```
 
 It writes `report.md`, `manifest.json`, and charts under `data/reports/payout_2026-12-11/`
-(git-ignored). The Session target is **not** updated by this fit; it remains stale until the
-mixed-era first-click tournament is run.
+(git-ignored). The Session target is set by the related mixed-era first-click tournament above;
+this fit supplies the mixed payout model only.
 
 ## Testing
 

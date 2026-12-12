@@ -61,11 +61,11 @@ def test_session_screen_describes_the_h8_target(
 
     labels = [label.text() for label in screen.findChildren(QLabel)]
     assert any("H8-aware 200-particle" in text for text in labels)
-    assert any("first click (3,3)" in text for text in labels)
-    assert any("6,375.37/game" in text for text in labels)
-    assert any("STALE" in text for text in labels)
+    assert any("mixed 8/9" in text for text in labels)
+    assert any("first click (1,3)" in text for text in labels)
+    assert any("4,856.27/game" in text for text in labels)
+    assert not any("STALE" in text for text in labels)
     assert not any("all-9" in text for text in labels)
-    assert not any("-1,919" in text for text in labels)
 
 
 def test_session_screen_logs_a_game_and_persists_it(app_context: AppContext, qtbot: QtBot) -> None:
@@ -130,7 +130,7 @@ def test_session_screen_reopen_loads_persisted_entries(
     assert reopened.table.rowCount() == 1
     assert reopened.games_value.text() == "1"
     assert reopened.mean_value.text() == "-7,000.00"
-    assert reopened.delta_value.text() == "-13,375.37"
+    assert reopened.delta_value.text() == "-11,856.27"
     assert reopened.delta_value.property("tone") == "warning"
 
 

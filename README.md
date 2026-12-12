@@ -10,105 +10,109 @@ compares first-click and continuation strategies against seeded simulations.
 
 ## The short answer
 
-The current live era is an all-8-mine, H8-era game. On the 2026-12-08 first-click tournament at
-a **30,000 bet**, the best finalist cell was `(3,3)` for both tested 200-particle strategies:
+The current live era is the **mixed 8/9-mine H8 era** (restored on 2026-12-10). On the
+2026-12-11 first-click tournament at a **30,000 bet**, the best finalist cell was `(1,3)` for
+both tested 200-particle strategies:
 
 | Strategy | First click | Mean net/game | 95% CI | Net/hour |
 |---|---:|---:|---:|---:|
-| H8-aware 200 | `(3,3)` | **+6,375.37** | +5,308.80 to +7,556.13 | +127,507.48 |
-| H8 EV 200 | `(3,3)` | **+6,908.82** | +5,901.19 to +8,041.21 | +138,176.44 |
+| H8-aware 200 | `(1,3)` | **+4,856.27** | +3,899.11 to +5,863.69 | +97,125.45 |
+| H8 EV 200 | `(1,3)` | **+5,053.06** | +4,088.77 to +6,083.40 | +101,061.14 |
 
-These are model-derived, in-sample, synthetic results: both the H8 generator and the all-8
-payout are fitted statistical models, and `(3,3)` was selected using the same screening data
-that chose the finalists. The screening leader `(2,4)` did not win the 2,000-game finalist
-round, and the finalist confidence intervals overlap. This is not a live profitability proof.
+These are model-derived, in-sample, synthetic results: the H8 generator and the mixed 8/9
+payout are fitted statistical models, and `(1,3)` was selected using the same screening data
+that chose the finalists. The finalist confidence intervals overlap. This is not a live
+profitability proof.
 
-The earlier hardened-era (H5/H6, mostly all-9) samples were negative for random starts and
-their best-cell intervals included zero. Those results are historical and do not describe the
-current all-8 era.
+The old all-8 tournament from 2026-12-08 selected `(3,3)`; it is historical provenance only and
+does not describe current play. The earlier hardened-era H5/H6 samples are also historical.
 
 ## What's new in 0.3.0
 
+- **Mixed 8/9 live defaults**: `H8MCMCSampler` with 200 samples, burn-in 500, thinning 5, four
+  chains, mixed prior `P(8)=49/83`, `P(9)=34/83`, and soft mine-edge `lambda=0.05`; mixed payout
+  `NEW_ERA_MIXED_REWARD_CONFIG`; exact visible-number fallback also uses the mixed prior.
 - **Live solver overlay**: hide the main window and use a compact 60%-opacity, always-on-top
   panel that scans the screen, selects the lowest visible board, ignores its own painted board,
   OCRs the Bet/Current Reward text, and auto-solves.
 - **Strategy dropdown**: H8-aware 200 (default), H8-aware 1,000, H8 EV 200, and H8 EV 1,000.
   The selected strategy drives manual solve, auto-solve, and the overlay.
-- **H8-era defaults**: `H8MCMCSampler` with 200 samples, burn-in 500, thinning 5, four chains,
-  and soft mine-edge `lambda=0.48`; all-8 payout `NEW_ERA_ALL8_REWARD_CONFIG`; exact-8 live
-  rule. The legacy H6 belief and older payout configs remain available for historical boards.
-- **H8 refit**: the 2026-12-08 audit keeps H8 and moves the edge penalty from the earlier 0.45
-  fit to 0.48 (0.45 is kept as `H8_LEGACY_EDGE_LAMBDA`).
-- **First-click tournament at 30,000**: 28 cells, 300 screening games per cell per strategy,
-  six finalists re-run at 2,000 games per cell per strategy.
+- **Mixed first-click tournament at 30,000**: 28 cells, 300 screening games per cell per
+  strategy, six finalists re-run at 2,000 games per cell per strategy; `(1,3)` wins for both
+  strategies.
+- **Mixed payout refit**: diamond multiplier 4.9096; the nine-mine coefficient is not supported
+  and is stored as zero.
 - **Overlay quality of life**: auto-position (right, then left, clamped), manual drag while
   auto-position is off, a one-entry analysis cache for identical scans, single-worker
-  backpressure, and a fix for a full-screen frame leak per scan.
-- **Session target** moved to the all-8 H8-aware 200 benchmark at 30,000: `+6,375.37/game` at
-  `(3,3)`.
+  backpressure, and the full-screen frame leak fix.
+- **Session target** moved to the mixed H8-aware 200 benchmark at 30,000: `+4,856.27/game` at
+  `(1,3)`.
 
 ## Current game rules
 
 - Board is **4 columns x 7 rows = 28 cells**; coordinates are `(col, row)`, both 0-based.
 - Adjacency is orthogonal only, so a number is `0..4`.
-- The current live version has **exactly 8 mines**. Historical recordings still contain 8 or
-  9, and the stored data/model code accepts both.
+- The current live version generates **both 8- and 9-mine boards**. The 2026-12-11 sample has
+  48 eight-mine and 33 nine-mine boards; the Laplace prior is `P(8)=49/83`, `P(9)=34/83`.
 - The board is generated on the first click, which is always safe. The first click opens the
   **H2 clear set**: the clicked cell plus two orthogonal neighbours, three cells total.
 - There is **no flood fill**. Opening a zero reveals only that cell; every other cell must be
   opened separately.
-- Safe cells with **3 adjacent mines are allowed again** in the current era; the legacy
-  hardened version forbade them. Four-in-a-row mine runs are no longer absolutely forbidden:
-  3 of the 103 2026-12-07 boards and 2 four-runs across the 53 2026-12-08 boards appear.
+- Safe cells with **3 adjacent mines are allowed** in the current era; four-in-a-row mine runs
+  are no longer absolutely forbidden. H8 permits the rare three-adjacent safe cells and four-runs
+  seen in the mixed sample.
 - The player may cash out after any safe click. Cash-out pays accumulated rewards only; a bomb
   loses the bet and does not pay accumulated rewards. A perfect clear pays accumulated rewards
   plus a bonus.
 - Every non-mine cell carries a money bag or a diamond; diamonds are rarer and pay more.
 - Bets are bounded to `100..30,000`; all-in is impossible.
 
-## Observed 2026-12-08 sample
+## Observed 2026-12-11 sample
 
-The current-era recording contributes 53 games: 38 wins and 15 bombs, all with exactly 8
-mines. Bets range from 100 to 20,000, so the raw mean net of -306.64/game is driven by the
-mixed stakes and is not directly comparable to the 30,000-bet synthetic benchmark below.
+The current mixed recording contributes 81 games: 44 wins and 37 bombs, with 48 eight-mine and
+33 nine-mine boards. Bets range from 100 to 6,969, so the raw mean net of -79.49/game is driven
+by the mixed stakes and is not directly comparable to the 30,000-bet synthetic benchmark.
 
-![Observed net distribution for 53 games](docs/images/observed_net_53.png)
+![Observed net distribution for 81 games](docs/images/observed_net_81.png)
 
-*Observed net per game (`payout - bet`) for the 53 current-era games. Red bars are net losses,
+*Observed net per game (`payout - bet`) for the 81 mixed-era games. Red bars are net losses,
 green bars are net wins, and the dotted line is the raw sample mean.*
 
-## Current generator: H8
+## Current generator: H8 mixed 8/9
 
 The current era is modelled by **H8**:
 
 - **H7 connectivity is a hard constraint**: every non-mine cell must belong to one orthogonally
-  4-connected component. This holds in **642/642** observed boards across both eras; the
-  one-sided 95% upper bound on the violation rate is 0.4655%.
+  4-connected component. This holds in **723/723** observed boards across the mixed, all-8, and
+  legacy samples.
 - **Soft mine-edge dispersion**: an H7-valid uniform placement is accepted with probability
-  `exp(-0.48 * E)`, where `E` is the number of unordered orthogonal mine-mine edges.
-- H8 deliberately has no hard no-four-run or no-3-adjacent rule, so the new-era safe
-  three-adjacent cells and rare four-runs remain possible.
+  `exp(-0.05 * E)`, where `E` is the number of unordered orthogonal mine-mine edges.
+- The mine count is drawn from the mixed prior `(49/83, 34/83)`, the Laplace-smoothed estimate
+  from 48 eights and 33 nines. The raw `P(8)` is 0.5926 with a Wilson 95% interval of about
+  0.484-0.693.
+- H8 has no hard no-four-run or no-3-adjacent rule, so the current era can still show safe cells
+  with three adjacent mines and rare four-runs.
 
-On the 2026-12-08 audit, H8 is selected (summary distance 0.221, posterior-predictive
-p≈0.58) while H1-H7 are rejected. The finer refit on the combined 156 all-8 boards keeps H8
-and moves `lambda` from 0.45 to 0.48; the 0.48-0.50 region is flat. H8 is a one-parameter
+On the 81-board 2026-12-11 audit, H8 is selected (summary distance 0.210, posterior-predictive
+p=0.690), H7 is the connectivity baseline (0.252, p=0.540), and H1-H6 are rejected (p<=0.030).
+The single-lambda minimum is a flat 0.0-0.05 region; a count-specific lambda is not adopted
+because the 48/33 split does not justify the extra parameter. H8 remains a one-parameter
 **statistical** model, not the confirmed original algorithm.
 
-![H8 generator audit summary distances](docs/images/h8_generator_fit.png)
+The previous all-8 fits are kept only for reproducing historical artifacts:
+`H8_ALL8_EDGE_LAMBDA=0.48` (2026-12-07/08) and `H8_LEGACY_EDGE_LAMBDA=0.45` (the original coarse
+fit). The legacy hardened **H5/H6** models remain for historical recordings.
 
-*H1-H8 summary distance on the 53-board 2026-12-08 audit (lower is better). H8 is selected
-with posterior-predictive p=0.575; H1-H7 are rejected at p<=0.005. The audit is a summary
-check, not an exact likelihood.*
+![Mixed H8 generator audit summary distances](docs/images/mixed_generator_fit.png)
 
-The legacy hardened version is modelled by **H5** (no safe cell with 3 or 4 adjacent mines, no
-four-in-a-row) and **H6** (H5 hard rules plus a soft three-run penalty `exp(-lambda * n3)`,
-`lambda=1.0`). H1-H6 remain in the code for historical data; H8 must not be applied to
-hardened-era recordings without approval.
+*H1-H8 summary distance on the 81-board mixed audit (lower is better). H8 is selected with
+posterior-predictive p=0.690; H7 is the connectivity baseline, and H1-H6 are rejected. The audit
+is a summary check, not an exact likelihood.*
 
-## Current all-8 payout model
+## Current mixed payout model
 
-The live payout model is `NEW_ERA_ALL8_REWARD_CONFIG`, fitted on the 103 all-8 2026-12-07
-games; all current examples and benchmarks use a 30,000 bet:
+The live payout model is `NEW_ERA_MIXED_REWARD_CONFIG`, fitted on the 81-game mixed sample; all
+current examples and benchmarks use a 30,000 bet:
 
 ```text
 payout = bet * max(0,
@@ -119,36 +123,43 @@ payout = bet * max(0,
 
 | Term | Value |
 |---|---:|
-| base bet fraction | -0.05030675 |
-| bag bet fraction | 0.09356727 |
-| diamond multiplier | **3.9229** (bootstrap 95% CI 3.769 to 4.154) |
-| diamond probability, all safe cells | 0.01748 = 36/2060 |
-| diamond probability, opened cells (audit) | 0.01342 = 16/1192 |
-| perfect-clear bonus bet fraction | 0.13167075 |
-| mine9 bonus | 0 (not modelled) |
+| base bet fraction | -0.08556893 |
+| bag bet fraction | 0.09249661 |
+| diamond multiplier | **4.9096** (bootstrap 95% CI 4.301 to 5.572) |
+| diamond probability, all safe cells | 0.01827347 = 29/1587 |
+| diamond probability, opened cells (audit) | 0.01674877 = 17/1015 |
+| perfect-clear bonus bet fraction | 0.10923001 |
+| mine9 bonus | 0 (not supported; omitted) |
 
-The fit uses 53 non-bomb wins (39 cash-outs, 14 perfect clears) and excludes 50 bombs. Fit
-statistics are R² 0.99983, RMSE 321.32, and MAE 181.61. The constrained 1.18 premium model has
-R² 0.9915 and RMSE 2261.11. Only 13 diamonds appear in the winning rows, so the 3.9229
+The fit uses 44 non-bomb wins (31 eight-mine, 13 nine-mine; 17 perfect clears) and excludes 37
+bombs. Fit statistics are R² 0.98905, RMSE 345.26, and MAE 171.73. The constrained 1.18 premium
+model has R² 0.97175 and RMSE 554.43. Only 15 diamonds appear in the winning rows, so the 4.9096
 multiplier is a small-sample estimate and conflicts with the developer's 1.167-1.20 statement.
-The all-safe-cell diamond rate is used because the simulator samples every safe cell; the
-opened-cell rate is biased by opening choices and is kept only as an audit.
 
-![All-8 payout fit, observed versus predicted](docs/images/payout_all8_fit.png)
-
-*Observed versus predicted payout for the 53 non-bomb wins in the 2026-12-07 all-8 sample.
-The dashed line is parity; R² is 0.99983 and RMSE is 321.32. Bombs are excluded because a bomb
-pays zero by rule. The fit is model-derived and has only 13 winning-row diamonds.*
+The nine-mine payout coefficient is **not supported**: the full model estimates a 0.060406 bet
+fraction with robust 95% CI -0.0001 to 0.1209, and adding the term worsens payout-space RMSE
+(349.84 versus 345.26 without it). The selected config therefore stores the nine-mine bonus as
+zero; the raw coefficient and interval remain in the fit diagnostic. The all-safe-cell diamond
+rate is used because the simulator samples every safe cell; the opened-cell rate is biased by
+opening choices and is kept only as an audit.
 
 Legacy configs are retained: the hardened-era model uses the constrained 1.18 diamond
-multiplier, and the all-9 new-era config remains available. Live Solver defaults to all-8.
+multiplier, and the all-8 and all-9 new-era configs remain available. Live Solver defaults to
+mixed.
+
+![Mixed 8/9 payout fit, observed versus predicted](docs/images/mixed_payout_fit.png)
+
+*Observed versus predicted payout for the 44 non-bomb wins in the 2026-12-11 mixed sample. The
+dashed line is parity; R² is 0.98905 and RMSE is 345.26. The nine-mine bonus is omitted because
+it is not supported, and bombs are excluded because a bomb pays zero by rule.*
 
 ## Live solver
 
 - **Default belief**: `H8MCMCSampler` with 200 samples, burn-in 500, thinning 5, four chains,
-  and soft mine-edge `lambda=0.48`. The sampler receives only the visible board, never the true
-  generated mines. If it cannot seed an H8 chain, the solver falls back to exact
-  visible-number counting with `mine_count=8` and labels the result `Exact fallback`.
+  mixed prior `P(8)=49/83`, `P(9)=34/83`, and soft mine-edge `lambda=0.05`. The sampler receives
+  only the visible board, never the true generated mines. If it cannot seed a chain, the solver
+  falls back to exact visible-number counting with the mixed prior and labels the result
+  `Exact fallback`.
 - **Strategy dropdown**: H8-aware 200 (default), H8-aware 1,000, H8 EV 200, and H8 EV 1,000.
   H8-aware clicks the hidden cell with the lowest smoothed mine probability. H8 EV chooses the
   click with the highest one-step value
@@ -183,17 +194,17 @@ multiplier, and the all-9 new-era config remains available. Live Solver defaults
   the cash-out hint are painted on the overlay. Live cell corrections are not available in the
   overlay; they remain on the main Solver screen.
 
-## First-click tournament 2026-12-08
+## First-click tournament 2026-12-11
 
 All 28 first clicks are safe by rule, so the tournament measures the H2 clear set and the
 continuation value, not click safety. It ran at a **30,000 bet**, 20 games/hour, H8 generator
-`lambda=0.48`, seed 20261208, and 16 workers:
+`lambda=0.05`, mixed prior `(49/83, 34/83)`, and the mixed payout:
 
 - screening: 28 cells x 300 games x two strategies (`h8_aware_200`, `h8_ev_200`);
 - finalists: the top six cells re-run at 2,000 games per cell per strategy, paired and sharded;
 - ranking: mean of the two strategies' screening means, then the better worst-strategy mean.
 
-![H8 first-click screening heatmaps](docs/images/h8_first_click_heatmaps.png)
+![Mixed H8 first-click screening heatmaps](docs/images/mixed_first_click_heatmaps.png)
 
 *Screening mean net per game for all 28 cells under H8-aware 200 (left) and H8 EV 200 (right),
 300 games per cell per strategy at a 30,000 bet. These are screening means only; the confidence
@@ -203,47 +214,47 @@ Selected six from screening:
 
 | Rank | Cell | Kind | Ranking mean | Worst-strategy mean |
 |---:|---|---:|---:|---:|
-| 1 | `(2,4)` | interior | 7,372.31 | 5,324.71 |
-| 2 | `(1,3)` | interior | 7,317.84 | 7,230.46 |
-| 3 | `(1,5)` | interior | 6,303.31 | 6,226.47 |
-| 4 | `(3,3)` | edge | 6,108.19 | 4,832.40 |
-| 5 | `(3,1)` | edge | 6,063.43 | 4,901.87 |
-| 6 | `(2,3)` | interior | 5,339.37 | 4,935.88 |
+| 1 | `(1,3)` | interior | 5,941.99 | 5,367.19 |
+| 2 | `(2,4)` | interior | 5,312.56 | 4,195.92 |
+| 3 | `(1,2)` | interior | 5,218.81 | 5,163.23 |
+| 4 | `(2,3)` | interior | 4,659.41 | 4,480.13 |
+| 5 | `(2,2)` | interior | 4,013.63 | 4,001.87 |
+| 6 | `(0,3)` | edge | 3,987.53 | 3,634.93 |
 
 2,000-game finalist results:
 
 | Cell | H8-aware 200 mean (95% CI) | H8 EV 200 mean (95% CI) |
 |---|---:|---:|
-| `(2,4)` | 5,631.16 (4,475.55 to 6,768.18) | 4,691.85 (3,538.56 to 5,872.03) |
-| `(1,3)` | 6,251.65 (5,089.13 to 7,336.99) | 5,500.87 (4,345.20 to 6,668.71) |
-| `(1,5)` | 4,166.34 (3,095.36 to 5,312.65) | 4,184.23 (3,101.02 to 5,271.98) |
-| `(3,3)` | **6,375.37** (5,308.80 to 7,556.13) | **6,908.82** (5,901.19 to 8,041.21) |
-| `(3,1)` | 4,141.65 (3,121.25 to 5,116.44) | 4,137.12 (3,163.24 to 5,113.08) |
-| `(2,3)` | 4,764.44 (3,608.56 to 5,893.58) | 4,959.38 (3,824.91 to 6,141.29) |
+| `(1,3)` | **4,856.27** (3,899.11 to 5,863.69) | **5,053.06** (4,088.77 to 6,083.40) |
+| `(2,4)` | 4,306.58 (3,269.96 to 5,267.56) | 3,959.64 (3,016.85 to 5,010.01) |
+| `(1,2)` | 3,620.14 (2,644.68 to 4,580.86) | 3,396.47 (2,454.22 to 4,380.81) |
+| `(2,3)` | 4,687.66 (3,701.34 to 5,680.05) | 3,956.44 (2,908.79 to 4,930.89) |
+| `(2,2)` | 4,031.39 (3,058.70 to 5,008.19) | 3,309.87 (2,314.54 to 4,243.53) |
+| `(0,3)` | 3,685.69 (2,787.69 to 4,653.12) | 3,189.33 (2,256.34 to 4,150.96) |
 
-![H8 finalist comparison](docs/images/h8_finalists.png)
+![Mixed H8 finalist comparison](docs/images/mixed_finalists.png)
 
-*2,000-game finalists with 95% confidence intervals at a 30,000 bet. `(3,3)` (highlighted) is
+*2,000-game finalists with 95% confidence intervals at a 30,000 bet. `(1,3)` (highlighted) is
 the best point estimate for both strategies, but the intervals overlap and this is an in-sample,
 model-derived result.*
 
-![Screening-to-finalist rank change](docs/images/h8_screening_vs_finalist.png)
+![Mixed screening-to-finalist rank change](docs/images/mixed_screening_vs_finalist.png)
 
 *Descriptive ranking shift from the 300-game screening to the 2,000-game finalist rerun, using
-the mean of both strategies. The screening leader `(2,4)` drops to third while `(3,3)` moves
-from fourth to first. No confidence intervals are shown in this rank view.*
+the mean of both strategies. `(1,3)` stays first, while `(2,3)` moves up and `(1,2)` moves down.
+No confidence intervals are shown in this rank view.*
 
-`(3,3)` wins the finalist round for both strategies (net/hour +127,507.48 for H8-aware 200 and
-+138,176.44 for H8 EV 200), but the screening leader `(2,4)` did not. The finalist confidence
-intervals overlap, and the whole result is model-derived and in-sample; `(3,3)` is a candidate,
-not a proven optimal first click.
+`(1,3)` wins the finalist round for both strategies (net/hour +97,125.45 for H8-aware 200 and
++101,061.14 for H8 EV 200). The finalist confidence intervals overlap, and the whole result is
+model-derived and in-sample; `(1,3)` is a candidate, not a proven optimal first click. The
+2026-12-08 all-8 tournament and its `(3,3)` result are historical only.
 
 ## Session target
 
-The Session screen compares the live log against the H8-aware 200-particle all-8 benchmark at
-first click `(3,3)`, **30,000 bet**, and 20 games/hour: **+6,375.37/game** (95% CI +5,308.80 to
-+7,556.13, +127,507.48/hour). `TARGET_MEAN_NET` in the code carries this value. It is
-model-derived and in-sample, not a guarantee.
+The Session screen compares the live log against the mixed H8-aware 200-particle benchmark at
+first click `(1,3)`, **30,000 bet**, and 20 games/hour: **+4,856.27/game** (95% CI +3,899.11 to
++5,863.69, +97,125.45/hour). `TARGET_MEAN_NET` in the code carries the exact mixed value
+`4856.272585896841157587036125`. It is model-derived and in-sample, not a guarantee.
 
 ## Install and run
 
@@ -270,15 +281,17 @@ install starts empty.
 
 ## Limitations
 
-- The all-8 evidence is small: 103 games in the 2026-12-07 fit and 53 games in the 2026-12-08
-  audit; the payout model has only 53 non-bomb wins and 13 winning-row diamonds.
-- H8 is a fitted one-parameter statistical model, not the confirmed generator. H5/H6 remain the
-  legacy models for hardened-era data.
+- The mixed evidence is small: 81 games (48 eight-mine and 33 nine-mine), and the payout model
+  has only 44 non-bomb wins and 15 winning-row diamonds.
+- The mine-count prior is uncertain: raw `P(8)` is 0.5926 with a Wilson 95% interval of about
+  0.484-0.693. H8 is a fitted one-parameter statistical model, not the confirmed generator.
+- The nine-mine payout coefficient is not supported (CI includes zero and it worsens RMSE) and
+  is omitted rather than forced.
+- The diamond multiplier 4.9096 is a small-sample estimate that conflicts with the developer's
+  1.167-1.20 statement; the all-8, all-9, and legacy configs give different values.
 - The first-click tournament is synthetic and in-sample. Screening and finalist confidence
-  intervals overlap, and `(3,3)` came from the same data used to select finalists.
-- The diamond multiplier 3.9229 is a small-sample estimate that conflicts with the developer's
-  1.167-1.20 statement; the all-9 and legacy configs give different values.
-- The live sampler assumes exactly eight mines and drops the H2 first-click prior.
+  intervals overlap, and `(1,3)` came from the same data used to select finalists.
+- The live sampler uses the mixed prior but drops the H2 first-click prior.
 - Live number entry and cell corrections remain manual on the main Solver screen; the overlay
   only auto-reads Bet/Current Reward and does not accept manual cell corrections.
 - OCR and board detection are conservative: unreadable amounts show a dash, and ambiguous
@@ -294,22 +307,20 @@ install starts empty.
 ```bash
 uv sync --all-extras
 
-# Generator audit: 2026-12-08 sample with the H8 lambda-0.48 refit.
-uv run niko generator-audit --jsonl data/games_2026-12-08.jsonl \
-  --old-jsonl data/games_2026-12-07.jsonl \
-  --old9-jsonl data/games_2026-12-05_corrected.jsonl \
-  --out data/reports/generator_2026-12-08 --seed 0 \
-  --simulations 1000 --legacy-simulations 300 --soft-mine-edge-lambda 0.48
+# Generator audit: 2026-12-11 mixed 8/9 sample, lambda=0.05.
+uv run python data/reports/generator_2026-12-11/build_audit.py
 
-# All-8 payout fit and report at a 30,000 bet.
-uv run niko report --jsonl data/games_2026-12-07.jsonl \
-  --out data/reports/payout_2026-12-07 --payout-mode all8 --generator-era new \
-  --simulations 500 --seed 0 --bet 30000
+# Mixed 8/9 payout fit and report at a 30,000 bet.
+uv run niko report --jsonl data/games_2026-12-11.jsonl \
+  --out data/reports/payout_2026-12-11 --payout-mode mixed --generator-era new \
+  --bet 30000 --simulations 300 --seed 0
 
-# First-click tournament at a 30,000 bet.
+# Mixed first-click tournament at a 30,000 bet.
 uv run niko first-click-h8-tournament --games 300 --finalist-games 2000 --finalists 6 \
   --variants h8_aware_200,h8_ev_200 --bet 30000 --seed 20261208 \
-  --soft-mine-edge-lambda 0.48 --out data/reports/first_click_h8_2026-12-08
+  --mine-prior 0.5903614457831325,0.40963855421686746 \
+  --soft-mine-edge-lambda 0.05 --payout-mode mixed \
+  --out data/reports/first_click_h8_2026-12-11
 
 # Desktop app and live solver.
 uv run niko-sweeper
@@ -342,7 +353,7 @@ See [`docs/RELEASING.md`](docs/RELEASING.md) for maintainer release steps.
 
 ## Roadmap
 
-- [x] 0.3.0 H8-era generator, all-8 payout, live overlay, and first-click tournament
+- [x] 0.3.0 mixed 8/9 generator/payout, live overlay, and mixed first-click tournament
 - [x] 0.2.0 data/model/strategy update and README overhaul
 - [x] 0.1.x first public release
 - [ ] OCR of the game header and nonzero digits
